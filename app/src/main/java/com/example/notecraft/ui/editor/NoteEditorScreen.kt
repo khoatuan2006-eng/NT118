@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -153,7 +155,19 @@ fun NoteEditorScreen(
                     }
                 },
                 title = {
-                    EditorModePill(tab = tab, onSelect = { tab = it })
+                    BoxWithConstraints {
+                        val scale = LocalDensity.current.fontScale
+                        if (maxWidth < (85 * scale).dp) {
+                            TextButton(
+                                onClick = { tab = 1 - tab },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                            ) {
+                                Text(if (tab == 0) "Xem" else "Soạn", maxLines = 1)
+                            }
+                        } else {
+                            EditorModePill(tab = tab, compact = maxWidth < (158 * scale).dp, onSelect = { tab = it })
+                        }
+                    }
                 },
                 actions = {
                     AssistantButton(onClick = { vm.saveThen(onAskAi) })
@@ -338,13 +352,13 @@ fun NoteEditorScreen(
 }
 
 @Composable
-private fun EditorModePill(tab: Int, onSelect: (Int) -> Unit) {
+private fun EditorModePill(tab: Int, compact: Boolean, onSelect: (Int) -> Unit) {
     Surface(
         color = Slate100,
         shape = RoundedCornerShape(20.dp),
     ) {
         Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            listOf("Soạn", "Xem trước").forEachIndexed { index, label ->
+            listOf("Soạn", if (compact) "Xem" else "Xem trước").forEachIndexed { index, label ->
                 val selected = tab == index
                 Surface(
                     onClick = { onSelect(index) },
@@ -357,7 +371,8 @@ private fun EditorModePill(tab: Int, onSelect: (Int) -> Unit) {
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (selected) Slate900 else Slate500,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = if (compact) 4.dp else 12.dp, vertical = 6.dp),
                     )
                 }
             }
