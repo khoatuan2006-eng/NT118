@@ -52,8 +52,8 @@ Mô hình: **điện thoại (app) → Wi-Fi/hotspot → server Node.js trên la
 1. Bật **Mobile Hotspot** trên laptop (Settings → Network → Mobile hotspot), điện thoại bắt Wi-Fi đó. Laptop sẽ có địa chỉ `192.168.137.1`.
    Cách ngược lại (điện thoại phát hotspot, laptop kết nối vào) cũng được, địa chỉ khi đó do server in ra.
 2. Đóng cửa sổ máy chủ cũ trước khi chạy lại. Bấm đúp `server/chay-server.bat`. Cửa sổ in danh sách địa chỉ và dòng `[OK] Đã truy cập model Gemini`.
-3. Trong app: **Tài khoản → Máy chủ AI → Tự tìm** (hoặc nhập `192.168.137.1`) → **Kiểm tra & lưu**. Thấy "Đã kết nối" là xong.
-4. Đăng nhập Google trong app khi dùng Gemini thật. Dùng chatbot: biểu tượng mặt cười ở danh sách ghi chú (hỏi đáp chung) hoặc trong một ghi chú (hỏi về ghi chú đó, tóm tắt, chèn câu trả lời vào ghi chú).
+3. Đăng nhập Google để dùng Gemini thật. Bấm biểu tượng bong bóng Σ ở danh sách hoặc trong ghi chú rồi gửi câu hỏi.
+4. App tự kiểm tra máy chủ qua HTTPS. Lần đầu dùng địa chỉ hotspot `192.168.137.1:3000`. Nếu máy chủ đã đổi địa chỉ, app thử lại địa chỉ đã lưu, hotspot và dò UDP trong mạng rồi lưu máy chủ hợp lệ.
 
 Không kết nối được thì kiểm tra theo thứ tự: server đang chạy → hai máy chung mạng → đã chạy `mo-firewall.ps1` → mạng Wi-Fi của laptop đặt là *Private* → chạy `npm run check` trong thư mục `server` để kiểm tra HTTPS, Firebase Admin và khả năng đọc thông tin model. Lệnh này chạy trên cổng tạm ở localhost. Trình duyệt thông thường chưa tin cậy chứng chỉ LAN. Android kiểm tra tên `notecraft.invalid` với chứng chỉ đóng gói sẵn và kết nối tới IP đã lưu.
 

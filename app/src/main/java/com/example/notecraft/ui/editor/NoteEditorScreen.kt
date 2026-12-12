@@ -3,6 +3,7 @@ package com.example.notecraft.ui.editor
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import com.example.notecraft.ui.components.AssistantButton
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -155,14 +156,7 @@ fun NoteEditorScreen(
                     EditorModePill(tab = tab, onSelect = { tab = it })
                 },
                 actions = {
-                    TextButton(onClick = { vm.saveThen(onAskAi) }) {
-                        Text(
-                            "✨ AI",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Indigo600,
-                        )
-                    }
+                    AssistantButton(onClick = { vm.saveThen(onAskAi) })
                     IconButton(onClick = vm::togglePin) {
                         if (vm.pinned) Icon(Icons.Filled.Star, contentDescription = "Bỏ ghim", tint = Amber)
                         else Icon(Icons.Outlined.Star, contentDescription = "Ghim", tint = Slate500)

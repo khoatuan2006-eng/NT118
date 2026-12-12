@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 class ServerConfig(context: Context) {
     private val prefs = context.getSharedPreferences("server", Context.MODE_PRIVATE)
 
-    private val _url = MutableStateFlow(normalize(prefs.getString(KEY, "") ?: ""))
+    private val _url = MutableStateFlow(normalize(prefs.getString(KEY, "").orEmpty()).ifBlank { HOTSPOT })
     val url: StateFlow<String> = _url
 
     fun save(value: String) {
@@ -21,6 +21,7 @@ class ServerConfig(context: Context) {
     companion object {
         private const val KEY = "url"
         const val DEFAULT_PORT = 3000
+        const val HOTSPOT = "https://192.168.137.1:3000"
 
         /**
          * Chuẩn hóa địa chỉ người dùng gõ:

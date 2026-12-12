@@ -1,5 +1,6 @@
 package com.example.notecraft.ui.notes
 
+import com.example.notecraft.ui.components.AssistantButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -148,14 +149,7 @@ fun NoteListScreen(
                         }
                     },
                     actions = {
-                        TextButton(onClick = onChat) {
-                            Text(
-                                "✨ AI",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Indigo600,
-                            )
-                        }
+                        AssistantButton(onClick = onChat)
                         TextButton(onClick = { isGrid = !isGrid }) {
                             Text(
                                 if (isGrid) "☰" else "⊞",

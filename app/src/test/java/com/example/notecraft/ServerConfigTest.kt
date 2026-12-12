@@ -3,6 +3,8 @@ package com.example.notecraft
 import com.example.notecraft.data.remote.ServerConfig
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
+import com.example.notecraft.data.remote.chooseServer
 
 class ServerConfigTest {
 
@@ -25,5 +27,23 @@ class ServerConfigTest {
     @Test
     fun rongThiTraVeRong() {
         assertEquals("", ServerConfig.normalize("   "))
+    }
+
+    @Test fun firstUseWithoutUdp() = runBlocking {
+        val server = chooseServer("", { error("Không cần UDP") }) { true }
+        assertEquals("https://192.168.137.1:3000", server)
+    }
+
+    @Test fun changedNetwork() = runBlocking {
+        val next = "https://10.0.0.5:3000"
+        val server = chooseServer("https://10.0.0.3:3000", { next }) { it == next }
+        assertEquals(next, server)
+    }
+
+    @Test fun staleAddressFallsBackToHotspot() = runBlocking {
+        val server = chooseServer("https://10.0.0.3:3000", { error("Không cần UDP") }) {
+            it == ServerConfig.HOTSPOT
+        }
+        assertEquals(ServerConfig.HOTSPOT, server)
     }
 }

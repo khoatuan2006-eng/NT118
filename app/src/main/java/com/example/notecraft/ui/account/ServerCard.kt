@@ -79,7 +79,12 @@ class ServerViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun discover() = launchBusy {
-        val address = container.ai.discover()
+        val address = try {
+            container.ai.discover()
+        } catch (e: AiException) {
+            fail(e.message ?: "Không thể kết nối máy chủ AI.")
+            return@launchBusy
+        }
         if (address == null) {
             fail(
                 "Không tìm thấy máy chủ. Kiểm tra: laptop đã chạy server, hai máy chung hotspot, " +

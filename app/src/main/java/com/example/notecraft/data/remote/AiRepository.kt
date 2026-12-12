@@ -14,7 +14,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** Lỗi đã đổi sang câu tiếng Việt để hiện thẳng lên giao diện. */
-class AiException(message: String) : Exception(message)
+class AiException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
  * Nơi duy nhất app gọi máy chủ AI (Repository pattern).
@@ -35,8 +35,8 @@ class AiRepository(private val config: ServerConfig, private val auth: AuthRepos
 
     /** Tạo lại Retrofit khi địa chỉ máy chủ thay đổi. */
     @Synchronized
-    private fun api(url: String = config.url.value): AiApi {
-        if (url.isBlank()) throw AiException("Chưa có địa chỉ máy chủ. Vào Tài khoản > Máy chủ AI để cài đặt.")
+    private fun api(url: String): AiApi {
+        if (url.isBlank()) throw AiException("Địa chỉ máy chủ trống.")
         cached?.let { (u, api) -> if (u == url) return api }
         val api = try {
             val address = url.toHttpUrl()
@@ -67,8 +67,13 @@ class AiRepository(private val config: ServerConfig, private val auth: AuthRepos
     suspend fun health(url: String = config.url.value): HealthResponse = call { api(ServerConfig.normalize(url)).health() }
 
     private suspend fun authorized(request: suspend (AiApi, String?) -> String?): String = call {
-        val endpoint = api()
         val uid = auth.uid
+        // Chỉ thử lại bước tìm đường bằng GET. Không gửi trùng nội dung ghi chú.
+        val url = discover() ?: throw AiException(
+            "Chưa kết nối được máy chủ AI. Hãy kiểm tra laptop đang chạy NoteCraft và hai máy cùng Wi-Fi."
+        )
+        if (uid != auth.uid) throw AiException("Tài khoản đã thay đổi.")
+        val endpoint = api(url)
         suspend fun bearer(refresh: Boolean): String? {
             if (uid.isEmpty()) return null
             if (uid != auth.uid) throw AiException("Tài khoản đã thay đổi.")
@@ -101,22 +106,27 @@ class AiRepository(private val config: ServerConfig, private val auth: AuthRepos
     suspend fun explain(latex: String, context: String?): String =
         authorized { api, token -> api.explain(token, ExplainRequest(latex, context)).explanation }
 
-    /**
-     * Tự tìm máy chủ trong mạng (UDP broadcast); nếu không thấy thì thử địa chỉ
-     * mặc định của Windows Mobile Hotspot. Tìm được thì lưu lại và trả về địa chỉ.
-     */
+    /** Xác minh máy chủ qua HTTPS trước khi gửi yêu cầu AI, kể cả khi đổi mạng. */
     suspend fun discover(): String? {
-        for (url in listOfNotNull(ServerDiscovery.find(), WINDOWS_HOTSPOT).distinct()) {
-            try {
-                if (health(url).name == "NoteCraft") {
-                    config.save(url)
-                    return config.url.value
+        var tlsFailed = false
+        val url = chooseServer(
+            saved = config.url.value,
+            discover = { try { ServerDiscovery.find() } catch (_: IOException) { null } },
+            reachable = { candidate ->
+                try {
+                    val response = health(candidate)
+                    response.ok == true && response.name == "NoteCraft"
+                } catch (e: AiException) {
+                    if (e.cause is javax.net.ssl.SSLException) tlsFailed = true
+                    false
                 }
-            } catch (_: AiException) {
-                // Chỉ lưu địa chỉ đã xác minh qua HTTPS.
-            }
+            },
+        )
+        if (url != null && url != config.url.value) config.save(url)
+        if (url == null && tlsFailed) {
+            throw AiException("Không xác minh được HTTPS. Hãy kiểm tra phiên bản máy chủ và ứng dụng.")
         }
-        return null
+        return url
     }
 
     private suspend fun <T> call(block: suspend () -> T): T = try {
@@ -128,7 +138,7 @@ class AiRepository(private val config: ServerConfig, private val auth: AuthRepos
         val message = runCatching { Gson().fromJson(body, ErrorResponse::class.java)?.error }.getOrNull()
         throw AiException(message ?: "Máy chủ báo lỗi HTTP ${e.code()}")
     } catch (e: javax.net.ssl.SSLException) {
-        throw AiException("Không xác minh được máy chủ HTTPS. Kiểm tra chứng chỉ và phiên bản ứng dụng.")
+        throw AiException("Không xác minh được máy chủ HTTPS. Kiểm tra chứng chỉ và phiên bản ứng dụng.", e)
     } catch (e: IOException) {
         throw AiException(
             "Không kết nối được máy chủ ${config.url.value}. Kiểm tra laptop đã chạy server, " +
@@ -138,9 +148,4 @@ class AiRepository(private val config: ServerConfig, private val auth: AuthRepos
 
     private fun String?.orEmptyReply(): String =
         if (isNullOrBlank()) throw AiException("Máy chủ trả về câu trả lời rỗng") else this
-
-    companion object {
-        /** Laptop Windows bật Mobile Hotspot luôn có địa chỉ này. */
-        const val WINDOWS_HOTSPOT = "https://192.168.137.1:3000"
-    }
 }

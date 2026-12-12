@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import com.example.notecraft.ui.components.AssistantIcon
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -165,6 +166,7 @@ private fun Welcome(vm: ChatViewModel) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        AssistantIcon(Modifier.padding(bottom = 12.dp).size(48.dp))
         Text("Xin chào! Mình là trợ lý học tập.", style = MaterialTheme.typography.titleMedium)
         Text(
             if (vm.hasNote) "Mình đọc được ghi chú này, cứ hỏi về nội dung trong đó."
