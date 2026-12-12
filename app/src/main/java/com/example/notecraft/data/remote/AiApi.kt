@@ -1,0 +1,40 @@
+package com.example.notecraft.data.remote
+
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.POST
+
+/** REST API của máy chủ Node.js (thư mục server/). Retrofit tự sinh code gọi HTTP. */
+interface AiApi {
+    @GET("api/health")
+    suspend fun health(): HealthResponse
+
+    @POST("api/chat")
+    suspend fun chat(@Header("Authorization") authorization: String?, @Body body: ChatRequest): ChatResponse
+
+    @POST("api/summarize")
+    suspend fun summarize(@Header("Authorization") authorization: String?, @Body body: SummarizeRequest): SummarizeResponse
+
+    @POST("api/explain")
+    suspend fun explain(@Header("Authorization") authorization: String?, @Body body: ExplainRequest): ExplainResponse
+}
+
+// Các trường để kiểu nullable vì Gson không kiểm tra null khi đọc JSON
+data class HealthResponse(val ok: Boolean?, val name: String?, val gemini: Boolean?, val model: String?, val mock: Boolean?, val authRequired: Boolean?)
+
+data class NoteContext(val title: String, val content: String)
+
+/** Một lượt hội thoại trước đó. role = "user" hoặc "model" (theo quy ước của Gemini). */
+data class Turn(val role: String, val text: String)
+
+data class ChatRequest(val message: String, val history: List<Turn>, val note: NoteContext?)
+data class ChatResponse(val reply: String?)
+
+data class SummarizeRequest(val title: String, val content: String)
+data class SummarizeResponse(val summary: String?)
+
+data class ExplainRequest(val latex: String, val context: String?)
+data class ExplainResponse(val explanation: String?)
+
+data class ErrorResponse(val error: String?, val code: String?)

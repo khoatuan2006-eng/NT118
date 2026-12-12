@@ -1,0 +1,125 @@
+{
+  "info": {
+    "name": "NoteCraft API",
+    "description": "REST API của máy chủ NoteCraft. Dùng localhost, tin cậy server/.tls/server.pem trong Postman và đặt firebaseIdToken trong môi trường riêng.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{firebaseIdToken}}", "type": "string" }]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "https://localhost:3000" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/health" },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Đúng máy chủ NoteCraft', () => pm.expect(pm.response.json().name).to.eql('NoteCraft'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Chat (kèm ghi chú)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/chat",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"Đạo hàm của x^3 là gì?\",\n  \"note\": {\n    \"title\": \"Đạo hàm cơ bản\",\n    \"content\": \"Quy tắc lũy thừa: $$(x^n)' = n x^{n-1}$$\"\n  },\n  \"history\": [\n    { \"role\": \"user\", \"text\": \"Chào bạn\" },\n    { \"role\": \"model\", \"text\": \"Chào bạn, mình giúp gì được?\" }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Có câu trả lời', () => pm.expect(pm.response.json().reply).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Chat thiếu message (400)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/chat",
+        "body": { "mode": "raw", "raw": "{ \"message\": \"\" }" }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+              "pm.test('Có thông báo lỗi', () => pm.expect(pm.response.json().error).to.include('message'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tóm tắt ghi chú",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/summarize",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Tích phân\",\n  \"content\": \"## Định nghĩa\\nTích phân xác định: $$\\\\int_a^b f(x)\\\\,dx = F(b) - F(a)$$\\n\\n## Tính chất\\n- Tuyến tính\\n- Đổi cận thì đổi dấu\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Có tóm tắt', () => pm.expect(pm.response.json().summary).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Giải thích công thức",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/explain",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"latex\": \"\\\\sum_{i=1}^{n} i = \\\\frac{n(n+1)}{2}\",\n  \"context\": \"Dãy số\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Có lời giải thích', () => pm.expect(pm.response.json().explanation).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

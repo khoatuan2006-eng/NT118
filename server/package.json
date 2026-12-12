@@ -1,0 +1,26 @@
+{
+  "name": "notecraft-server",
+  "version": "1.0.0",
+  "description": "Máy chủ NoteCraft: REST API trung gian giữa app Android và Gemini",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.js",
+    "dev": "node --watch --env-file-if-exists=.env src/index.js",
+    "check": "node --env-file-if-exists=.env scripts/check.js",
+    "cert": "node scripts/lan-cert.js",
+    "test": "node --test"
+  },
+  "overrides": { "@firebase/database-types": "1.0.22" },
+  "dependencies": {
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.7.6",
+    "firebase-admin": "^14.6.0",
+    "helmet": "^9.0.0",
+    "zod": "^4.6.7"
+  }
+}

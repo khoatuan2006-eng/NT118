@@ -1,0 +1,189 @@
+package com.example.notecraft.ui.editor
+
+import android.content.ContentResolver
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.notecraft.AppContainer
+import com.example.notecraft.data.local.NoteEntity
+import com.example.notecraft.util.Files
+import com.example.notecraft.util.NoteText
+import com.example.notecraft.util.insert
+import com.example.notecraft.util.prefixLine
+import com.example.notecraft.util.wrap
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Soạn ghi chú: tự lưu sau 0,8 giây ngừng gõ và khi rời màn hình. */
+class NoteEditorViewModel(
+    private val container: AppContainer,
+    handle: SavedStateHandle,
+) : ViewModel() {
+
+    private val owner = container.auth.uid
+    private val noteId: String? = handle["noteId"]
+    private var saved: NoteEntity? = null
+    private var deleted = false
+    private var saveJob: Job? = null
+    private val saveLock = Mutex()
+
+    var title by mutableStateOf("")
+        private set
+    var content by mutableStateOf(TextFieldValue(""))
+        private set
+    var category by mutableStateOf("")
+        private set
+    var pinned by mutableStateOf(false)
+        private set
+    var reminderAt by mutableStateOf<Long?>(null)
+        private set
+    var loaded by mutableStateOf(noteId == null)
+        private set
+
+    val isNew get() = saved == null
+    val categories: StateFlow<List<String>> = container.notes.observeCategories()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val messages: SharedFlow<String> = _messages
+
+    init {
+        if (noteId != null) viewModelScope.launch {
+            container.notes.get(noteId)?.takeIf { !it.isDeleted }?.let {
+                saved = it
+                title = it.title
+                content = TextFieldValue(it.content)
+                category = it.category
+                pinned = it.pinned
+                reminderAt = it.reminderAt
+            }
+            loaded = true
+        }
+    }
+
+    fun onTitleChange(value: String) { title = value; scheduleSave() }
+    fun onCategoryChange(value: String) { category = value; scheduleSave() }
+    fun togglePin() { pinned = !pinned; scheduleSave() }
+
+    fun onContentChange(value: TextFieldValue) {
+        val textChanged = value.text != content.text
+        content = value
+        if (textChanged) scheduleSave()
+    }
+
+    // Thanh công cụ Markdown
+    fun bold() = edit { it.wrap("**", placeholder = "chữ đậm") }
+    fun italic() = edit { it.wrap("*", placeholder = "chữ nghiêng") }
+    fun code() = edit { it.wrap("`", placeholder = "code") }
+    fun heading() = edit { it.prefixLine("## ") }
+    fun bullet() = edit { it.prefixLine("- ") }
+    fun checklist() = edit { it.prefixLine("- [ ] ") }
+    fun quote() = edit { it.prefixLine("> ") }
+
+    /** Chèn công thức LaTeX (từ màn hình công thức) tại vị trí con trỏ. */
+    fun insertLatex(latex: String) = edit { it.insert("$$${latex.trim()}$$") }
+
+    /** Chèn văn bản (câu trả lời của chatbot) tại con trỏ, trên dòng riêng. */
+    fun insertText(text: String) = edit { it.insert("\n\n${text.trim()}\n\n") }
+
+    /** Lưu ghi chú (nếu cần) rồi trả về id để mở chatbot. null nếu ghi chú còn trống. */
+    fun saveThen(onSaved: (String?) -> Unit) {
+        saveJob?.cancel()
+        viewModelScope.launch { onSaved(saveNow()?.id) }
+    }
+
+    private fun edit(transform: (TextFieldValue) -> TextFieldValue) {
+        content = transform(content)
+        scheduleSave()
+    }
+
+    private fun scheduleSave() {
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            delay(800)
+            saveNow()
+        }
+    }
+
+    /** Lưu nếu có thay đổi. Ghi chú mới còn trống thì không lưu. */
+    private suspend fun saveNow(): NoteEntity? = saveLock.withLock {
+        if (deleted || owner != container.auth.uid) return null
+        val base = saved
+        val text = content.text
+        if (base == null && title.isBlank() && text.isBlank()) return null
+        if (base != null && base.title == title.trim() && base.content == text &&
+            base.category == category.trim() && base.pinned == pinned
+        ) return base
+
+        val note = (base ?: NoteEntity(userId = owner)).copy(
+            title = title.trim(),
+            content = text,
+            category = category.trim(),
+            pinned = pinned,
+        )
+        container.notes.save(note).also { saved = it }
+    }
+
+    fun saveAndClose(onDone: () -> Unit) {
+        saveJob?.cancel()
+        viewModelScope.launch {
+            saveNow()
+            onDone()
+        }
+    }
+
+    fun delete(onDone: () -> Unit) {
+        saveJob?.cancel()
+        viewModelScope.launch {
+            saveLock.withLock { deleted = true }
+            saved?.let { container.notes.delete(it) }
+            onDone()
+        }
+    }
+
+    fun setReminders(times: List<Long>) = viewModelScope.launch {
+        val note = saveNow()
+        if (note == null) {
+            _messages.tryEmit("Hãy viết gì đó trước khi đặt nhắc")
+            return@launch
+        }
+        val upcoming = times.filter { it > System.currentTimeMillis() }
+        if (upcoming.isEmpty()) {
+            _messages.tryEmit("Thời điểm nhắc đã qua, hãy chọn lại")
+            return@launch
+        }
+        container.reminders.schedule(note.id, upcoming)
+        reminderAt = upcoming.min()
+        _messages.tryEmit(
+            if (upcoming.size == 1) "Sẽ nhắc lúc ${NoteText.formatTime(upcoming[0])}"
+            else "Đã đặt ${upcoming.size} lần nhắc, lần đầu lúc ${NoteText.formatTime(upcoming.min())}"
+        )
+    }
+
+    fun cancelReminder() = viewModelScope.launch {
+        saved?.let { container.reminders.cancel(it.id) }
+        reminderAt = null
+        _messages.tryEmit("Đã tắt nhắc ôn tập")
+    }
+
+    fun exportName() = NoteText.fileName(title)
+
+    fun export(resolver: ContentResolver, uri: Uri) = viewModelScope.launch {
+        runCatching { Files.writeText(resolver, uri, NoteText.toMarkdownFile(title, content.text)) }
+            .onSuccess { _messages.tryEmit("Đã xuất file .md") }
+            .onFailure { _messages.tryEmit("Xuất file thất bại: ${it.message}") }
+    }
+}
