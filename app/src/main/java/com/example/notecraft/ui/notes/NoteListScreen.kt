@@ -138,7 +138,7 @@ fun NoteListScreen(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Slate50),
                     title = {
                         Column {
-                            Text("NoteCraft", fontWeight = FontWeight.Bold)
+                            Text("NoteCraft", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 user?.email ?: "Offline · Lưu trên thiết bị",
                                 style = MaterialTheme.typography.bodySmall,
@@ -150,7 +150,7 @@ fun NoteListScreen(
                     },
                     actions = {
                         AssistantButton(onClick = onChat)
-                        TextButton(onClick = { isGrid = !isGrid }) {
+                        IconButton(onClick = { isGrid = !isGrid }) {
                             Text(
                                 if (isGrid) "☰" else "⊞",
                                 fontSize = 18.sp,
