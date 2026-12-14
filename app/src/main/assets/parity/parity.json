@@ -1,0 +1,42 @@
+[
+ {
+  "file": "sample_0.png",
+  "python": "e^{1/3}=\\sqrt[3]{e}",
+  "label": "e^{1/3}=\\sqrt[3]{e}"
+ },
+ {
+  "file": "sample_1.png",
+  "python": "|\\langle\\psi_{i}|\\phi_{i}\\rangle|^{2}=\\frac{1}{d}\\forall i\\rangle",
+  "label": "|\\langle\\psi_{i}|\\phi_{j}\\rangle|^{2}=\\frac{1}{d},\\forall i,j"
+ },
+ {
+  "file": "sample_2.png",
+  "python": "P=\\frac{\\omega}{t}=\\frac{1}{2}\\frac{F^{2}}{m}t",
+  "label": "P=\\frac{W}{t}=\\frac{1}{2}\\frac{F^{2}}{m}t"
+ },
+ {
+  "file": "sample_3.png",
+  "python": "=-(t_{j}-y_{j})\\frac{\\partial y_{j}}{\\partial w_{ji}}",
+  "label": "=-(t_{j}-y_{j})\\frac{\\partial y_{j}}{\\partial w_{ji}}"
+ },
+ {
+  "file": "sample_4.png",
+  "python": "A_{\\lambda}:=\\bigcup_{\\alpha<\\lambda}A_{\\alpha}",
+  "label": "A_{\\lambda}:=\\bigcup_{\\alpha<\\lambda}A_{\\alpha}"
+ },
+ {
+  "file": "sample_5.png",
+  "python": "|\\alpha|=\\alpha_{1}+...+\\alpha_{n}",
+  "label": "|\\alpha|=\\alpha_{1}+\\cdot\\cdot\\cdot+\\alpha_{n}"
+ },
+ {
+  "file": "sample_6.png",
+  "python": "\\sum\\frac{1}{8n}",
+  "label": "\\sum\\frac{1}{8n}"
+ },
+ {
+  "file": "sample_7.png",
+  "python": "T^{\\prime}(R)\\subset G(p,1)",
+  "label": "T^{1}(R)\\subset G(p,1)"
+ }
+]
