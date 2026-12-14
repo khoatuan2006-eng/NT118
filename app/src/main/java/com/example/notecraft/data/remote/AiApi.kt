@@ -18,6 +18,9 @@ interface AiApi {
 
     @POST("api/explain")
     suspend fun explain(@Header("Authorization") authorization: String?, @Body body: ExplainRequest): ExplainResponse
+
+    @POST("api/check")
+    suspend fun check(@Header("Authorization") authorization: String?, @Body body: CheckRequest): CheckResponse
 }
 
 // Các trường để kiểu nullable vì Gson không kiểm tra null khi đọc JSON
@@ -36,5 +39,9 @@ data class SummarizeResponse(val summary: String?)
 
 data class ExplainRequest(val latex: String, val context: String?)
 data class ExplainResponse(val explanation: String?)
+
+/** Kiểm tra chuỗi LaTeX do mô hình nhận dạng đọc ra; uncertain = các token mô hình không chắc. */
+data class CheckRequest(val latex: String, val uncertain: List<String>)
+data class CheckResponse(val corrected: String?)
 
 data class ErrorResponse(val error: String?, val code: String?)
