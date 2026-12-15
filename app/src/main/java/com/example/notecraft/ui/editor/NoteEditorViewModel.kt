@@ -33,7 +33,7 @@ class NoteEditorViewModel(
     handle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val owner = container.auth.uid
+    internal val owner = container.auth.uid
     private val noteId: String? = handle["noteId"]
     private var saved: NoteEntity? = null
     private var deleted = false
@@ -180,6 +180,25 @@ class NoteEditorViewModel(
     }
 
     fun exportName() = NoteText.fileName(title)
+
+    fun attachPhoto(context: android.content.Context, file: java.io.File) = viewModelScope.launch {
+        try {
+            val link = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                storePhoto(context, owner, file)
+            }
+            if (owner == container.auth.uid && !deleted) {
+                insertText(link)
+                saveNow()
+                _messages.tryEmit("Đã chèn ảnh · Ảnh chỉ lưu trên máy này")
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _messages.tryEmit("Không thể lưu ảnh chụp")
+        } finally {
+            file.delete()
+        }
+    }
 
     fun export(resolver: ContentResolver, uri: Uri) = viewModelScope.launch {
         runCatching { Files.writeText(resolver, uri, NoteText.toMarkdownFile(title, content.text)) }

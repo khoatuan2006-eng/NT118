@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -81,7 +80,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.notecraft.ui.appContainer
-import com.example.notecraft.ui.components.MarkdownText
+import androidx.compose.ui.res.painterResource
+import com.example.notecraft.R
 import com.example.notecraft.ui.theme.Amber
 import com.example.notecraft.ui.theme.Indigo600
 import com.example.notecraft.ui.theme.PureWhite
@@ -112,6 +112,10 @@ fun NoteEditorScreen(
     val snackbar = remember { SnackbarHostState() }
     var tab by remember { mutableIntStateOf(0) }          // 0 = Soạn, 1 = Xem trước
     var menuOpen by remember { mutableStateOf(false) }
+    var printRequest by remember { mutableStateOf(false) }
+    var diagrams by remember { mutableStateOf(false) }
+    val capture = rememberCapture(vm)
+    LaunchedEffect(tab) { if (tab == 0) printRequest = false }
     var reminderDialog by remember { mutableStateOf(false) }
     var categoryDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -195,6 +199,11 @@ fun NoteEditorScreen(
                             Icon(Icons.Filled.MoreVert, contentDescription = "Thêm")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Xuất PDF") },
+                                enabled = vm.loaded && (vm.title.isNotBlank() || vm.content.text.isNotBlank()),
+                                onClick = { menuOpen = false; tab = 1; printRequest = true },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Xuất file .md") },
                                 onClick = { menuOpen = false; exportLauncher.launch(vm.exportName()) },
@@ -288,6 +297,8 @@ fun NoteEditorScreen(
                 )
                 MarkdownToolbar(
                     vm = vm,
+                    onCapture = capture,
+                    onDiagram = { diagrams = true },
                     onInsertFormula = onInsertFormula,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 )
@@ -298,23 +309,24 @@ fun NoteEditorScreen(
                         .weight(1f)
                         .fillMaxWidth(),
                 ) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
-                    ) {
-                        if (vm.content.text.isBlank()) {
-                            Text("Chưa có nội dung", color = Slate500)
-                        } else {
-                            MarkdownText(vm.content.text, Modifier.fillMaxWidth())
-                        }
+                    if (vm.content.text.isBlank() && vm.title.isBlank()) {
+                        Text("Chưa có nội dung", Modifier.padding(20.dp), color = Slate500)
+                    } else androidx.compose.runtime.key(vm.title, vm.content.text, vm.owner) {
+                        NoteReader(vm.title, vm.content.text, vm.owner, printRequest,
+                            onPrinted = { printRequest = false }, modifier = Modifier.fillMaxSize())
                     }
                 }
             }
         }
     }
 
+    if (diagrams) DiagramPicker(
+        onDismiss = { diagrams = false },
+        onInsert = { code ->
+            vm.insertText("```mermaid\n$code\n```")
+            diagrams = false
+        },
+    )
     if (categoryDialog) {
         CategoryDialog(
             initial = vm.category,
@@ -457,6 +469,8 @@ private fun CategoryDialog(
 @Composable
 private fun MarkdownToolbar(
     vm: NoteEditorViewModel,
+    onCapture: () -> Unit,
+    onDiagram: () -> Unit,
     onInsertFormula: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -475,6 +489,14 @@ private fun MarkdownToolbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            TextButton(onClick = onCapture) {
+                Icon(painterResource(R.drawable.ic_note_camera), null, Modifier.size(20.dp))
+                Text(" Chụp ảnh")
+            }
+            TextButton(onClick = onDiagram) {
+                Icon(painterResource(R.drawable.ic_note_diagram), null, Modifier.size(20.dp))
+                Text(" Sơ đồ")
+            }
             ToolButton("B", vm::bold, weight = FontWeight.Bold)
             ToolButton("I", vm::italic, italic = true)
             ToolButton("H", vm::heading, weight = FontWeight.Bold)
