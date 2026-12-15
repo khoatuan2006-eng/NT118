@@ -25,7 +25,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
         versionName = "1.0"
+
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64") }
     }
+
+    androidResources { noCompress.add("tflite") }
 
     buildTypes {
         release {
@@ -92,6 +96,14 @@ dependencies {
     implementation(libs.retrofit.gson)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
+
+    // Nhận dạng công thức trên máy: LiteRT chạy mô hình, OpenCV tiền xử lý ảnh, CameraX chụp ảnh
+    implementation(libs.litert)
+    implementation(libs.opencv)
+    implementation(libs.camera.core)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
 
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
