@@ -54,6 +54,7 @@ private class LocalReader(val photos: File, val script: String) : WebViewClient(
 internal fun NoteReader(
     title: String, body: String, owner: String, printRequest: Boolean,
     onPrinted: () -> Unit, modifier: Modifier,
+    showOutline: Boolean = false, onDismissOutline: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var ready by remember { mutableStateOf(false) }
@@ -79,6 +80,7 @@ internal fun NoteReader(
         }
     }
     AndroidView(factory = { reader }, modifier = modifier)
+    if (showOutline) NoteOutline(reader, ready, onDismissOutline)
     DisposableEffect(reader) { onDispose { reader.destroy() } }
     LaunchedEffect(ready, printRequest) {
         if (ready && printRequest) {

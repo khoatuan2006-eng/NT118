@@ -117,6 +117,7 @@ fun NoteListScreen(
     val scope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
     var isGrid by rememberSaveable { mutableStateOf(true) }
+    var showTrash by rememberSaveable { mutableStateOf(false) }
 
     // Nhập một hoặc nhiều file .md
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -128,6 +129,13 @@ fun NoteListScreen(
     // Danh mục đang lọc không còn ghi chú nào thì quay về "Tất cả"
     LaunchedEffect(categories) {
         if (category != null && category !in categories) vm.category.value = null
+    }
+
+    if (showTrash) {
+        androidx.compose.runtime.key(user?.uid) {
+            TrashScreen(vm, user?.uid.orEmpty(), onBack = { showTrash = false })
+        }
+        return
     }
 
     Scaffold(
@@ -165,6 +173,10 @@ fun NoteListScreen(
                                 Icon(Icons.Filled.MoreVert, contentDescription = "Thêm")
                             }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Thùng rác") },
+                                    onClick = { menuOpen = false; showTrash = true },
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Nhập file .md") },
                                     onClick = {
@@ -264,7 +276,7 @@ fun NoteListScreen(
                     verticalItemSpacing = 10.dp,
                 ) {
                     items(notes, key = { it.id }) { note ->
-                        NoteCardItem(note = note, compact = true, vm = vm, snackbar = snackbar, onOpenNote = onOpenNote)
+                        NoteCardItem(note = note, compact = true, vm = vm, snackbar = snackbar, onOpenNote = onOpenNote, scope = scope)
                     }
                 }
             } else {
@@ -273,7 +285,7 @@ fun NoteListScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(notes, key = { it.id }) { note ->
-                        NoteCardItem(note = note, compact = false, vm = vm, snackbar = snackbar, onOpenNote = onOpenNote)
+                        NoteCardItem(note = note, compact = false, vm = vm, snackbar = snackbar, onOpenNote = onOpenNote, scope = scope)
                     }
                 }
             }
@@ -288,8 +300,8 @@ private fun NoteCardItem(
     vm: NoteListViewModel,
     snackbar: SnackbarHostState,
     onOpenNote: (String) -> Unit,
+    scope: kotlinx.coroutines.CoroutineScope,
 ) {
-    val scope = rememberCoroutineScope()
     NoteCard(
         note = note,
         compact = compact,
@@ -297,13 +309,16 @@ private fun NoteCardItem(
         onTogglePin = { vm.setPinned(note, !note.pinned) },
         onDelete = {
             scope.launch {
-                vm.delete(note)
+                val deleted = vm.delete(note) ?: return@launch
+                snackbar.currentSnackbarData?.dismiss()
                 val result = snackbar.showSnackbar(
-                    "Đã xóa \"${NoteText.displayTitle(note.title)}\"",
+                    "Đã chuyển vào thùng rác",
                     actionLabel = "Hoàn tác",
                     duration = SnackbarDuration.Short,
                 )
-                if (result == SnackbarResult.ActionPerformed) vm.restore(note)
+                if (result == SnackbarResult.ActionPerformed && !vm.restore(deleted)) {
+                    snackbar.showSnackbar("Ghi chú đã thay đổi. Hãy kiểm tra thùng rác.")
+                }
             }
         },
     )

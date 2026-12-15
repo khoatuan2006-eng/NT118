@@ -20,6 +20,9 @@ interface NoteDao {
     )
     fun observeNotes(userId: String, query: String, category: String?): Flow<List<NoteEntity>>
 
+    @Query("SELECT * FROM notes WHERE userId = :userId AND isDeleted = 1 ORDER BY updatedAt DESC")
+    fun observeTrash(userId: String): Flow<List<NoteEntity>>
+
     @Query(
         """
         SELECT DISTINCT category FROM notes
