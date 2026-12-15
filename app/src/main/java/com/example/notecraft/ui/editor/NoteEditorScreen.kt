@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -113,9 +114,16 @@ fun NoteEditorScreen(
     var tab by remember { mutableIntStateOf(0) }          // 0 = Soạn, 1 = Xem trước
     var menuOpen by remember { mutableStateOf(false) }
     var printRequest by remember { mutableStateOf(false) }
+    var outline by remember { mutableStateOf(false) }
+    val showOutline = { tab = 1; outline = true }
     var diagrams by remember { mutableStateOf(false) }
     val capture = rememberCapture(vm)
-    LaunchedEffect(tab) { if (tab == 0) printRequest = false }
+    LaunchedEffect(tab) {
+        if (tab == 0) {
+            printRequest = false
+            outline = false
+        }
+    }
     var reminderDialog by remember { mutableStateOf(false) }
     var categoryDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -200,6 +208,11 @@ fun NoteEditorScreen(
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
+                                text = { Text("Mục lục") },
+                                enabled = vm.content.text.isNotBlank(),
+                                onClick = { menuOpen = false; showOutline() },
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Xuất PDF") },
                                 enabled = vm.loaded && (vm.title.isNotBlank() || vm.content.text.isNotBlank()),
                                 onClick = { menuOpen = false; tab = 1; printRequest = true },
@@ -209,7 +222,7 @@ fun NoteEditorScreen(
                                 onClick = { menuOpen = false; exportLauncher.launch(vm.exportName()) },
                             )
                             DropdownMenuItem(
-                                text = { Text("Xóa ghi chú") },
+                                text = { Text("Chuyển vào thùng rác") },
                                 onClick = { menuOpen = false; confirmDelete = true },
                             )
                         }
@@ -225,6 +238,17 @@ fun NoteEditorScreen(
             Modifier
                 .padding(padding)
                 .imePadding()
+                .onPreviewKeyEvent { event ->
+                    if (tab != 0 || !event.isCtrlPressed || event.type != KeyEventType.KeyDown) {
+                        false
+                    } else when (event.key) {
+                        Key.Z, Key.Y -> {
+                            vm.navigateHistory(event.key == Key.Y || event.isShiftPressed)
+                            true
+                        }
+                        else -> false
+                    }
+                }
                 .fillMaxSize(),
         ) {
             TextField(
@@ -295,12 +319,27 @@ fun NoteEditorScreen(
                         .weight(1f)
                         .padding(horizontal = 4.dp),
                 )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(enabled = vm.canUndo, onClick = { vm.navigateHistory(false) }) {
+                        Icon(painterResource(R.drawable.ic_note_undo), "Hoàn tác")
+                    }
+                    IconButton(enabled = vm.canRedo, onClick = { vm.navigateHistory(true) }) {
+                        Icon(painterResource(R.drawable.ic_note_redo), "Làm lại")
+                    }
+                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                    TextButton(onClick = showOutline, enabled = vm.content.text.isNotBlank()) {
+                        Text("Mục lục")
+                    }
+                }
                 MarkdownToolbar(
                     vm = vm,
                     onCapture = capture,
                     onDiagram = { diagrams = true },
                     onInsertFormula = onInsertFormula,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                 )
             } else {
                 Surface(
@@ -313,7 +352,8 @@ fun NoteEditorScreen(
                         Text("Chưa có nội dung", Modifier.padding(20.dp), color = Slate500)
                     } else androidx.compose.runtime.key(vm.title, vm.content.text, vm.owner) {
                         NoteReader(vm.title, vm.content.text, vm.owner, printRequest,
-                            onPrinted = { printRequest = false }, modifier = Modifier.fillMaxSize())
+                            onPrinted = { printRequest = false }, modifier = Modifier.fillMaxSize(),
+                            showOutline = outline, onDismissOutline = { outline = false })
                     }
                 }
             }
@@ -351,8 +391,8 @@ fun NoteEditorScreen(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Xóa ghi chú?") },
-            text = { Text("Ghi chú sẽ bị xóa trên máy này và trên các máy đã đồng bộ.") },
+            title = { Text("Chuyển vào thùng rác?") },
+            text = { Text("Bạn có thể khôi phục ghi chú từ Thùng rác. Lời nhắc hiện tại sẽ bị hủy.") },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = false; vm.delete(onBack) }) { Text("Xóa") }
             },
@@ -489,6 +529,15 @@ private fun MarkdownToolbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            Button(
+                onClick = onInsertFormula,
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Indigo600, contentColor = PureWhite),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.height(34.dp),
+            ) {
+                Text("∑ Công thức", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            }
             TextButton(onClick = onCapture) {
                 Icon(painterResource(R.drawable.ic_note_camera), null, Modifier.size(20.dp))
                 Text(" Chụp ảnh")
@@ -504,15 +553,6 @@ private fun MarkdownToolbar(
             ToolButton("☐", vm::checklist)
             ToolButton("❝", vm::quote)
             ToolButton("</>", vm::code, mono = true)
-            Button(
-                onClick = onInsertFormula,
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Indigo600, contentColor = PureWhite),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                modifier = Modifier.height(34.dp),
-            ) {
-                Text("∑ Công thức", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            }
         }
     }
 }

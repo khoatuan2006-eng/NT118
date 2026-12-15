@@ -44,7 +44,9 @@ class NoteListViewModel(private val container: AppContainer) : ViewModel() {
 
     suspend fun delete(note: NoteEntity) = container.notes.delete(note)
 
-    fun restore(note: NoteEntity) = viewModelScope.launch { container.notes.restore(note) }
+    fun trash(uid: String) = container.notes.observeTrash(uid)
+
+    suspend fun restore(note: NoteEntity) = container.notes.restore(note) != null
 
     fun import(resolver: ContentResolver, uris: List<Uri>) = viewModelScope.launch {
         var ok = 0

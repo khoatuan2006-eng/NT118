@@ -74,12 +74,38 @@ class NoteEditorViewModel(
         }
     }
 
-    fun onTitleChange(value: String) { title = value; scheduleSave() }
+    private val history = EditHistory()
+    val canUndo get() = history.canUndo
+    val canRedo get() = history.canRedo
+    private fun draft() = Draft(title, content.copy(composition = null))
+
+    fun navigateHistory(redo: Boolean) {
+        val target = history.move(draft(), redo) ?: return
+        title = target.title
+        content = target.content
+        scheduleSave()
+    }
+
+    fun onTitleChange(value: String) {
+        if (value == title) return
+        history.record(draft(), "title")
+        title = value
+        scheduleSave()
+    }
     fun onCategoryChange(value: String) { category = value; scheduleSave() }
     fun togglePin() { pinned = !pinned; scheduleSave() }
 
     fun onContentChange(value: TextFieldValue) {
         val textChanged = value.text != content.text
+        if (textChanged) {
+            val typing = when {
+                !content.selection.collapsed -> null
+                value.text.length == content.text.length + 1 -> "type"
+                value.text.length == content.text.length - 1 -> "erase"
+                else -> null
+            }
+            history.record(draft(), typing)
+        } else if (value.selection != content.selection) history.separate()
         content = value
         if (textChanged) scheduleSave()
     }
@@ -106,7 +132,10 @@ class NoteEditorViewModel(
     }
 
     private fun edit(transform: (TextFieldValue) -> TextFieldValue) {
-        content = transform(content)
+        val next = transform(content)
+        if (next.text == content.text) return
+        history.record(draft())
+        content = next
         scheduleSave()
     }
 
@@ -148,8 +177,12 @@ class NoteEditorViewModel(
     fun delete(onDone: () -> Unit) {
         saveJob?.cancel()
         viewModelScope.launch {
-            saveLock.withLock { deleted = true }
-            saved?.let { container.notes.delete(it) }
+            val latest = saveNow()
+            if (latest != null && container.notes.delete(latest) == null) {
+                _messages.tryEmit("Ghi chú đã thay đổi. Hãy mở lại trước khi xóa.")
+                return@launch
+            }
+            deleted = true
             onDone()
         }
     }

@@ -37,7 +37,9 @@ class NoteRepository(
 
     suspend fun get(id: String): NoteEntity? = dao.getById(auth.uid, id)?.takeIf { it.userId == auth.uid }
 
-    suspend fun save(note: NoteEntity, restore: Boolean = false): NoteEntity {
+    fun observeTrash(uid: String) = dao.observeTrash(uid)
+
+    suspend fun save(note: NoteEntity): NoteEntity {
         if (note.userId != auth.uid) return note
         val saved = db.withTransaction {
             val current = dao.getById(note.userId, note.id)
@@ -54,7 +56,7 @@ class NoteRepository(
             )
             // Một lần đồng bộ có thể đã thay nội dung trong khi trình soạn thảo đang mở.
             val stale = current != null && current.updatedAt != note.updatedAt &&
-                current.baseHash != note.baseHash && (!current.isDeleted || !restore)
+                (current.baseHash != note.baseHash || current.isDeleted)
             val result = if (stale) edited.conflictCopy() else edited
             dao.upsert(result)
             result
@@ -63,26 +65,25 @@ class NoteRepository(
         return saved
     }
 
-    suspend fun delete(note: NoteEntity) {
-        if (note.userId != auth.uid) return
-        val deleted = db.withTransaction {
-            val current = dao.getById(note.userId, note.id) ?: return@withTransaction false
-            if (current.fingerprint() != note.fingerprint()) return@withTransaction false
-            dao.upsert(current.copy(
-                isDeleted = true, dirty = true, reminderAt = null,
+    suspend fun delete(note: NoteEntity) = setTrashed(note, true)
+    suspend fun restore(note: NoteEntity) = setTrashed(note, false)
+
+    private suspend fun setTrashed(note: NoteEntity, trashed: Boolean): NoteEntity? {
+        if (note.userId != auth.uid) return null
+        val changed = db.withTransaction {
+            val current = dao.getById(note.userId, note.id) ?: return@withTransaction null
+            if (current.isDeleted == trashed || current.fingerprint() != note.fingerprint()) {
+                return@withTransaction null
+            }
+            current.copy(
+                isDeleted = trashed, dirty = true, reminderAt = null,
                 baseHash = if (!current.dirty) current.fingerprint() else current.baseHash,
                 updatedAt = maxOf(System.currentTimeMillis(), current.updatedAt + 1),
-            ))
-            true
-        }
-        if (deleted) {
-            if (auth.uid == note.userId) reminders.cancel(note.id)
-            onChanged()
-        }
-    }
-
-    suspend fun restore(note: NoteEntity) {
-        save(note.copy(isDeleted = false), restore = true)
+            ).also { dao.upsert(it) }
+        } ?: return null
+        if (trashed && auth.uid == note.userId) reminders.cancel(note.id)
+        onChanged()
+        return changed
     }
 
     suspend fun setPinned(note: NoteEntity, pinned: Boolean) {
