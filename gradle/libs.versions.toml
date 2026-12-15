@@ -19,7 +19,8 @@ markwon = "4.6.2"
 retrofit = "3.0.0"
 okhttp = "4.12.0"
 junit = "4.13.2"
-litert = "2.1.0"
+# The Interpreter runtime must include armeabi-v7a for 32-bit Android devices.
+litert = "1.4.0"
 opencv = "4.10.0"
 camerax = "1.4.2"
 
