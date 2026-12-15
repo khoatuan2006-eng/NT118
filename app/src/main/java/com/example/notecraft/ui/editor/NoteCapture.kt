@@ -1,6 +1,8 @@
 package com.example.notecraft.ui.editor
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -26,7 +28,7 @@ internal fun rememberCapture(vm: NoteEditorViewModel): () -> Unit {
         }
         pending = null
     }
-    return {
+    val launchCamera: () -> Unit = {
         vm.saveThen {
             val file = File(context.cacheDir, "capture/${UUID.randomUUID()}.jpg")
             runCatching {
@@ -40,6 +42,15 @@ internal fun rememberCapture(vm: NoteEditorViewModel): () -> Unit {
                 Toast.makeText(context, "Không mở được máy ảnh", Toast.LENGTH_LONG).show()
             }
         }
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) launchCamera()
+        else Toast.makeText(context, "Cần quyền máy ảnh để chụp ảnh ghi chú", Toast.LENGTH_SHORT).show()
+    }
+    return {
+        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchCamera()
+        } else permission.launch(Manifest.permission.CAMERA)
     }
 }
 

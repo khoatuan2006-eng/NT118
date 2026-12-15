@@ -106,6 +106,9 @@ class AiRepository(private val config: ServerConfig, private val auth: AuthRepos
     suspend fun explain(latex: String, context: String?): String =
         authorized { api, token -> api.explain(token, ExplainRequest(latex, context)).explanation }
 
+    suspend fun check(latex: String, uncertain: List<String>): String =
+        authorized { api, token -> api.check(token, CheckRequest(latex, uncertain.take(60))).corrected }
+
     /** Xác minh máy chủ qua HTTPS trước khi gửi yêu cầu AI, kể cả khi đổi mạng. */
     suspend fun discover(): String? {
         var tlsFailed = false
