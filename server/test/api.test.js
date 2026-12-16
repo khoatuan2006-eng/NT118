@@ -74,6 +74,13 @@ test('POST /api/summarize và /api/explain', async () => {
   assert.match(calls.at(-1).prompt, /\$\$\\frac\{a\}\{b\}\$\$/);
 });
 
+test('POST /api/check', async () => {
+  const checked = await post('/api/check', { latex: 'x^2', uncertain: ['2'] });
+  assert.equal(checked.status, 200);
+  assert.ok(checked.body.corrected);
+  assert.match(calls.at(-1).prompt, /x\^2/);
+});
+
 test('Lỗi từ Gemini trả về 502 kèm thông báo', async () => {
   const { status, body } = await post('/api/chat', { message: 'LOI_GEMINI' });
   assert.equal(status, 502);

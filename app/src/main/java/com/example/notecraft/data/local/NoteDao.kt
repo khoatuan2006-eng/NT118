@@ -41,6 +41,12 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE userId = :userId AND dirty = 1")
     suspend fun getDirty(userId: String): List<NoteEntity>
 
+    @Query("SELECT content FROM notes WHERE userId = :userId AND content LIKE '%](photos/%'")
+    suspend fun notesWithPhotos(userId: String): List<String>
+
+    @Query("SELECT COUNT(*) FROM notes WHERE userId = :userId AND dirty = 1")
+    fun pendingCount(userId: String): Flow<Int>
+
     /** Đăng nhập lần đầu: chuyển ghi chú của chế độ không tài khoản sang tài khoản. */
     @Query("UPDATE notes SET userId = :userId, dirty = 1 WHERE userId = ''")
     suspend fun claimGuestNotes(userId: String)

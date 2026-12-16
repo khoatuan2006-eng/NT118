@@ -27,4 +27,13 @@ function explain({ latex, context }) {
     return { prompt, output: 'explanation' };
 }
 
-module.exports = { chat, summarize, explain };
+function check({ latex, uncertain }) {
+  return {
+    prompt: 'Kiểm tra LaTeX nhận diện từ chữ viết tay. Chỉ sửa lỗi ký hiệu rõ ràng, giữ nguyên ý nghĩa. ' +
+      'Chỉ trả về LaTeX thô, không giải thích, không dấu $ hay khối mã.\n' +
+      JSON.stringify({ latex, uncertain }),
+    output: 'corrected',
+  };
+}
+
+module.exports = { chat, summarize, explain, check };

@@ -1,31 +1,31 @@
 package com.example.notecraft.data.sync
 
 import android.content.Context
+import com.example.notecraft.data.remote.CloudNote
+import com.example.notecraft.data.remote.NoteChange
+import com.example.notecraft.data.remote.NoteCursor
+import com.example.notecraft.data.remote.ServerClient
 import androidx.core.content.edit
 import com.example.notecraft.data.auth.AuthRepository
 import androidx.room.withTransaction
 import com.example.notecraft.data.local.AppDatabase
-import com.google.firebase.firestore.CollectionReference
-import com.google.firebase.firestore.Source
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.Timestamp
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import com.example.notecraft.data.local.NoteEntity
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.tasks.await
 
 data class SyncState(
     val running: Boolean = false,
     val lastSyncAt: Long = 0,
     val error: String? = null,
+    val photos: PhotoStatus? = null,
+    val syncingPhotos: Boolean = false,
 )
 
 /** Đồng bộ theo từng tài khoản. Mọi quyết định ghi được kiểm tra lại trong transaction. */
@@ -33,8 +33,10 @@ class SyncManager(
     context: Context,
     private val db: AppDatabase,
     private val auth: AuthRepository,
+    private val client: ServerClient,
 ) {
     private val dao = db.noteDao()
+    private val backup = PhotoBackup(context.applicationContext)
     private val prefs = context.getSharedPreferences("sync", Context.MODE_PRIVATE)
     private val mutex = Mutex()
 
@@ -45,41 +47,58 @@ class SyncManager(
         val uid = auth.uid
         if (!auth.firebaseReady || uid.isEmpty()) return@withLock
 
-        _state.update { it.copy(running = true, error = null) }
+        _state.update { it.copy(running = true, error = null, syncingPhotos = false) }
         try {
-            val notes = FirebaseFirestore.getInstance().collection("users").document(uid).collection("notes")
+            val server = client.connect(uid)
             for (pending in dao.getDirty(uid)) {
                 if (uid != auth.uid) return@withLock
-                val duplicate = withContext(NonCancellable) { push(notes, pending) }
-                if (duplicate != null && uid == auth.uid) withContext(NonCancellable) { push(notes, duplicate) }
+                val duplicate = withContext(NonCancellable) { push(server, pending) }
+                if (duplicate != null && uid == auth.uid) withContext(NonCancellable) { push(server, duplicate) }
             }
 
             // Sau khi sửa chỉ lấy thay đổi từ mốc giờ máy chủ. Quét đầy đủ khi đồng bộ
             // thủ công/định kỳ để tương thích với thiết bị cũ chưa ghi syncedAt.
-            val since = prefs.getLong("serverSeconds_$uid", 0)
-            val query = if (full || since == 0L) notes else
-                notes.whereGreaterThanOrEqualTo("syncedAt", Timestamp(since, 0))
-            val snapshot = query.get(Source.SERVER).await()
-            val newest = snapshot.documents.mapNotNull { it.getTimestamp("syncedAt")?.seconds }.maxOrNull()
-            if (uid != auth.uid) return@withLock
-            db.withTransaction {
-                for (doc in snapshot.documents) {
-                    val remote = doc.toNote(uid) ?: error("Ghi chú trên cloud thiếu thời gian cập nhật")
-                    val local = dao.getById(uid, remote.id)
-                    if (local?.dirty == true) continue
-                    val merged = remote.acceptRemote(local)
-                    if (merged != local) dao.upsert(merged)
+            val since = prefs.getLong("serverSeconds_$uid", 0).takeIf { !full && it > 0 }
+            var cursor: NoteCursor? = null
+            var checkpoint: Long? = null
+            do {
+                val page = server.data { api, token ->
+                    api.notes(token, since, cursor?.after, cursor?.seconds, cursor?.nanos)
                 }
-            }
+                if (checkpoint == null) checkpoint = page.readSeconds
+                if (uid != auth.uid) return@withLock
+                db.withTransaction {
+                    for (item in page.items) {
+                        val remote = item.local(uid)
+                        val local = dao.getById(uid, remote.id)
+                        if (local?.dirty == true) continue
+                        val merged = remote.acceptRemote(local)
+                        if (merged != local) dao.upsert(merged)
+                    }
+                }
+                cursor = page.next
+            } while (cursor != null)
             if (uid != auth.uid) return@withLock
             val now = System.currentTimeMillis()
             prefs.edit {
                 putLong("last_$uid", now)
-                if (newest != null) putLong("serverSeconds_$uid", maxOf(since, newest))
+                putLong("serverSeconds_$uid", checkNotNull(checkpoint))
             }
-            _state.value = SyncState(lastSyncAt = now)
+            // Commit the note checkpoint even when images are unavailable.
+            _state.value = SyncState(running = true, lastSyncAt = now, syncingPhotos = true)
+            val photos = try {
+                withContext(Dispatchers.IO) {
+                    val names = photoNames(dao.notesWithPhotos(uid))
+                    backup.sync(uid, ServerPhotos(server), names) { auth.uid == uid }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                PhotoStatus(0, 0, "Không thể kiểm tra ảnh. Hãy thử lại.")
+            }
+            if (uid == auth.uid) _state.value = SyncState(lastSyncAt = now, photos = photos)
         } catch (e: CancellationException) {
-            if (uid == auth.uid) _state.update { it.copy(running = false) }
+            if (uid == auth.uid) _state.update { it.copy(running = false, syncingPhotos = false) }
             throw e
         } catch (e: Exception) {
             if (uid == auth.uid) _state.update { it.copy(running = false, error = e.message ?: "Lỗi đồng bộ") }
@@ -87,19 +106,14 @@ class SyncManager(
         }
     }
 
-    private suspend fun push(notes: CollectionReference, pending: NoteEntity): NoteEntity? {
-        val ref = notes.document(pending.id)
+    private suspend fun push(server: ServerClient.Session, pending: NoteEntity): NoteEntity? {
         val uid = pending.userId
-        val confirmed = notes.firestore.runTransaction { tx ->
-            check(auth.uid == uid)
-            val doc = tx.get(ref)
-            val remote = if (doc.exists()) requireNotNull(doc.toNote(uid)) else null
-            if (decidePush(pending, remote) == PushAction.WRITE) {
-                tx.set(ref, pending.toMap())
-                pending
-            } else requireNotNull(remote)
-        }.await()
-
+        val result = server.data { api, token ->
+            api.push(token, NoteChange(CloudNote(pending), pending.baseHash))
+        }
+        val confirmed = result.note.local(uid)
+        check(confirmed.id == pending.id)
+        val action = PushAction.valueOf(result.action)
         return db.withTransaction {
             val current = dao.getById(uid, pending.id) ?: return@withTransaction null
             if (current.fingerprint() != pending.fingerprint()) {
@@ -109,7 +123,7 @@ class SyncManager(
                 }
                 return@withTransaction null
             }
-            val duplicate = if (decidePush(pending, confirmed) == PushAction.KEEP_BOTH)
+            val duplicate = if (action == PushAction.KEEP_BOTH)
                 current.conflictCopy() else null
             duplicate?.let { dao.upsert(it) }
             dao.upsert(confirmed.acceptRemote(current))
@@ -120,32 +134,5 @@ class SyncManager(
     /** Gọi khi đổi tài khoản để hiển thị đúng thời điểm đồng bộ của tài khoản mới. */
     fun refreshState() {
         _state.value = SyncState(lastSyncAt = prefs.getLong("last_${auth.uid}", 0))
-    }
-
-    private fun NoteEntity.toMap(): Map<String, Any> = mapOf(
-        "syncedAt" to FieldValue.serverTimestamp(),
-        "title" to title,
-        "content" to content,
-        "category" to category,
-        "pinned" to pinned,
-        "createdAt" to createdAt,
-        "updatedAt" to updatedAt,
-        "isDeleted" to isDeleted,
-    )
-
-    private fun DocumentSnapshot.toNote(uid: String): NoteEntity? {
-        val updatedAt = getLong("updatedAt") ?: return null
-        return NoteEntity(
-            id = id,
-            userId = uid,
-            title = getString("title") ?: "",
-            content = getString("content") ?: "",
-            category = getString("category") ?: "",
-            pinned = getBoolean("pinned") ?: false,
-            createdAt = getLong("createdAt") ?: updatedAt,
-            updatedAt = updatedAt,
-            isDeleted = getBoolean("isDeleted") ?: false,
-            dirty = false,
-        )
     }
 }

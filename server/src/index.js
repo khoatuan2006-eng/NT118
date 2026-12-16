@@ -2,7 +2,7 @@ const os = require('node:os');
 const https = require('node:https');
 const fs = require('node:fs');
 const path = require('node:path');
-const { firebaseVerifier } = require('./middleware/access');
+const { firebaseServices } = require('./middleware/access');
 const { createApp } = require('./app');
 const { createGemini } = require('./gemini');
 const { startDiscovery, DISCOVERY_PORT } = require('./discovery');
@@ -24,10 +24,15 @@ function lanAddresses() {
   return result;
 }
 
+function configuredFirebase() {
+  const config = path.join(__dirname, '../../app/google-services.json');
+  const project = process.env.FIREBASE_PROJECT_ID || (fs.existsSync(config) && require(config).project_info.project_id);
+  return project ? firebaseServices(project) : {};
+}
+
 function createServer() {
   const gemini = createGemini();
-  const project = process.env.FIREBASE_PROJECT_ID || (!gemini.mock && require('../../app/google-services.json').project_info.project_id);
-  const app = createApp(gemini, { verify: gemini.mock ? undefined : firebaseVerifier(project) });
+  const app = createApp(gemini, configuredFirebase());
   const server = https.createServer({
     key: fs.readFileSync(path.join(__dirname, '../.tls/server.key')),
     cert: fs.readFileSync(path.join(__dirname, '../.tls/server.pem')),
@@ -60,4 +65,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { createServer };
+module.exports = { createServer, configuredFirebase };
