@@ -9,6 +9,7 @@ const { createFirebaseAuth, readDefaultProjectId } = require('./config/firebaseA
 const { createApp } = require('./app');
 const { createGemini } = require('./gemini');
 const { startDiscovery, DISCOVERY_PORT } = require('./discovery');
+const { firebaseServices } = require('./middleware/access');
 
 /** Liệt kê các địa chỉ IPv4 của laptop để biết điện thoại cần gọi địa chỉ nào. */
 function lanAddresses() {
@@ -57,18 +58,25 @@ function createServer(env = loadEnv()) {
       })
     : null;
 
-  const app = createApp(gemini, {
-    db: pool,
-    trustProxy: env.trustProxy,
-    verify: fbAuth?.verify,
-    revokeRefreshTokens: fbAuth?.revokeRefreshTokens,
-  });
+  const legacy = fbAuth ? firebaseServices(fbAuth.projectId) : {};
+  const app = createApp(gemini, buildAppOptions({ env, pool, fbAuth, legacy }));
 
   const server = env.tlsMode === 'http'
     ? http.createServer(app)
     : https.createServer(loadLanTlsCredentials(), app);
 
   return { app, server, gemini, pool, env, fbAuth };
+}
+
+function buildAppOptions({ env, pool, fbAuth, legacy = {} }) {
+  return {
+    trustProxy: env.trustProxy,
+    pgPool: pool,              // PostgreSQL → /health, /api/v1/*
+    db: legacy.db,             // Firestore  → /api/* cũ (gỡ ở Chặng 5)
+    ready: legacy.ready,
+    verify: fbAuth?.verify,
+    revokeRefreshTokens: fbAuth?.revokeRefreshTokens,
+  };
 }
 
 function main() {
@@ -127,4 +135,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { createServer };
+module.exports = { createServer, buildAppOptions };

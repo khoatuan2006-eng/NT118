@@ -35,7 +35,7 @@ function createApp(gemini, options = {}) {
   };
 
   // Endpoint health kiểm tra PostgreSQL (tách riêng pgPool để không đụng options của dataRoutes)
-  const pgDb = options.pgPool || (options.db && typeof options.db.query === 'function' ? options.db : null);
+  const pgDb = options.pgPool ?? null;
   app.get('/health', async (req, res) => {
     const dbStatus = pgDb ? await pingDb(pgDb) : { ok: null };
     const healthy = dbStatus.ok !== false;
