@@ -51,7 +51,10 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
     val pendingNote by openNoteId.collectAsStateWithLifecycle()
     LaunchedEffect(pendingNote) {
         pendingNote?.let {
-            nav.navigate(Routes.editor(it))
+            if (container.auth.uid.isNotEmpty() || container.auth.guestChosen) {
+                if (it == com.example.notecraft.MainActivity.NEW_NOTE) nav.navigate(Routes.editor(null))
+                else if (container.notes.get(it)?.isDeleted == false) nav.navigate(Routes.editor(it))
+            }
             openNoteId.value = null
         }
     }

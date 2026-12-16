@@ -33,12 +33,17 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val note = dao.getById(uid, noteId)
         if (note == null || note.isDeleted || note.reminderAt == null || container.auth.uid != uid) return Result.success()
 
-        showNotification(noteId, NoteText.displayTitle(note.title), NoteText.snippet(note.content, 120))
-        dao.setReminder(uid, noteId, next.takeIf { it > 0 })
+        val at = inputData.getLong(KEY_AT, note.reminderAt)
+        if (note.reminderAt != at) return if (note.reminderAt < at && runAttemptCount < 3) Result.retry() else Result.success()
+        if (dao.advance(uid, noteId, at, next.takeIf { it > 0 }) == 1 && container.auth.uid == uid) {
+            if (next == 0L || next > System.currentTimeMillis()) {
+                showNotification(uid, noteId, NoteText.displayTitle(note.title), next)
+            }
+        }
         return Result.success()
     }
 
-    private fun showNotification(noteId: String, title: String, text: String) {
+    private fun showNotification(uid: String, noteId: String, title: String, next: Long) {
         val context = applicationContext
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
@@ -52,11 +57,23 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             context, noteId.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        fun action(kind: String): PendingIntent {
+            val event = Intent(context, ReviewAction::class.java).setAction(kind)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                .setData(android.net.Uri.parse("notecraft://review/$noteId/$next"))
+                .putExtra(KEY_OWNER, uid).putExtra(KEY_NOTE_ID, noteId).putExtra(KEY_NEXT, next)
+            return PendingIntent.getBroadcast(context, 0, event, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Đến giờ ôn tập: $title")
-            .setContentText(text.ifBlank { "Mở ghi chú để ôn lại" })
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text.ifBlank { "Mở ghi chú để ôn lại" }))
+            .setContentTitle(title)
+            .setContentText("Đến giờ ôn tập · Chạm để mở ghi chú")
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .addAction(0, "Đã ôn", action("done"))
+            .apply {
+                if (next == 0L || next > System.currentTimeMillis() + 900_000L)
+                    addAction(0, "Hoãn 15 phút", action("later"))
+            }
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()
@@ -64,6 +81,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     companion object {
+        const val KEY_AT = "at"
         const val KEY_OWNER = "owner"
         const val KEY_NOTE_ID = "noteId"
         const val KEY_NEXT = "next"
