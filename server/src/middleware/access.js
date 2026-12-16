@@ -1,6 +1,6 @@
 const { rateLimit } = require('express-rate-limit');
 const { createFirebaseAuth } = require('../config/firebaseAdmin');
-const { ApiError } = require('./errors');
+const { ApiError } = require('../errors');
 
 function firebaseVerifier(projectId) {
   if (!projectId || process.env.FIREBASE_AUTH_EMULATOR_HOST) {

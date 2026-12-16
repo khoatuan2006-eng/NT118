@@ -1,4 +1,4 @@
-const { GeminiError } = require('../gemini');
+const { ApiError } = require('../errors');
 
 const STATUS_TITLES = {
   400: 'Bad Request',
@@ -18,31 +18,11 @@ const STATUS_TITLES = {
   504: 'Gateway Timeout',
 };
 
-class ApiError extends Error {
-  constructor(status, code, message, extra = undefined) {
-    super(message);
-    this.status = status;
-    this.code = code;
-    this.extra = extra;
-  }
-}
-
 function handleError(err, req, res, next) {
   if (res.headersSent) return next(err);
   let problem = err;
 
-  if (err instanceof GeminiError) {
-    const messages = {
-      429: ['GEMINI_QUOTA', 'Gemini đã hết hạn mức tạm thời. Hãy thử lại sau.'],
-      504: ['GEMINI_TIMEOUT', 'Gemini phản hồi quá chậm. Hãy thử lại.'],
-      502: ['GEMINI_ERROR', 'Gemini chưa trả lời được. Hãy thử lại sau.'],
-    };
-    problem = new ApiError(err.status, ...(messages[err.status] || messages[502]));
-    if (err.status === 429 && err.retryAfter) {
-      res.set('Retry-After', String(err.retryAfter));
-      problem.message = 'Đã chạm hạn mức Gemini. Thử lại sau ' + err.retryAfter + ' giây.';
-    }
-  } else if (err.type === 'entity.parse.failed') {
+  if (err.type === 'entity.parse.failed') {
     problem = new ApiError(400, 'INVALID_JSON', 'Body không phải JSON hợp lệ');
   } else if (err.type === 'entity.too.large') {
     problem = new ApiError(413, 'BODY_TOO_LARGE', 'Dữ liệu gửi lên quá lớn');
@@ -53,6 +33,10 @@ function handleError(err, req, res, next) {
     problem = new ApiError(500, 'INTERNAL_ERROR', 'Lỗi máy chủ');
   }
 
+  if (problem.status >= 500 && err.internalMessage) {
+    console.error('Upstream', req.id, problem.code, err.internalMessage);
+  }
+  if (problem.headers) res.set(problem.headers);
   if (problem.status === 401) res.set('WWW-Authenticate', 'Bearer');
 
   const slug = String(problem.code || 'error')
@@ -71,4 +55,4 @@ function handleError(err, req, res, next) {
   });
 }
 
-module.exports = { ApiError, handleError };
+module.exports = { handleError };

@@ -30,6 +30,35 @@ Gửi `Authorization: Bearer <Firebase ID token>` cho các route dữ liệu, k�
 
 Ghi chú nằm ở `users/{uid}/notes/{id}`. Ảnh ở `users/{uid}/photos/{name}` tính vào dung lượng và lưu lượng Firestore. Ảnh lớn được nén trên điện thoại, bản gốc trên máy giữ nguyên. Xóa liên kết ảnh chưa thu hồi dung lượng cloud. Thùng rác giữ ảnh để khôi phục. Dự án chưa dùng Cloud Storage.
 
+## Mã lỗi
+
+Mọi lỗi trả về dạng RFC 9457 (`type`, `title`, `status`, `detail`, `instance`) kèm `code`, `error` (câu thông báo cho người dùng, Android đọc trường này) và `requestId`. Thêm mã mới vào bảng này khi tạo lỗi mới.
+
+| HTTP | code                | Ý nghĩa                                                        |
+| ---- | ------------------- | -------------------------------------------------------------- |
+| 400  | `VALIDATION_ERROR`  | Body, query, params hoặc header không đúng schema              |
+| 400  | `INVALID_JSON`      | Body không phải JSON hợp lệ                                    |
+| 401  | `AUTH_REQUIRED`     | Thiếu header `Authorization: Bearer`                           |
+| 401  | `INVALID_TOKEN`     | Token sai, hết hạn, bị thu hồi hoặc tài khoản bị khóa          |
+| 404  | `NOT_FOUND`         | Không có API hoặc tài nguyên (kể cả tài nguyên của người khác) |
+| 404  | `USER_NOT_FOUND`    | Chưa gọi `POST /api/v1/auth/session`                           |
+| 404  | `IMAGE_MISSING`     | Ảnh chưa được tải lên                                          |
+| 409  | `ALREADY_EXISTS`    | Tạo ghi chú trùng ID                                           |
+| 409  | `CONFLICT`          | Phiên bản cũ, hãy tải lại bản mới nhất                         |
+| 409  | `IMAGE_EXISTS`      | Tên ảnh đã tồn tại                                             |
+| 413  | `BODY_TOO_LARGE`    | Dữ liệu gửi lên vượt giới hạn                                  |
+| 415  | `UNSUPPORTED_MEDIA` | Có body nhưng không phải `application/json`                    |
+| 422  | `INVALID_RECORD`    | Bản ghi trên server không hợp lệ                               |
+| 429  | `RATE_LIMIT`        | Gửi quá nhiều yêu cầu trong một phút                           |
+| 429  | `DATA_QUOTA`        | Hết hạn mức Firestore                                          |
+| 429  | `GEMINI_QUOTA`      | Hết hạn mức Gemini, có header `Retry-After`                    |
+| 500  | `INTERNAL_ERROR`    | Lỗi chưa xử lý trên server                                     |
+| 502  | `GEMINI_ERROR`      | Gemini lỗi hoặc từ chối trả lời                                |
+| 503  | `AUTH_UNAVAILABLE`  | Chưa cấu hình hoặc tạm thời không xác thực được Firebase       |
+| 503  | `DB_UNAVAILABLE`    | Chưa cấu hình hoặc không kết nối được PostgreSQL               |
+| 503  | `DATA_UNAVAILABLE`  | Không kết nối được Firestore (API cũ)                          |
+| 504  | `GEMINI_TIMEOUT`    | Gemini phản hồi quá chậm                                       |
+
 ## Kiểm thử
 
 - `npm test` chạy test không cần tài khoản thật. Bài tích hợp Firestore chỉ chạy khi có emulator.

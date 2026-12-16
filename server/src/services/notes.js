@@ -1,7 +1,7 @@
 const { createHash } = require('node:crypto');
 const { FieldPath, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { z } = require('zod');
-const { ApiError } = require('../middleware/errors');
+const { ApiError } = require('../errors');
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
