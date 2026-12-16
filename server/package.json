@@ -1,7 +1,7 @@
 {
   "name": "notecraft-server",
   "version": "1.0.0",
-  "description": "Máy chủ NoteCraft: REST API trung gian giữa app Android và Gemini",
+  "description": "NoteCraft REST API for profiles, notes, sync, photos and Gemini",
   "main": "src/index.js",
   "type": "commonjs",
   "private": true,
@@ -12,6 +12,7 @@
     "start": "node --env-file-if-exists=.env src/index.js",
     "dev": "node --watch --env-file-if-exists=.env src/index.js",
     "check": "node --env-file-if-exists=.env scripts/check.js",
+    "check:db": "node --env-file-if-exists=.env scripts/check-db.js",
     "cert": "node scripts/lan-cert.js",
     "test": "node --test"
   },

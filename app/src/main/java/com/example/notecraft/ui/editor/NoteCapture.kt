@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
 import java.util.UUID
+import com.example.notecraft.data.sync.photoDirectory
 
 @Composable
 internal fun rememberCapture(vm: NoteEditorViewModel): () -> Unit {
