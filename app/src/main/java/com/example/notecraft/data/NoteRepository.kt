@@ -86,6 +86,25 @@ class NoteRepository(
         return changed
     }
 
+    /**
+     * Chuyển mọi ghi chú (chưa xóa) từ thư mục [from] sang [to] ("" = không thư mục).
+     * Đánh dấu dirty như khi sửa để lần đồng bộ sau đẩy thay đổi lên server.
+     */
+    suspend fun moveFolder(from: String, to: String): Int {
+        val uid = auth.uid
+        val moved = db.withTransaction {
+            dao.inCategory(uid, from).onEach { current ->
+                dao.upsert(current.copy(
+                    category = to, dirty = true,
+                    baseHash = if (!current.dirty) current.fingerprint() else current.baseHash,
+                    updatedAt = maxOf(System.currentTimeMillis(), current.updatedAt + 1),
+                ))
+            }.size
+        }
+        if (moved > 0) onChanged()
+        return moved
+    }
+
     suspend fun setPinned(note: NoteEntity, pinned: Boolean) {
         save(note.copy(pinned = pinned))
     }

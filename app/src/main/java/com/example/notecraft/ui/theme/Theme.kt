@@ -122,3 +122,20 @@ fun NoteCraftTheme(content: @Composable () -> Unit) {
         content = content,
     )
 }
+
+/** Một màu thư mục: [container] cho nền thẻ, [content] cho chữ và biểu tượng. */
+data class FolderTone(val name: String, val container: Color, val content: Color)
+
+/** Bảng màu thư mục (độ dài = FolderRepository.PALETTE_SIZE). Nền nhạt, chữ đậm đủ tương phản. */
+val FolderPalette = listOf(
+    FolderTone("Xanh lá", Color(0xFFE3F0E4), Color(0xFF2E6B34)),
+    FolderTone("Hồng", Color(0xFFF8E3EA), Color(0xFFAD1F55)),
+    FolderTone("Cam", Color(0xFFFCE8DC), Color(0xFFB93E0C)),
+    FolderTone("Vàng", Color(0xFFFBF1D3), Color(0xFF8A5F00)),
+    FolderTone("Xanh ngọc", Color(0xFFDDF1EE), Color(0xFF0F6E66)),
+    FolderTone("Xanh dương", Color(0xFFE1ECFC), Color(0xFF1D4FC4)),
+    FolderTone("Tím", Color(0xFFEEE8FC), Color(0xFF6A2BCB)),
+    FolderTone("Xám", Color(0xFFEDF0F4), Color(0xFF475569)),
+)
+
+fun folderTone(index: Int): FolderTone = FolderPalette[index.mod(FolderPalette.size)]
