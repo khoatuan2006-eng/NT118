@@ -7,9 +7,10 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [NoteEntity::class], version = 2, exportSchema = true)
+@Database(entities = [NoteEntity::class, FolderEntity::class], version = 3, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
+    abstract fun folderDao(): FolderDao
 
     companion object {
         private val migration1To2 = object : Migration(1, 2) {
@@ -33,9 +34,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v3: bảng thư mục (chỉ thêm bảng mới, không đụng dữ liệu ghi chú). */
+        private val migration2To3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS folders (
+                        userId TEXT NOT NULL, name TEXT NOT NULL, color INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL, PRIMARY KEY(userId, name)
+                    )
+                """.trimIndent())
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "notecraft.db")
-                .addMigrations(migration1To2)
+                .addMigrations(migration1To2, migration2To3)
                 .build()
     }
 }
