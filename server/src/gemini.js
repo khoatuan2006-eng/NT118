@@ -4,6 +4,7 @@
  */
 
 const { createQuota, retrySeconds } = require('./services/quota');
+const { ApiError } = require('./errors');
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 const SYSTEM_PROMPT = `Bạn là trợ lý học tập trong ứng dụng ghi chú NoteCraft, dành cho học sinh, sinh viên.
@@ -12,37 +13,59 @@ const SYSTEM_PROMPT = `Bạn là trợ lý học tập trong ứng dụng ghi ch
 - MỌI công thức toán đều viết LaTeX trong cặp $$...$$ (kể cả công thức trong dòng). KHÔNG dùng $...$ đơn, \\( \\) hay \\[ \\].
 - Nếu câu hỏi dựa trên ghi chú, ưu tiên nội dung ghi chú; nếu ghi chú không đủ thông tin thì nói rõ rồi mới bổ sung kiến thức chung.`;
 
-class GeminiError extends Error {
-  constructor(message, status = 502) {
-    super(message);
-    this.status = status;
+const GEMINI_MESSAGES = {
+  429: ['GEMINI_QUOTA', 'Gemini đã hết hạn mức tạm thời. Hãy thử lại sau.'],
+  504: ['GEMINI_TIMEOUT', 'Gemini phản hồi quá chậm. Hãy thử lại.'],
+  502: ['GEMINI_ERROR', 'Gemini chưa trả lời được. Hãy thử lại sau.'],
+};
+
+class GeminiError extends ApiError {
+  constructor(internalMessage, status = 502, { retryAfter, cause } = {}) {
+    const [code, message] = GEMINI_MESSAGES[status] || GEMINI_MESSAGES[502];
+    super(
+      status in GEMINI_MESSAGES ? status : 502,
+      code,
+      retryAfter ? `Đã chạm hạn mức Gemini. Thử lại sau ${retryAfter} giây.` : message,
+    );
+    this.internalMessage = internalMessage;
+    if (cause) this.cause = cause;
+    this.retryAfter = retryAfter;
+    if (retryAfter) this.headers = { 'Retry-After': String(retryAfter) };
   }
 }
 
 function createGemini({
-  apiKey = process.env.GEMINI_API_KEY,
-  backupKey = process.env.GEMINI_BACKUP_KEY,
-  model = process.env.NOTECRAFT_PRIMARY_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
-  fallback = process.env.GEMINI_FALLBACK_MODEL,
-  limits = JSON.parse(process.env.GEMINI_RPM || '{}'),
+  apiKey = '',
+  backupKey = '',
+  model = 'gemini-3.5-flash-lite',
+  fallback,
+  limits = {},
   now = Date.now,
 } = {}) {
   const mock = !apiKey;
   const models = [...new Set([model, fallback].filter(Boolean))];
-  if (models.some(name => !/^[a-z0-9.-]+$/.test(name))) throw Error('Tên model không hợp lệ');
+  if (models.some((name) => !/^[a-z0-9.-]+$/.test(name))) throw Error('Tên model không hợp lệ');
   const quota = createQuota(models, limits, now);
   let activeKey = apiKey;
 
   async function request(url, options, signal) {
-    const send = key => fetch(url, {
-      ...options, signal, redirect: 'error',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    });
+    const send = (key) =>
+      fetch(url, {
+        ...options,
+        signal,
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      });
     const key = activeKey;
     let res = await send(key);
     if (backupKey && key !== backupKey && [400, 401, 403].includes(res.status)) {
-      const failure = await res.clone().json().catch(() => null);
-      const invalid = failure?.error?.details?.some(d => ['API_KEY_INVALID', 'API_KEY_EXPIRED'].includes(d.reason));
+      const failure = await res
+        .clone()
+        .json()
+        .catch(() => null);
+      const invalid = failure?.error?.details?.some((d) =>
+        ['API_KEY_INVALID', 'API_KEY_EXPIRED'].includes(d.reason),
+      );
       if (invalid || res.status === 401) {
         await res.body?.cancel();
         activeKey = backupKey;
@@ -62,7 +85,10 @@ function createGemini({
     }
 
     const contents = [
-      ...history.map((h) => ({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: String(h.text) }] })),
+      ...history.map((h) => ({
+        role: h.role === 'model' ? 'model' : 'user',
+        parts: [{ text: String(h.text) }],
+      })),
       { role: 'user', parts: [{ text: prompt }] },
     ];
 
@@ -71,28 +97,32 @@ function createGemini({
       contents,
       generationConfig: { temperature: 0.4, maxOutputTokens: 3072 },
     });
-    const total = AbortSignal.timeout(115000);
+    const total = AbortSignal.timeout(90000);
     let previous;
     let failed;
     for (let attempt = 0; attempt < models.length; attempt++) {
       const { bucket, wait } = quota.reserve(previous);
       if (!bucket) {
         if (failed && failed.status !== 429) throw failed;
-        throw Object.assign(new GeminiError('Hết hạn mức tạm thời', 429), { retryAfter: wait });
+        throw new GeminiError('Hết hạn mức tạm thời', 429, { retryAfter: wait });
       }
       previous = bucket.model;
       let res, data;
       try {
-        const signal = attempt === 0 && models.length > 1
-          ? AbortSignal.any([total, AbortSignal.timeout(35000)]) : total;
-        res = await request(BASE + '/models/' + bucket.model + ':generateContent',
-          { method: 'POST', body }, signal);
-        data = await res.json().catch(error => {
+        const signal =
+          attempt === 0 && models.length > 1 ? AbortSignal.any([total, AbortSignal.timeout(35000)]) : total;
+        res = await request(
+          BASE + '/models/' + bucket.model + ':generateContent',
+          { method: 'POST', body },
+          signal,
+        );
+        data = await res.json().catch((error) => {
           if (signal.aborted) throw error;
           return {};
         });
       } catch (error) {
-        if (!['TimeoutError','AbortError'].includes(error.name)) throw new GeminiError('Lỗi kết nối Gemini');
+        if (!['TimeoutError', 'AbortError'].includes(error.name))
+          throw new GeminiError(`Lỗi kết nối Gemini: ${error.message}`, 502, { cause: error });
         failed = new GeminiError('Gemini phản hồi chậm', 504);
         quota.pause(bucket, 30);
         if (total.aborted) throw failed;
@@ -100,12 +130,13 @@ function createGemini({
       }
       if (res.ok) return readText(data);
       if (res.status === 429) {
-        const violations = data?.error?.details?.flatMap(d => d.violations || []) || [];
-        const scoped = violations.length > 0 && violations.every(v =>
-          v.quotaDimensions?.model && /perminute/i.test(v.quotaId || ''));
+        const violations = data?.error?.details?.flatMap((d) => d.violations || []) || [];
+        const scoped =
+          violations.length > 0 &&
+          violations.every((v) => v.quotaDimensions?.model && /perminute/i.test(v.quotaId || ''));
         const seconds = retrySeconds(res, data);
         quota.pause(bucket, seconds, !scoped);
-        failed = Object.assign(new GeminiError('Hết hạn mức Gemini', 429), { retryAfter: seconds });
+        failed = new GeminiError('Hết hạn mức Gemini', 429, { retryAfter: seconds });
         if (!scoped) throw failed;
       } else if ([502, 503, 504].includes(res.status)) {
         quota.pause(bucket, retrySeconds(res, data));

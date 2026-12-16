@@ -1,37 +1,20 @@
 const { Pool } = require('pg');
 
-function createPool(connectionString = process.env.DATABASE_URL) {
-  if (!connectionString) {
-    throw new Error('Thiếu biến môi trường DATABASE_URL.');
-  }
-  const useSsl = process.env.DB_SSL === 'true';
+function createPool(connectionString, { ssl = false, max = 10 } = {}) {
+  if (!connectionString) throw new Error('Thiếu DATABASE_URL.');
   return new Pool({
     connectionString,
-    max: Number(process.env.DB_POOL_MAX) || 10,
+    max,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
-    ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+    ...(ssl ? { ssl: { rejectUnauthorized: false } } : {}), // TODO(deploy): dùng CA của Supabase
   });
 }
 
-let defaultPool = null;
+/** Chạy fn trong một transaction: COMMIT khi thành công, ROLLBACK khi có lỗi. */
+async function withTransaction(fn, pool) {
+  if (!pool) throw new Error('withTransaction cần truyền pool.');
 
-function getPool() {
-  if (!defaultPool) {
-    defaultPool = createPool();
-  }
-  return defaultPool;
-}
-
-async function query(text, params, pool = getPool()) {
-  return pool.query(text, params);
-}
-
-/**
- * Chạy một khối thao tác SQL trong cùng giao dịch ACID.
- * Tự động COMMIT khi thành công và ROLLBACK nếu có ngoại lệ.
- */
-async function withTransaction(fn, pool = getPool()) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -46,7 +29,7 @@ async function withTransaction(fn, pool = getPool()) {
   }
 }
 
-async function pingDb(pool = getPool()) {
+async function pingDb(pool) {
   try {
     const res = await pool.query('SELECT NOW() AS now');
     return { ok: true, serverTime: res.rows[0].now };
@@ -55,12 +38,4 @@ async function pingDb(pool = getPool()) {
   }
 }
 
-async function closePool() {
-  if (defaultPool) {
-    const p = defaultPool;
-    defaultPool = null;
-    await p.end();
-  }
-}
-
-module.exports = { createPool, getPool, query, withTransaction, pingDb, closePool };
+module.exports = { createPool, withTransaction, pingDb };
