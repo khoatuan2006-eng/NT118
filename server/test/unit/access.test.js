@@ -1,9 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
-const { createApp } = require('../src/app');
-const { createGemini, GeminiError } = require('../src/gemini');
-const { createFirebaseAuth } = require('../src/config/firebaseAdmin');
+const { createApp } = require('../../src/app');
+const { createGemini, GeminiError } = require('../../src/gemini');
+const { createFirebaseAuth } = require('../../src/config/firebaseAdmin');
 
 async function fixture(t, options = {}, overrides = {}) {
   const calls = [];
