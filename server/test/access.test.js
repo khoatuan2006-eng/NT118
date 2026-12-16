@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { createApp } = require('../src/app');
 const { createGemini, GeminiError } = require('../src/gemini');
-const { firebaseVerifier } = require('../src/middleware/access');
+const { createFirebaseAuth } = require('../src/config/firebaseAdmin');
 
 async function fixture(t, options = {}, overrides = {}) {
   const calls = [];
@@ -54,7 +54,7 @@ test('Tất cả API AI từ chối khách, token hết hạn và lỗi xác th�
 });
 
 test('Firebase Admin thật từ chối token sai định dạng', async (t) => {
-  const { post } = await fixture(t, { verify: firebaseVerifier('demo-notecraft') });
+  const { post } = await fixture(t, { verify: createFirebaseAuth({ projectId: 'demo-notecraft' }).verify });
   assert.equal((await post('chat', 'invalid')).status, 401);
 });
 

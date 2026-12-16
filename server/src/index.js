@@ -9,7 +9,7 @@ const { createFirebaseAuth, readDefaultProjectId } = require('./config/firebaseA
 const { createApp } = require('./app');
 const { createGemini } = require('./gemini');
 const { startDiscovery, DISCOVERY_PORT } = require('./discovery');
-const { firebaseServices } = require('./middleware/access');
+const { createLegacyFirestore } = require('./config/legacyFirestore');
 
 /** Liệt kê các địa chỉ IPv4 của laptop để biết điện thoại cần gọi địa chỉ nào. */
 function lanAddresses() {
@@ -61,7 +61,7 @@ function createServer(env = loadEnv()) {
       })
     : null;
 
-  const legacy = fbAuth ? firebaseServices(fbAuth.projectId) : {};
+  const legacy = fbAuth ? createLegacyFirestore(fbAuth.projectId) : {};
   const app = createApp(gemini, buildAppOptions({ env, pool, fbAuth, legacy }));
 
   const server =

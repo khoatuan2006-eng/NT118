@@ -28,7 +28,7 @@ class GeminiError extends ApiError {
       retryAfter ? `Đã chạm hạn mức Gemini. Thử lại sau ${retryAfter} giây.` : message,
     );
     this.internalMessage = internalMessage;
-    if (cause) this.cause = cause
+    if (cause) this.cause = cause;
     this.retryAfter = retryAfter;
     if (retryAfter) this.headers = { 'Retry-After': String(retryAfter) };
   }
@@ -121,7 +121,8 @@ function createGemini({
           return {};
         });
       } catch (error) {
-        if (!['TimeoutError', 'AbortError'].includes(error.name)) throw new GeminiError(`Lỗi kết nối Gemini: ${error.message}`, 502, { cause: error });
+        if (!['TimeoutError', 'AbortError'].includes(error.name))
+          throw new GeminiError(`Lỗi kết nối Gemini: ${error.message}`, 502, { cause: error });
         failed = new GeminiError('Gemini phản hồi chậm', 504);
         quota.pause(bucket, 30);
         if (total.aborted) throw failed;

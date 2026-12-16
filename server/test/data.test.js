@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { randomUUID } = require('node:crypto');
 const { createApp } = require('../src/app');
-const { fingerprint } = require('../src/services/notes');
+const { fingerprint } = require('../src/services/legacyNotes.service');
 
 const note = {
   id: 'one',
@@ -94,8 +94,8 @@ test(
   async (t) => {
     const host = process.env.FIRESTORE_EMULATOR_HOST;
     assert.match(host, /^127\.0\.0\.1:\d+$/);
-    const { firebaseServices } = require('../src/middleware/access');
-    const { db, ready } = firebaseServices('demo-notecraft');
+    const { createLegacyFirestore } = require('../src/config/legacyFirestore');
+    const { db, ready } = createLegacyFirestore('demo-notecraft');
     t.after(() => db.terminate());
     const call = await fixture(t, db, { ready });
     const a = randomUUID(),

@@ -1,8 +1,8 @@
 const express = require('express');
 const { randomUUID } = require('node:crypto');
 const helmet = require('helmet');
-const { aiRoutes } = require('./routes/ai');
-const { dataRoutes } = require('./routes/data');
+const { aiRoutes } = require('./routes/ai.routes');
+const { dataRoutes } = require('./routes/legacyData.routes');
 const { authRoutes } = require('./routes/auth.routes');
 const { ApiError } = require('./errors');
 const { handleError } = require('./middleware/errors');
