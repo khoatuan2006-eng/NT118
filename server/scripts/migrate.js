@@ -8,6 +8,8 @@ async function runMigrations(connectionString, { ssl = false } = {}) {
   const pool = createPool(connectionString, { ssl });
   const client = await pool.connect();
   try {
+    // Chỉ một tiến trình được chạy migration tại một thời điểm (vd. 2 container khởi động cùng lúc)
+    await client.query("SELECT pg_advisory_lock(hashtext('notecraft_migrations'))");
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         version    VARCHAR(120) PRIMARY KEY,
@@ -43,6 +45,7 @@ async function runMigrations(connectionString, { ssl = false } = {}) {
 
     if (count === 0) console.log('[MIGRATE] Cơ sở dữ liệu đã ở phiên bản mới nhất.');
   } finally {
+    await client.query("SELECT pg_advisory_unlock(hashtext('notecraft_migrations'))").catch(() => {});
     client.release();
     await pool.end();
   }
