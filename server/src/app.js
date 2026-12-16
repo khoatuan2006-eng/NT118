@@ -2,6 +2,7 @@ const express = require('express');
 const { randomUUID } = require('node:crypto');
 const helmet = require('helmet');
 const { aiRoutes } = require('./routes/ai');
+const { dataRoutes } = require('./routes/data');
 const { ApiError, handleError } = require('./middleware/errors');
 
 function createApp(gemini, options) {
@@ -32,7 +33,10 @@ function createApp(gemini, options) {
       authRequired: !gemini.mock, gemini: !gemini.mock && status.ok === true,
     });
   });
+  // Discovery must not wait for Gemini or use its quota during a note sync.
+  app.get('/api/ping', (req, res) => res.json({ ok: true, name: 'NoteCraft' }));
   app.use('/api', aiRoutes(gemini, options));
+  app.use('/api', dataRoutes(options));
   app.use((req, res, next) => next(new ApiError(404, 'NOT_FOUND', 'Không tìm thấy API')));
   app.use(handleError);
   return app;

@@ -12,12 +12,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONObject
 import java.io.File
+import com.example.notecraft.data.sync.photoDirectory
 
 private const val ORIGIN = "https://reader.invalid/"
 private val photoPath = Regex("photos/[a-f0-9-]{36}\\.jpg")
-
-internal fun photoDirectory(context: Context, owner: String) =
-    File(context.filesDir, "photos/" + java.util.UUID.nameUUIDFromBytes(owner.toByteArray()))
 
 private class LocalReader(val photos: File, val script: String) : WebViewClient() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
