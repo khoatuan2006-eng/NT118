@@ -13,7 +13,7 @@ async function upsertUser(db, { uid, email = null, displayName = null, photoUrl 
                photo_url AS "photoUrl",
                created_at AS "createdAt",
                last_login_at AS "lastLoginAt"`,
-    [uid, email, displayName, photoUrl]
+    [uid, email, displayName, photoUrl],
   );
   return res.rows[0];
 }
@@ -24,7 +24,7 @@ async function getLatestSyncSeq(db, uid) {
        COALESCE((SELECT MAX(server_seq) FROM notes WHERE owner_uid = $1), 0),
        COALESCE((SELECT MAX(server_seq) FROM folders WHERE owner_uid = $1), 0)
      )::bigint AS "latestSyncSeq"`,
-    [uid]
+    [uid],
   );
   return Number(res.rows[0]?.latestSyncSeq || 0);
 }
@@ -43,7 +43,7 @@ async function getUserWithStats(db, uid) {
        (SELECT COUNT(*)::int FROM folders WHERE owner_uid = u.uid AND is_deleted = FALSE) AS "folders"
      FROM users u
      WHERE u.uid = $1`,
-    [uid]
+    [uid],
   );
   const row = res.rows[0];
   if (!row) return null;

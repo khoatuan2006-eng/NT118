@@ -2,12 +2,28 @@ const express = require('express');
 const { z } = require('zod');
 const { requireUser, limitRequests } = require('../middleware/access');
 const { ApiError } = require('../middleware/errors');
-const { id, hash, fields, noteSchema, syncSchema, pageSchema, fingerprint, fromDoc, listNotes, changeNote } = require('../services/notes');
+const {
+  id,
+  hash,
+  fields,
+  noteSchema,
+  syncSchema,
+  pageSchema,
+  fingerprint,
+  fromDoc,
+  listNotes,
+  changeNote,
+} = require('../services/notes');
 
 const profile = z.strictObject({ name: z.string().trim().min(1).max(100) });
 const imageName = z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.jpg$/);
 const invalid = () => new ApiError(400, 'INVALID_INPUT', 'Dữ liệu không hợp lệ.');
-const unavailable = () => new ApiError(503, 'DATA_UNAVAILABLE', 'Máy chủ chưa kết nối được Firestore. Hãy kiểm tra cấu hình Firebase Admin.');
+const unavailable = () =>
+  new ApiError(
+    503,
+    'DATA_UNAVAILABLE',
+    'Máy chủ chưa kết nối được Firestore. Hãy kiểm tra cấu hình Firebase Admin.',
+  );
 
 function parse(schema, data) {
   const result = schema.safeParse(data);
@@ -24,7 +40,7 @@ function dataRoutes({ verify, db, ready, dataPerMinute = 240 } = {}) {
       next();
     },
     requireUser(verify),
-    limitRequests(dataPerMinute, req => req.uid),
+    limitRequests(dataPerMinute, (req) => req.uid),
     async (req, res, next) => {
       // All data paths originate here. Never take a user ID or document path from the client.
       await ready?.();
@@ -36,8 +52,12 @@ function dataRoutes({ verify, db, ready, dataPerMinute = 240 } = {}) {
   const json = express.json({ limit: '2mb', inflate: false });
   function user(req, name) {
     const { email, picture } = req.identity;
-    return { uid: req.uid, name: name ?? req.identity.name ?? null,
-      email: email ?? null, photoUrl: picture ?? null };
+    return {
+      uid: req.uid,
+      name: name ?? req.identity.name ?? null,
+      email: email ?? null,
+      photoUrl: picture ?? null,
+    };
   }
   routes.get('/users/me', guard, async (req, res) => {
     const doc = await req.account.get();
@@ -79,19 +99,29 @@ function dataRoutes({ verify, db, ready, dataPerMinute = 240 } = {}) {
   routes.delete('/notes/:id', guard, mutate('delete'));
   routes.post('/notes/:id/restore', guard, mutate('restore'));
 
-  routes.post('/images', guard, express.raw({ type: 'image/jpeg', limit: 819200, inflate: false }), async (req, res) => {
-    const name = parse(imageName, req.get('X-Image-Name'));
-    const jpeg = req.body;
-    if (!Buffer.isBuffer(jpeg) || jpeg.length < 5 || jpeg.readUIntBE(0, 3) !== 0xffd8ff ||
-        jpeg.readUInt16BE(jpeg.length - 2) !== 0xffd9) throw invalid();
-    try {
-      await req.account.collection('photos').doc(name).create({ jpeg });
-    } catch (err) {
-      if (err.code === 6) throw new ApiError(409, 'IMAGE_EXISTS', 'Ảnh đã tồn tại.');
-      throw err;
-    }
-    res.status(201).json({ name });
-  });
+  routes.post(
+    '/images',
+    guard,
+    express.raw({ type: 'image/jpeg', limit: 819200, inflate: false }),
+    async (req, res) => {
+      const name = parse(imageName, req.get('X-Image-Name'));
+      const jpeg = req.body;
+      if (
+        !Buffer.isBuffer(jpeg) ||
+        jpeg.length < 5 ||
+        jpeg.readUIntBE(0, 3) !== 0xffd8ff ||
+        jpeg.readUInt16BE(jpeg.length - 2) !== 0xffd9
+      )
+        throw invalid();
+      try {
+        await req.account.collection('photos').doc(name).create({ jpeg });
+      } catch (err) {
+        if (err.code === 6) throw new ApiError(409, 'IMAGE_EXISTS', 'Ảnh đã tồn tại.');
+        throw err;
+      }
+      res.status(201).json({ name });
+    },
+  );
   routes.get('/images/:name', guard, async (req, res) => {
     const doc = await req.account.collection('photos').doc(parse(imageName, req.params.name)).get();
     if (!doc.exists) throw new ApiError(404, 'IMAGE_MISSING', 'Chưa có ảnh.');

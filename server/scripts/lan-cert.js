@@ -10,12 +10,32 @@ const target = path.resolve(__dirname, '../../app/src/main/res/raw/notecraft_lan
 fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 if (!fs.existsSync(key) && !fs.existsSync(cert)) {
   const gitSSL = 'C:/Program Files/Git/usr/bin/openssl.exe';
-  execFileSync(fs.existsSync(gitSSL) ? gitSSL : 'openssl', [
-    'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '365', '-sha256',
-    '-subj', '/CN=notecraft.invalid', '-addext', 'subjectAltName=DNS:notecraft.invalid,DNS:localhost,IP:127.0.0.1',
-    '-addext', 'basicConstraints=critical,CA:FALSE', '-addext', 'extendedKeyUsage=serverAuth',
-    '-keyout', key, '-out', cert,
-  ], { stdio: 'pipe' });
+  execFileSync(
+    fs.existsSync(gitSSL) ? gitSSL : 'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-days',
+      '365',
+      '-sha256',
+      '-subj',
+      '/CN=notecraft.invalid',
+      '-addext',
+      'subjectAltName=DNS:notecraft.invalid,DNS:localhost,IP:127.0.0.1',
+      '-addext',
+      'basicConstraints=critical,CA:FALSE',
+      '-addext',
+      'extendedKeyUsage=serverAuth',
+      '-keyout',
+      key,
+      '-out',
+      cert,
+    ],
+    { stdio: 'pipe' },
+  );
 }
 const x509 = new X509Certificate(fs.readFileSync(cert));
 if (!x509.checkPrivateKey(createPrivateKey(fs.readFileSync(key)))) throw Error('Sai cặp chứng chỉ TLS');

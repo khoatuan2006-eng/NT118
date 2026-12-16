@@ -8,11 +8,11 @@ services:
       POSTGRES_PASSWORD: notecraft_dev_pass
       POSTGRES_DB: notecraft
     ports:
-      - "127.0.0.1:5432:5432"
+      - '127.0.0.1:5432:5432'
     volumes:
       - notecraft_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U notecraft -d notecraft"]
+      test: ['CMD-SHELL', 'pg_isready -U notecraft -d notecraft']
       interval: 5s
       timeout: 3s
       retries: 10

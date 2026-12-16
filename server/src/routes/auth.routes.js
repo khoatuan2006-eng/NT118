@@ -33,7 +33,7 @@ function authRoutes({ db, verify, revokeRefreshTokens, perIp = 120, perMinute = 
   const router = express.Router();
   const parseJson = express.json({ limit: '16kb', inflate: false });
   const ipGuard = limitRequests(perIp);
-  const uidGuard = limitRequests(perMinute, req => req.uid);
+  const uidGuard = limitRequests(perMinute, (req) => req.uid);
 
   const ensureDb = (req, res, next) => {
     if (!db) return next(new ApiError(503, 'DB_UNAVAILABLE', 'Cơ sở dữ liệu chưa sẵn sàng.'));
@@ -57,24 +57,21 @@ function authRoutes({ db, verify, revokeRefreshTokens, perIp = 120, perMinute = 
         serverTime: new Date().toISOString(),
         latestSyncSeq,
       });
-    }
+    },
   );
 
   // GET /api/v1/users/me — Hồ sơ người dùng và thống kê ghi chú/thư mục
-  router.get(
-    '/users/me',
-    ipGuard,
-    requireUser(verify),
-    uidGuard,
-    ensureDb,
-    async (req, res) => {
-      const profile = await usersRepo.getUserWithStats(db, req.auth.uid);
-      if (!profile) {
-        throw new ApiError(404, 'USER_NOT_FOUND', 'Chưa khởi tạo hồ sơ. Hãy gọi POST /api/v1/auth/session trước.');
-      }
-      res.status(200).json(profile);
+  router.get('/users/me', ipGuard, requireUser(verify), uidGuard, ensureDb, async (req, res) => {
+    const profile = await usersRepo.getUserWithStats(db, req.auth.uid);
+    if (!profile) {
+      throw new ApiError(
+        404,
+        'USER_NOT_FOUND',
+        'Chưa khởi tạo hồ sơ. Hãy gọi POST /api/v1/auth/session trước.',
+      );
     }
-  );
+    res.status(200).json(profile);
+  });
 
   // POST /api/v1/auth/logout — Đăng xuất (tùy chọn thu hồi mọi thiết bị khi có Service Account)
   router.post(
@@ -89,7 +86,7 @@ function authRoutes({ db, verify, revokeRefreshTokens, perIp = 120, perMinute = 
         await revokeRefreshTokens(req.auth.uid);
       }
       res.status(204).end();
-    }
+    },
   );
 
   return router;

@@ -20,16 +20,17 @@ test('PostgreSQL schema, FTS tiếng Việt và ràng buộc toàn vẹn', { ski
 
   try {
     await withTransaction(async (client) => {
-      await client.query(
-        'INSERT INTO users (uid, email, display_name) VALUES ($1, $2, $3)',
-        [uid, 'sv@uit.edu.vn', 'Sinh Vien Test']
-      );
+      await client.query('INSERT INTO users (uid, email, display_name) VALUES ($1, $2, $3)', [
+        uid,
+        'sv@uit.edu.vn',
+        'Sinh Vien Test',
+      ]);
 
       const inserted = await client.query(
         `INSERT INTO notes (id, owner_uid, title, content, category, content_hash)
          VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING version, server_seq`,
-        [noteId, uid, 'Ôn tập Giải tích 2', 'Công thức Green $$\\iint_D (Q_x - P_y) dA$$', 'Toán', hash]
+        [noteId, uid, 'Ôn tập Giải tích 2', 'Công thức Green $$\\iint_D (Q_x - P_y) dA$$', 'Toán', hash],
       );
       assert.equal(Number(inserted.rows[0].version), 1);
       assert.ok(Number(inserted.rows[0].server_seq) >= 1);
@@ -39,7 +40,7 @@ test('PostgreSQL schema, FTS tiếng Việt và ràng buộc toàn vẹn', { ski
         `SELECT id FROM notes
          WHERE owner_uid = $1
            AND search_vector @@ plainto_tsquery('simple', public.immutable_unaccent($2))`,
-        [uid, 'on tap giai tich']
+        [uid, 'on tap giai tich'],
       );
       assert.equal(fts.rows.length, 1);
       assert.equal(fts.rows[0].id, noteId);
@@ -47,7 +48,7 @@ test('PostgreSQL schema, FTS tiếng Việt và ràng buộc toàn vẹn', { ski
       // 2. Ràng buộc CHECK: không thể is_purged = TRUE khi is_deleted = FALSE
       await assert.rejects(
         () => client.query('UPDATE notes SET is_purged = TRUE WHERE id = $1', [noteId]),
-        /chk_purge_implies_deleted/
+        /chk_purge_implies_deleted/,
       );
     }, pool);
   } finally {

@@ -12,15 +12,22 @@ async function check() {
   function send(path, token) {
     const read = ['/api/health', '/api/ping', '/api/notes'].includes(path);
     return new Promise((resolve, reject) => {
-      const req = request({
-        host: '127.0.0.1', port: server.address().port, servername: 'notecraft.invalid',
-        ca, path, method: read ? 'GET' : 'POST',
-        headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) },
-      }, res => {
-        let data = '';
-        res.on('data', chunk => data += chunk);
-        res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data) }));
-      });
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: server.address().port,
+          servername: 'notecraft.invalid',
+          ca,
+          path,
+          method: read ? 'GET' : 'POST',
+          headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) },
+        },
+        (res) => {
+          let data = '';
+          res.on('data', (chunk) => (data += chunk));
+          res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data) }));
+        },
+      );
       req.on('error', reject);
       req.end(read ? undefined : '{}');
     });
@@ -41,4 +48,7 @@ async function check() {
     server.close();
   }
 }
-check().catch(err => { console.error(err.code || err.name); process.exitCode = 1; });
+check().catch((err) => {
+  console.error(err.code || err.name);
+  process.exitCode = 1;
+});

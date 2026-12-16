@@ -1,11 +1,14 @@
 const { z } = require('zod');
 
 const boolFromEnv = (fallback) =>
-  z.union([z.boolean(), z.string()]).optional().transform((val) => {
-    if (val === undefined || val === '') return fallback;
-    if (typeof val === 'boolean') return val;
-    return val.toLowerCase() === 'true' || val === '1';
-  });
+  z
+    .union([z.boolean(), z.string()])
+    .optional()
+    .transform((val) => {
+      if (val === undefined || val === '') return fallback;
+      if (typeof val === 'boolean') return val;
+      return val.toLowerCase() === 'true' || val === '1';
+    });
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -30,7 +33,7 @@ function parseTrustProxy(raw, tlsMode) {
 function loadEnv(source = process.env) {
   const parsed = envSchema.safeParse(source);
   if (!parsed.success) {
-    const details = parsed.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ');
+    const details = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
     throw new Error(`Cấu hình biến môi trường không hợp lệ: ${details}`);
   }
   const data = parsed.data;

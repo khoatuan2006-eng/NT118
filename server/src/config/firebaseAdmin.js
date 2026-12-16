@@ -43,14 +43,16 @@ function createFirebaseAuth({
 
   const hasAdminCredential = Boolean(serviceAccount || process.env.GOOGLE_APPLICATION_CREDENTIALS);
   const appName = `notecraft-${resolvedProjectId}-${hasAdminCredential ? 'admin' : 'public'}`;
-  const existing = getApps().find(a => a.name === appName);
+  const existing = getApps().find((a) => a.name === appName);
 
-  const app = existing || initializeApp(
-    serviceAccount
-      ? { credential: cert(serviceAccount), projectId: resolvedProjectId }
-      : { projectId: resolvedProjectId },
-    appName
-  );
+  const app =
+    existing ||
+    initializeApp(
+      serviceAccount
+        ? { credential: cert(serviceAccount), projectId: resolvedProjectId }
+        : { projectId: resolvedProjectId },
+      appName,
+    );
 
   const auth = getAuth(app);
 

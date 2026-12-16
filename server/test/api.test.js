@@ -8,7 +8,9 @@ const { GeminiError } = require('../src/gemini');
 const calls = [];
 const fakeGemini = {
   mock: false,
-  async check() { return { ok: true }; },
+  async check() {
+    return { ok: true };
+  },
   model: 'fake-model',
   async generate(prompt, history = []) {
     calls.push({ prompt, history });
@@ -21,7 +23,7 @@ let server;
 let base;
 
 before(async () => {
-  server = createApp(fakeGemini, { verify: async token => ({ uid: token }) }).listen(0, '127.0.0.1');
+  server = createApp(fakeGemini, { verify: async (token) => ({ uid: token }) }).listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -40,7 +42,14 @@ async function post(path, body) {
 test('GET /api/health trả về trạng thái', async () => {
   const res = await fetch(`${base}/api/health`);
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { ok: true, name: 'NoteCraft', gemini: true, model: 'fake-model', mock: false, authRequired: true });
+  assert.deepEqual(await res.json(), {
+    ok: true,
+    name: 'NoteCraft',
+    gemini: true,
+    model: 'fake-model',
+    mock: false,
+    authRequired: true,
+  });
 });
 
 test('POST /api/chat gửi kèm ghi chú và lịch sử', async () => {
@@ -48,7 +57,11 @@ test('POST /api/chat gửi kèm ghi chú và lịch sử', async () => {
   const { status, body } = await post('/api/chat', {
     message: 'Đạo hàm là gì?',
     note: { title: 'Giải tích', content: 'Đạo hàm của $$x^2$$ là $$2x$$' },
-    history: [{ role: 'user', text: 'chào' }, { role: 'model', text: 'chào bạn' }, { role: 'user', text: '  ' }],
+    history: [
+      { role: 'user', text: 'chào' },
+      { role: 'model', text: 'chào bạn' },
+      { role: 'user', text: '  ' },
+    ],
   });
   assert.equal(status, 200);
   assert.match(body.reply, /^tra-loi:/);

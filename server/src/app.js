@@ -19,17 +19,20 @@ function createApp(gemini, options = {}) {
     const start = Date.now();
     res.set({ 'X-Request-Id': req.id, 'Cache-Control': 'no-store' });
     res.on('finish', () =>
-      console.log(req.id, req.method, req.route?.path || '-', res.statusCode, Date.now() - start, 'ms')
+      console.log(req.id, req.method, req.route?.path || '-', res.statusCode, Date.now() - start, 'ms'),
     );
     next();
   });
 
   // Gộp các lần kiểm tra đồng thời và tránh gọi Google liên tục từ /api/health.
-  let cached, expires = 0;
+  let cached,
+    expires = 0;
   app.locals.checkModel = () => {
     if (!cached || Date.now() >= expires) {
       expires = Date.now() + 30000;
-      cached = Promise.resolve().then(() => gemini.check()).catch(() => ({ ok: false }));
+      cached = Promise.resolve()
+        .then(() => gemini.check())
+        .catch(() => ({ ok: false }));
     }
     return cached;
   };
@@ -62,13 +65,16 @@ function createApp(gemini, options = {}) {
   app.get('/api/ping', (req, res) => res.json({ ok: true, name: 'NoteCraft' }));
 
   // Nhóm API v1 mới (PostgreSQL)
-  app.use('/api/v1', authRoutes({
-    db: pgDb,
-    verify: options.verify,
-    revokeRefreshTokens: options.revokeRefreshTokens,
-    perIp: options.authPerIp,
-    perMinute: options.authPerMinute,
-  }));
+  app.use(
+    '/api/v1',
+    authRoutes({
+      db: pgDb,
+      verify: options.verify,
+      revokeRefreshTokens: options.revokeRefreshTokens,
+      perIp: options.authPerIp,
+      perMinute: options.authPerMinute,
+    }),
+  );
 
   // Giữ nguyên nhóm API /api hiện hữu của nhóm (AI + Data)
   app.use('/api', aiRoutes(gemini, options));
