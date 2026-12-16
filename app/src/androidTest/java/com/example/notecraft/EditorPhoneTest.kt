@@ -19,7 +19,14 @@ import kotlinx.coroutines.cancel
 import org.junit.Test
 
 class EditorPhoneTest {
-    private val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+    private val ui = InstrumentationRegistry.getInstrumentation().uiAutomation.apply {
+        // Menu ⋮ và bảng Mục lục là các cửa sổ bật lên riêng: tìm trong mọi cửa sổ, không chỉ cửa sổ đang focus.
+        serviceInfo = serviceInfo.apply {
+            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+    }
+    private fun roots(): List<AccessibilityNodeInfo> =
+        ui.windows.sortedByDescending { it.layer }.mapNotNull { it.root }.ifEmpty { listOfNotNull(ui.rootInActiveWindow) }
     private fun node(n: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
         if (n == null || n.packageName?.toString() != "com.example.notecraft") return null
         if (n.text?.toString()?.lines()?.any { it == label } == true || n.contentDescription?.toString() == label) return n
@@ -29,20 +36,19 @@ class EditorPhoneTest {
     private fun click(label: String) {
         repeat(35) {
             Thread.sleep(300)
-            var n = node(ui.rootInActiveWindow, label)
+            var n = roots().firstNotNullOfOrNull { node(it, label) }
             while (n != null) {
                 if (n.isClickable && n.isEnabled && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
                 n = n.parent
             }
         }
-        val root = ui.rootInActiveWindow
         val labels = mutableListOf<String>()
         fun inspect(n: AccessibilityNodeInfo?) {
             if (n == null || n.packageName?.toString() != "com.example.notecraft") return
             if (n.text != null) labels.add(n.text.take(40).toString())
             for (i in 0 until n.childCount) inspect(n.getChild(i))
         }
-        inspect(root)
+        roots().forEach(::inspect)
         error("Cannot tap $label in ${labels.take(8)}")
     }
     private fun reader(v: View): WebView? {
@@ -70,6 +76,7 @@ class EditorPhoneTest {
             click("Làm lại")
             scenario.onActivity { check(vm.content.text.contains("**") && !vm.canRedo) }
             click("Hoàn tác")
+            click("Thêm") // Mục lục nằm trong menu ⋮ (thanh dưới dành cho định dạng)
             click("Mục lục")
             click("Bài tập")
             repeat(30) {

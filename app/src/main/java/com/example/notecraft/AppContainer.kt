@@ -31,6 +31,7 @@ class AppContainer(context: Context) {
     val notes = NoteRepository(db, auth, reminders) {
         if (auth.uid.isNotEmpty()) SyncWorker.requestNow(appContext)
     }
+    val folders = com.example.notecraft.data.FolderRepository(db, auth, notes)
 
     /** Sau khi đăng nhập: nhận các ghi chú tạo lúc chưa đăng nhập, rồi đồng bộ. */
     suspend fun onSignedIn() {
@@ -48,6 +49,8 @@ class AppContainer(context: Context) {
                 }
                 check(auth.uid == uid)
                 db.noteDao().claimGuestNotes(uid)
+                db.folderDao().claimGuest(uid)
+                db.folderDao().clearGuest()
                 files
             }
             copied.forEach { it.delete() }
