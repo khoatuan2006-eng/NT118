@@ -1,25 +1,37 @@
+// TẠM THỜI: Firestore cho /api/* cũ. Xóa ở Chặng 5.
 const { createHash } = require('node:crypto');
 const { FieldPath, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { z } = require('zod');
-const { ApiError } = require('../middleware/errors');
+const { ApiError } = require('../errors');
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
-const fields = z.strictObject({
-  title: z.string(), content: z.string(), category: z.string(),
-  pinned: z.boolean(), isDeleted: z.boolean(),
-  createdAt: z.int().nonnegative(), updatedAt: z.int().nonnegative(),
-}).refine(n => Buffer.byteLength(n.title + n.content + n.category) <= 1023 * 1024);
+const fields = z
+  .strictObject({
+    title: z.string(),
+    content: z.string(),
+    category: z.string(),
+    pinned: z.boolean(),
+    isDeleted: z.boolean(),
+    createdAt: z.int().nonnegative(),
+    updatedAt: z.int().nonnegative(),
+  })
+  .refine((n) => Buffer.byteLength(n.title + n.content + n.category) <= 1023 * 1024);
 const noteSchema = fields.safeExtend({ id });
 const syncSchema = z.strictObject({ note: noteSchema, baseHash: z.union([z.literal(''), hash]) });
-const pageSchema = z.strictObject({
-  since: z.coerce.number().int().min(0).max(253402300799).optional(),
-  after: id.optional(), seconds: z.coerce.number().int().nonnegative().optional(),
-  nanos: z.coerce.number().int().min(0).max(999999999).optional(),
-  limit: z.coerce.number().int().min(1).max(25).default(20),
-}).refine(p => (p.since !== undefined && p.after !== undefined)
-  ? p.seconds !== undefined && p.nanos !== undefined && p.seconds >= p.since && p.seconds <= 253402300799
-  : p.seconds === undefined && p.nanos === undefined);
+const pageSchema = z
+  .strictObject({
+    since: z.coerce.number().int().min(0).max(253402300799).optional(),
+    after: id.optional(),
+    seconds: z.coerce.number().int().nonnegative().optional(),
+    nanos: z.coerce.number().int().min(0).max(999999999).optional(),
+    limit: z.coerce.number().int().min(1).max(25).default(20),
+  })
+  .refine((p) =>
+    p.since !== undefined && p.after !== undefined
+      ? p.seconds !== undefined && p.nanos !== undefined && p.seconds >= p.since && p.seconds <= 253402300799
+      : p.seconds === undefined && p.nanos === undefined,
+  );
 
 // Same byte order and UTF-8 lengths as NoteMerge.kt, including records created before the API.
 function fingerprint(note) {
@@ -41,9 +53,14 @@ function fromDoc(doc) {
   if (!doc.exists) return null;
   const n = doc.data();
   const result = noteSchema.safeParse({
-    id: doc.id, title: n.title ?? '', content: n.content ?? '', category: n.category ?? '',
-    pinned: n.pinned ?? false, isDeleted: n.isDeleted ?? false,
-    createdAt: n.createdAt ?? n.updatedAt, updatedAt: n.updatedAt,
+    id: doc.id,
+    title: n.title ?? '',
+    content: n.content ?? '',
+    category: n.category ?? '',
+    pinned: n.pinned ?? false,
+    isDeleted: n.isDeleted ?? false,
+    createdAt: n.createdAt ?? n.updatedAt,
+    updatedAt: n.updatedAt,
   });
   if (!result.success) throw new ApiError(422, 'INVALID_RECORD', 'Ghi chú trên máy chủ không hợp lệ.');
   return result.data;
@@ -55,9 +72,10 @@ async function listNotes(notes, page) {
   let query = delta
     ? notes.where('syncedAt', '>=', new Timestamp(page.since, 0)).orderBy('syncedAt').orderBy(key)
     : notes.orderBy(key);
-  if (page.after) query = delta
-    ? query.startAfter(new Timestamp(page.seconds, page.nanos), page.after)
-    : query.startAfter(page.after);
+  if (page.after)
+    query = delta
+      ? query.startAfter(new Timestamp(page.seconds, page.nanos), page.after)
+      : query.startAfter(page.after);
   const snapshot = await query.limit(page.limit).get();
   const items = [];
   let bytes = 0;
@@ -82,7 +100,7 @@ async function listNotes(notes, page) {
 
 async function changeNote(notes, noteId, change) {
   const ref = notes.doc(noteId);
-  return notes.firestore.runTransaction(async tx => {
+  return notes.firestore.runTransaction(async (tx) => {
     const current = fromDoc(await tx.get(ref));
     const revision = current && fingerprint(current);
     const { operation, note, baseHash } = change;
@@ -104,4 +122,15 @@ async function changeNote(notes, noteId, change) {
   });
 }
 
-module.exports = { id, hash, fields, noteSchema, syncSchema, pageSchema, fingerprint, fromDoc, listNotes, changeNote };
+module.exports = {
+  id,
+  hash,
+  fields,
+  noteSchema,
+  syncSchema,
+  pageSchema,
+  fingerprint,
+  fromDoc,
+  listNotes,
+  changeNote,
+};

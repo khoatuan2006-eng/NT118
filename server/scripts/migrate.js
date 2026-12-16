@@ -4,10 +4,12 @@ const { createPool } = require('../src/config/db');
 
 const MIGRATIONS_DIR = path.join(__dirname, '../migrations');
 
-async function runMigrations(connectionString = process.env.DATABASE_URL) {
-  const pool = createPool(connectionString);
+async function runMigrations(connectionString, { ssl = false } = {}) {
+  const pool = createPool(connectionString, { ssl });
   const client = await pool.connect();
   try {
+    // Chỉ một tiến trình được chạy migration tại một thời điểm (vd. 2 container khởi động cùng lúc)
+    await client.query("SELECT pg_advisory_lock(hashtext('notecraft_migrations'))");
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         version    VARCHAR(120) PRIMARY KEY,
@@ -16,11 +18,12 @@ async function runMigrations(connectionString = process.env.DATABASE_URL) {
     `);
 
     const applied = new Set(
-      (await client.query('SELECT version FROM schema_migrations')).rows.map(r => r.version)
+      (await client.query('SELECT version FROM schema_migrations')).rows.map((r) => r.version),
     );
 
-    const files = fs.readdirSync(MIGRATIONS_DIR)
-      .filter(f => f.endsWith('.sql'))
+    const files = fs
+      .readdirSync(MIGRATIONS_DIR)
+      .filter((f) => f.endsWith('.sql'))
       .sort();
 
     let count = 0;
@@ -36,19 +39,22 @@ async function runMigrations(connectionString = process.env.DATABASE_URL) {
         count++;
       } catch (err) {
         await client.query('ROLLBACK');
-        throw new Error(`Migration ${file} thất bại: ${err.message}`);
+        throw new Error(`Migration ${file} thất bại: ${err.message}`, { cause: err });
       }
     }
 
     if (count === 0) console.log('[MIGRATE] Cơ sở dữ liệu đã ở phiên bản mới nhất.');
   } finally {
+    await client.query("SELECT pg_advisory_unlock(hashtext('notecraft_migrations'))").catch(() => {});
     client.release();
     await pool.end();
   }
 }
 
 if (require.main === module) {
-  runMigrations().catch(err => {
+  const { loadEnv } = require('../src/config/env');
+  const env = loadEnv();
+  runMigrations(env.databaseUrl, { ssl: env.dbSsl }).catch((err) => {
     console.error(err.message);
     process.exit(1);
   });

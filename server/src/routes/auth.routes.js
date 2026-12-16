@@ -1,39 +1,22 @@
 const express = require('express');
-const { z } = require('zod');
+const limits = require('../config/limits');
+const { sessionBodySchema, logoutBodySchema } = require('../schemas/auth.schema');
 const { requireUser, limitRequests } = require('../middleware/access');
-const { ApiError } = require('../middleware/errors');
+const { ApiError } = require('../errors');
+const { validate, requireJson } = require('../middleware/validate');
 const usersRepo = require('../repositories/users.repo');
 
-const sessionBodySchema = z.strictObject({
-  deviceId: z.string().trim().min(1).max(128).optional(),
-});
-
-const logoutBodySchema = z.strictObject({
-  revokeAllSessions: z.boolean().default(false),
-});
-
-function parseOptionalJson(schema) {
-  return (req, res, next) => {
-    const hasBody = Number(req.get('content-length') || 0) > 0 || Boolean(req.get('transfer-encoding'));
-    if (hasBody && !req.is('application/json')) {
-      return next(new ApiError(415, 'UNSUPPORTED_MEDIA', 'Hãy gửi application/json.'));
-    }
-    const parsed = schema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      const field = issue.path.join('.') || 'body';
-      return next(new ApiError(400, 'VALIDATION_ERROR', `Trường "${field}" không hợp lệ.`));
-    }
-    req.validatedBody = parsed.data;
-    next();
-  };
-}
-
-function authRoutes({ db, verify, revokeRefreshTokens, perIp = 120, perMinute = 60 } = {}) {
+function authRoutes({
+  db,
+  verify,
+  revokeRefreshTokens,
+  perIp = limits.auth.perIp,
+  perMinute = limits.auth.perUidPerMinute,
+} = {}) {
   const router = express.Router();
-  const parseJson = express.json({ limit: '16kb', inflate: false });
+  const parseJson = express.json({ limit: limits.auth.bodyLimit, inflate: false });
   const ipGuard = limitRequests(perIp);
-  const uidGuard = limitRequests(perMinute, req => req.uid);
+  const uidGuard = limitRequests(perMinute, (req) => req.uid);
 
   const ensureDb = (req, res, next) => {
     if (!db) return next(new ApiError(503, 'DB_UNAVAILABLE', 'Cơ sở dữ liệu chưa sẵn sàng.'));
@@ -48,7 +31,8 @@ function authRoutes({ db, verify, revokeRefreshTokens, perIp = 120, perMinute = 
     uidGuard,
     ensureDb,
     parseJson,
-    parseOptionalJson(sessionBodySchema),
+    requireJson,
+    validate(sessionBodySchema),
     async (req, res) => {
       const user = await usersRepo.upsertUser(db, req.auth);
       const latestSyncSeq = await usersRepo.getLatestSyncSeq(db, req.auth.uid);
@@ -57,24 +41,21 @@ function authRoutes({ db, verify, revokeRefreshTokens, perIp = 120, perMinute = 
         serverTime: new Date().toISOString(),
         latestSyncSeq,
       });
-    }
+    },
   );
 
   // GET /api/v1/users/me — Hồ sơ người dùng và thống kê ghi chú/thư mục
-  router.get(
-    '/users/me',
-    ipGuard,
-    requireUser(verify),
-    uidGuard,
-    ensureDb,
-    async (req, res) => {
-      const profile = await usersRepo.getUserWithStats(db, req.auth.uid);
-      if (!profile) {
-        throw new ApiError(404, 'USER_NOT_FOUND', 'Chưa khởi tạo hồ sơ. Hãy gọi POST /api/v1/auth/session trước.');
-      }
-      res.status(200).json(profile);
+  router.get('/users/me', ipGuard, requireUser(verify), uidGuard, ensureDb, async (req, res) => {
+    const profile = await usersRepo.getUserWithStats(db, req.auth.uid);
+    if (!profile) {
+      throw new ApiError(
+        404,
+        'USER_NOT_FOUND',
+        'Chưa khởi tạo hồ sơ. Hãy gọi POST /api/v1/auth/session trước.',
+      );
     }
-  );
+    res.status(200).json(profile);
+  });
 
   // POST /api/v1/auth/logout — Đăng xuất (tùy chọn thu hồi mọi thiết bị khi có Service Account)
   router.post(
@@ -83,13 +64,14 @@ function authRoutes({ db, verify, revokeRefreshTokens, perIp = 120, perMinute = 
     requireUser(verify, { checkRevoked: true }),
     uidGuard,
     parseJson,
-    parseOptionalJson(logoutBodySchema),
+    requireJson,
+    validate(logoutBodySchema),
     async (req, res) => {
-      if (req.validatedBody.revokeAllSessions && typeof revokeRefreshTokens === 'function') {
+      if (req.valid.body.revokeAllSessions && typeof revokeRefreshTokens === 'function') {
         await revokeRefreshTokens(req.auth.uid);
       }
       res.status(204).end();
-    }
+    },
   );
 
   return router;
