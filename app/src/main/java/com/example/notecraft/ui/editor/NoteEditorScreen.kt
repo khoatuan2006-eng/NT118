@@ -328,6 +328,7 @@ fun NoteEditorScreen(
                     IconButton(enabled = vm.canRedo, onClick = { vm.navigateHistory(true) }) {
                         Icon(painterResource(R.drawable.ic_note_redo), "Làm lại")
                     }
+                    VoiceInput(enabled = vm.loaded, onInsert = vm::insertSpeech)
                     androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                     TextButton(onClick = showOutline, enabled = vm.content.text.isNotBlank()) {
                         Text("Mục lục")
