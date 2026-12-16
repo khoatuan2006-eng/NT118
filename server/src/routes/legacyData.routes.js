@@ -1,3 +1,4 @@
+// TẠM THỜI: Firestore cho /api/* cũ. Xóa ở Chặng 5.
 const express = require('express');
 const { parseOrThrow } = require('../middleware/validate');
 const { z } = require('zod');
@@ -14,7 +15,7 @@ const {
   fromDoc,
   listNotes,
   changeNote,
-} = require('../services/notes');
+} = require('../services/legacyNotes.service');
 
 const profile = z.strictObject({ name: z.string().trim().min(1).max(100) });
 const imageName = z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.jpg$/);

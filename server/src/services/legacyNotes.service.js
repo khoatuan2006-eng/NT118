@@ -1,3 +1,4 @@
+// TẠM THỜI: Firestore cho /api/* cũ. Xóa ở Chặng 5.
 const { createHash } = require('node:crypto');
 const { FieldPath, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { z } = require('zod');

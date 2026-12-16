@@ -1,17 +1,9 @@
 const express = require('express');
-const { z } = require('zod');
+const { sessionBodySchema, logoutBodySchema } = require('../schemas/auth.schema');
 const { requireUser, limitRequests } = require('../middleware/access');
 const { ApiError } = require('../errors');
 const { validate, requireJson } = require('../middleware/validate');
 const usersRepo = require('../repositories/users.repo');
-
-const sessionBodySchema = z.strictObject({
-  deviceId: z.string().trim().min(1).max(128).optional(),
-});
-
-const logoutBodySchema = z.strictObject({
-  revokeAllSessions: z.boolean().default(false),
-});
 
 function authRoutes({ db, verify, revokeRefreshTokens, perIp = 120, perMinute = 60 } = {}) {
   const router = express.Router();
