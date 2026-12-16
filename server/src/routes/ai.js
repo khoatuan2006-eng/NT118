@@ -1,7 +1,7 @@
 const express = require('express');
 const { z } = require('zod');
 const { requireUser, limitRequests } = require('../middleware/access');
-const { ApiError } = require('../middleware/errors');
+const { validate, requireJson } = require('../middleware/validate');
 
 const title = z.string().max(300).trim().optional();
 const text = (max) => z.string().max(max).trim().min(1);
@@ -36,20 +36,13 @@ function aiRoutes(gemini, { verify, perMinute = 12, perIp = 60 } = {}) {
   const parse = express.json({ limit: '256kb', inflate: false });
   const actions = require('../services/prompts');
   for (const [name, schema] of Object.entries(schemas)) {
-    routes.post('/' + name, guards, parse, async (req, res) => {
-      if (!req.is('application/json'))
-        throw new ApiError(415, 'UNSUPPORTED_MEDIA', 'Hãy gửi application/json.');
-      const body = schema.safeParse(req.body);
-      if (!body.success) {
-        const issue = body.error.issues[0];
-        const field = issue.path.join('.') || 'body';
-        const hint = issue.code === 'too_big' ? ' vượt giới hạn ' + issue.maximum : ' không hợp lệ';
-        throw new ApiError(400, 'INVALID_INPUT', 'Trường "' + field + '"' + hint);
-      }
-      const { prompt, output } = actions[name](body.data);
-      res.json({ [output]: await gemini.generate(prompt, body.data.history) });
+    routes.post('/' + name, guards, parse, requireJson, validate(schema), async (req, res) => {
+      const body = req.valid.body;
+      const { prompt, output } = actions[name](body);
+      res.json({ [output]: await gemini.generate(prompt, body.history) });
     });
   }
+
   return routes;
 }
 

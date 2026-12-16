@@ -2,6 +2,7 @@ const express = require('express');
 const { z } = require('zod');
 const { requireUser, limitRequests } = require('../middleware/access');
 const { ApiError } = require('../middleware/errors');
+const { validate, requireJson } = require('../middleware/validate');
 const usersRepo = require('../repositories/users.repo');
 
 const sessionBodySchema = z.strictObject({
@@ -11,23 +12,6 @@ const sessionBodySchema = z.strictObject({
 const logoutBodySchema = z.strictObject({
   revokeAllSessions: z.boolean().default(false),
 });
-
-function parseOptionalJson(schema) {
-  return (req, res, next) => {
-    const hasBody = Number(req.get('content-length') || 0) > 0 || Boolean(req.get('transfer-encoding'));
-    if (hasBody && !req.is('application/json')) {
-      return next(new ApiError(415, 'UNSUPPORTED_MEDIA', 'Hãy gửi application/json.'));
-    }
-    const parsed = schema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      const field = issue.path.join('.') || 'body';
-      return next(new ApiError(400, 'VALIDATION_ERROR', `Trường "${field}" không hợp lệ.`));
-    }
-    req.validatedBody = parsed.data;
-    next();
-  };
-}
 
 function authRoutes({ db, verify, revokeRefreshTokens, perIp = 120, perMinute = 60 } = {}) {
   const router = express.Router();
@@ -48,7 +32,8 @@ function authRoutes({ db, verify, revokeRefreshTokens, perIp = 120, perMinute = 
     uidGuard,
     ensureDb,
     parseJson,
-    parseOptionalJson(sessionBodySchema),
+    requireJson,
+    validate(sessionBodySchema),
     async (req, res) => {
       const user = await usersRepo.upsertUser(db, req.auth);
       const latestSyncSeq = await usersRepo.getLatestSyncSeq(db, req.auth.uid);
@@ -80,9 +65,10 @@ function authRoutes({ db, verify, revokeRefreshTokens, perIp = 120, perMinute = 
     requireUser(verify, { checkRevoked: true }),
     uidGuard,
     parseJson,
-    parseOptionalJson(logoutBodySchema),
+    requireJson,
+    validate(logoutBodySchema),
     async (req, res) => {
-      if (req.validatedBody.revokeAllSessions && typeof revokeRefreshTokens === 'function') {
+      if (req.valid.body.revokeAllSessions && typeof revokeRefreshTokens === 'function') {
         await revokeRefreshTokens(req.auth.uid);
       }
       res.status(204).end();
