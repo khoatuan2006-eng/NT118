@@ -97,7 +97,7 @@ function createGemini({
       contents,
       generationConfig: { temperature: 0.4, maxOutputTokens: 3072 },
     });
-    const total = AbortSignal.timeout(115000);
+    const total = AbortSignal.timeout(90000);
     let previous;
     let failed;
     for (let attempt = 0; attempt < models.length; attempt++) {

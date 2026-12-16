@@ -93,12 +93,15 @@ function main() {
   });
 
   let discoverySocket = null;
-  server.listen(env.port, '0.0.0.0', async () => {
+  // http: chạy sau proxy trên cùng máy nên chỉ nghe localhost. Trong Docker phải đặt HOST=0.0.0.0.
+  const host = env.host ?? (env.tlsMode === 'http' ? '127.0.0.1' : '0.0.0.0');
+  server.listen(env.port, host, async () => {
     if (env.tlsMode === 'lan') {
       discoverySocket = startDiscovery(env.port);
     }
     console.log(`\n=== NoteCraft server đang chạy (${env.tlsMode.toUpperCase()}) ===\n`);
-    for (const a of lanAddresses()) {
+    const addresses = host === '0.0.0.0' ? lanAddresses() : [{ address: host, name: 'HOST', note: '' }];
+    for (const a of addresses) {
       console.log(`  ${scheme}://${a.address}:${env.port}   [${a.name}] ${a.note}`);
     }
     if (env.tlsMode === 'lan') {
