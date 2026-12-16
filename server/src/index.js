@@ -43,8 +43,8 @@ function loadLanTlsCredentials() {
 }
 
 function createServer(env = loadEnv()) {
-  const gemini = createGemini();
-  const pool = env.databaseUrl ? createPool(env.databaseUrl) : null;
+  const gemini = createGemini(env.gemini);
+  const pool = env.databaseUrl ? createPool(env.databaseUrl, { ssl: env.dbSsl, max: env.dbPoolMax }) : null;
 
   const hasFirebaseConfig = Boolean(
     env.firebaseProjectId ||

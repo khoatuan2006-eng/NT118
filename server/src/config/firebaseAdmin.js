@@ -25,11 +25,7 @@ function loadServiceAccount({ serviceAccountJson, serviceAccountPath }) {
   return null;
 }
 
-function createFirebaseAuth({
-  projectId = process.env.FIREBASE_PROJECT_ID,
-  serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON,
-  serviceAccountPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH,
-} = {}) {
+function createFirebaseAuth({ projectId, serviceAccountJson, serviceAccountPath } = {}) {
   if (process.env.FIREBASE_AUTH_EMULATOR_HOST) {
     throw new Error('Cần Firebase project ID thật và phải tắt Auth Emulator.');
   }

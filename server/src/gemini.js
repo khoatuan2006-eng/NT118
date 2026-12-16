@@ -20,11 +20,11 @@ class GeminiError extends Error {
 }
 
 function createGemini({
-  apiKey = process.env.GEMINI_API_KEY,
-  backupKey = process.env.GEMINI_BACKUP_KEY,
-  model = process.env.NOTECRAFT_PRIMARY_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
-  fallback = process.env.GEMINI_FALLBACK_MODEL,
-  limits = JSON.parse(process.env.GEMINI_RPM || '{}'),
+  apiKey = '',
+  backupKey = '',
+  model = 'gemini-3.5-flash-lite',
+  fallback,
+  limits = {},
   now = Date.now,
 } = {}) {
   const mock = !apiKey;
