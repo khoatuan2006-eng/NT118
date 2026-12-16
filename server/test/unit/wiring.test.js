@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildAppOptions } = require('../src/index');
+const { buildAppOptions } = require('../../src/index');
 
 test('Postgres chỉ vào pgPool, Firestore chỉ vào db', () => {
   const pool = { query() {} };

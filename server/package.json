@@ -15,11 +15,12 @@
     "check:db": "node --env-file-if-exists=.env scripts/check-db.js",
     "cert": "node scripts/lan-cert.js",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
-    "test": "node --test",
-    "test:db": "node --env-file-if-exists=.env --test test/db.test.js test/auth.test.js",
+    "test": "node --test \"test/unit/**/*.test.js\"",
+    "test:db": "node --env-file-if-exists=.env --test \"test/integration/**/*.test.js\"",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test:all": "npm test && npm run test:db"
   },
   "overrides": {
     "@firebase/database-types": "1.0.22"

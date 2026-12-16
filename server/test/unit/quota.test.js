@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createGemini } = require('../src/gemini');
+const { createGemini } = require('../../src/gemini');
 const ok = () => Response.json({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] });
 function setup(t, responses) {
   let elapsed = 0;

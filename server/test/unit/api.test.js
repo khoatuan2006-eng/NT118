@@ -1,8 +1,8 @@
 // Chạy: npm test  (dùng node:test có sẵn, không cần thư viện test)
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { createApp } = require('../src/app');
-const { GeminiError } = require('../src/gemini');
+const { createApp } = require('../../src/app');
+const { GeminiError } = require('../../src/gemini');
 
 // Gemini giả: ghi lại prompt để kiểm tra, không gọi mạng
 const calls = [];

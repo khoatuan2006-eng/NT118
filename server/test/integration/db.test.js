@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID, createHash } = require('node:crypto');
-const { createPool, pingDb, withTransaction } = require('../src/config/db');
-const { runMigrations } = require('../scripts/migrate');
+const { createPool, pingDb, withTransaction } = require('../../src/config/db');
+const { runMigrations } = require('../../scripts/migrate');
 
 const DB_URL = process.env.DATABASE_URL;
 
