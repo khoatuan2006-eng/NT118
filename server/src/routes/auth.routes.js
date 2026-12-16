@@ -1,13 +1,20 @@
 const express = require('express');
+const limits = require('../config/limits');
 const { sessionBodySchema, logoutBodySchema } = require('../schemas/auth.schema');
 const { requireUser, limitRequests } = require('../middleware/access');
 const { ApiError } = require('../errors');
 const { validate, requireJson } = require('../middleware/validate');
 const usersRepo = require('../repositories/users.repo');
 
-function authRoutes({ db, verify, revokeRefreshTokens, perIp = 120, perMinute = 60 } = {}) {
+function authRoutes({
+  db,
+  verify,
+  revokeRefreshTokens,
+  perIp = limits.auth.perIp,
+  perMinute = limits.auth.perUidPerMinute,
+} = {}) {
   const router = express.Router();
-  const parseJson = express.json({ limit: '16kb', inflate: false });
+  const parseJson = express.json({ limit: limits.auth.bodyLimit, inflate: false });
   const ipGuard = limitRequests(perIp);
   const uidGuard = limitRequests(perMinute, (req) => req.uid);
 
