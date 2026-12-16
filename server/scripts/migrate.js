@@ -4,8 +4,8 @@ const { createPool } = require('../src/config/db');
 
 const MIGRATIONS_DIR = path.join(__dirname, '../migrations');
 
-async function runMigrations(connectionString = process.env.DATABASE_URL) {
-  const pool = createPool(connectionString);
+async function runMigrations(connectionString, { ssl = false } = {}) {
+  const pool = createPool(connectionString, { ssl });
   const client = await pool.connect();
   try {
     await client.query(`
@@ -49,7 +49,9 @@ async function runMigrations(connectionString = process.env.DATABASE_URL) {
 }
 
 if (require.main === module) {
-  runMigrations().catch((err) => {
+  const { loadEnv } = require('../src/config/env');
+  const env = loadEnv();
+  runMigrations(env.databaseUrl, { ssl: env.dbSsl }).catch((err) => {
     console.error(err.message);
     process.exit(1);
   });
