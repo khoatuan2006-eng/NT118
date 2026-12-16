@@ -222,7 +222,7 @@ class NoteEditorViewModel(
             if (owner == container.auth.uid && !deleted) {
                 insertText(link)
                 saveNow()
-                _messages.tryEmit("Đã chèn ảnh · Ảnh chỉ lưu trên máy này")
+                _messages.tryEmit(if (owner.isEmpty()) "Đã lưu ảnh trên máy" else "Đã thêm ảnh · Chờ đồng bộ")
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

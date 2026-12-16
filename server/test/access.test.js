@@ -40,7 +40,7 @@ async function fixture(t, options = {}, overrides = {}) {
 
 test('Tất cả API AI từ chối khách, token hết hạn và lỗi xác thực', async t => {
   const { post, calls } = await fixture(t);
-  for (const path of ['chat','summarize','explain']) {
+  for (const path of ['chat','summarize','explain','check']) {
     assert.equal((await post(path)).status, 401);
     assert.equal((await post(path, 'expired')).status, 401);
   }

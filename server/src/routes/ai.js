@@ -10,6 +10,7 @@ const history = z.array(turn).max(20)
   .refine(items => items.reduce((n, item) => n + item.text.length, 0) <= 40000)
   .transform(items => items.filter(item => item.text)).default([]);
 const schemas = {
+  check: z.strictObject({ latex: text(4000), uncertain: z.array(z.string().max(100)).max(60).default([]) }),
   chat: z.strictObject({
     message: text(4000), history,
     note: z.strictObject({ title, content: z.string().max(20000).optional() }).nullish(),

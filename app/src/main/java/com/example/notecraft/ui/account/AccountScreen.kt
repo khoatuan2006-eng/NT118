@@ -2,6 +2,8 @@ package com.example.notecraft.ui.account
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -34,6 +39,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -46,6 +55,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.notecraft.AppContainer
+import com.example.notecraft.data.auth.AppUser
+import com.example.notecraft.data.remote.Profile
+import com.example.notecraft.data.remote.ProfileName
 import com.example.notecraft.data.sync.SyncState
 import com.example.notecraft.ui.appContainer
 import com.example.notecraft.ui.theme.Indigo50
@@ -58,11 +70,43 @@ import com.example.notecraft.ui.theme.Slate500
 import com.example.notecraft.ui.theme.Violet600
 import com.example.notecraft.util.NoteText
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 
 class AccountViewModel(private val container: AppContainer) : ViewModel() {
     val user = container.auth.user
     val syncState = container.sync.state
     val firebaseReady get() = container.auth.firebaseReady
+    fun pending(uid: String) = container.db.noteDao().pendingCount(uid)
+    var profile by mutableStateOf<Profile?>(null)
+        private set
+    var saving by mutableStateOf(false)
+        private set
+    var profileError by mutableStateOf<String?>(null)
+        private set
+    private var profileJob: Job? = null
+
+    fun loadProfile(uid: String, newName: String? = null, onSaved: () -> Unit = {}) {
+        profileJob?.cancel()
+        profileJob = viewModelScope.launch {
+            saving = newName != null
+            profileError = null
+            try {
+                val result = container.client.connect(uid).data { api, token ->
+                    if (newName == null) api.profile(token) else api.rename(token, ProfileName(newName))
+                }
+                check(result.uid == uid)
+                profile = result
+                onSaved()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (newName != null) profileError = e.message ?: "Chưa lưu được tên."
+            } finally {
+                if (kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive == true) saving = false
+            }
+        }
+    }
 
     fun syncNow() = viewModelScope.launch {
         runCatching { container.sync.sync() }   // lỗi đã được ghi vào syncState
@@ -100,6 +144,7 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit, onSignedOut: () -> Un
             Modifier
                 .padding(padding)
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -127,7 +172,35 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit, onSignedOut: () -> Un
                     Text("Đăng nhập với Google", fontWeight = FontWeight.SemiBold)
                 }
             } else {
-                SignedInContent(current.name, current.email, sync, vm::syncNow) { vm.signOut(onSignedOut) }
+                val pending by remember(current.uid) { vm.pending(current.uid) }.collectAsStateWithLifecycle(0)
+                LaunchedEffect(current.uid) { vm.loadProfile(current.uid) }
+                val name = vm.profile?.takeIf { it.uid == current.uid }?.name ?: current.name
+                var editing by remember(current.uid) { mutableStateOf(false) }
+                if (editing) {
+                    var value by remember { mutableStateOf(name.orEmpty()) }
+                    AlertDialog(
+                        onDismissRequest = { if (!vm.saving) editing = false },
+                        title = { Text("Tên hiển thị trong NoteCraft") },
+                        text = {
+                            Column {
+                                OutlinedTextField(value, { value = it.take(100) }, singleLine = true, enabled = !vm.saving)
+                                vm.profileError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = !vm.saving && value.isNotBlank(),
+                                onClick = { vm.loadProfile(current.uid, value.trim()) { editing = false } },
+                            ) { Text(if (vm.saving) "Đang lưu…" else "Lưu") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { editing = false }, enabled = !vm.saving) { Text("Hủy") }
+                        },
+                    )
+                }
+                SignedInContent(current.copy(name = name), pending, sync, vm::syncNow, { editing = true }) {
+                    vm.signOut(onSignedOut)
+                }
             }
         }
     }
@@ -135,12 +208,15 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit, onSignedOut: () -> Un
 
 @Composable
 private fun SignedInContent(
-    name: String?,
-    email: String?,
+    profile: AppUser,
+    pending: Int,
     sync: SyncState,
     onSync: () -> Unit,
+    onEditName: () -> Unit,
     onSignOut: () -> Unit,
 ) {
+    val name = profile.name
+    val email = profile.email
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Card(
             shape = RoundedCornerShape(16.dp),
@@ -167,6 +243,13 @@ private fun SignedInContent(
                 Column {
                     Text(name ?: "Người dùng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     email?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Slate500) }
+                    profile.createdAt?.let {
+                        Text("Tham gia ${NoteText.formatTime(it)}", style = MaterialTheme.typography.bodySmall, color = Slate500)
+                    }
+                    profile.lastLogin?.let {
+                        Text("Đăng nhập gần nhất ${NoteText.formatTime(it)}", style = MaterialTheme.typography.bodySmall, color = Slate500)
+                    }
+                    TextButton(onClick = onEditName) { Text("Đổi tên hiển thị") }
                 }
             }
         }
@@ -178,27 +261,36 @@ private fun SignedInContent(
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Đồng bộ Firestore", fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        when {
-                            sync.running -> "Đang đồng bộ…"
-                            sync.error != null -> "Lỗi: ${sync.error}"
-                            sync.lastSyncAt > 0 -> "Lần cuối: ${NoteText.formatTime(sync.lastSyncAt)}"
-                            else -> "Chưa đồng bộ lần nào"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (sync.error != null) MaterialTheme.colorScheme.error else Slate500,
-                    )
-                }
-                if (sync.running) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = Indigo600)
-                } else {
-                    IconButton(onClick = onSync) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Đồng bộ ngay", tint = Indigo600)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val photos = sync.photos
+                Text("Đồng bộ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                SyncRow("Ghi chú", when {
+                    sync.running && !sync.syncingPhotos -> "Đang đồng bộ…"
+                    pending > 0 -> "$pending ghi chú chờ đồng bộ"
+                    sync.error != null -> "Chưa đồng bộ được"
+                    sync.lastSyncAt > 0 -> "Lần cuối ${NoteText.formatTime(sync.lastSyncAt)}"
+                    else -> "Chưa đồng bộ lần nào"
+                }, sync.error)
+                SyncRow("Ảnh", when {
+                    sync.syncingPhotos -> "Đang kiểm tra…"
+                    photos == null || (photos.total == 0 && photos.issue != null) -> "Chưa kiểm tra"
+                    photos.total == 0 -> "Chưa có ảnh"
+                    else -> "Đã đồng bộ ${photos.synced}/${photos.total} ảnh"
+                }, photos?.issue)
+                Button(
+                    onClick = onSync,
+                    enabled = !sync.running,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Indigo600, contentColor = PureWhite),
+                ) {
+                    if (sync.running) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Indigo600)
+                    } else {
+                        Icon(Icons.Filled.Refresh, contentDescription = null)
                     }
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (sync.running) "Đang đồng bộ…" else "Đồng bộ ngay")
                 }
             }
         }
@@ -213,6 +305,17 @@ private fun SignedInContent(
         ) {
             Text("Đăng xuất", fontWeight = FontWeight.Medium)
         }
+    }
+}
+
+@Composable
+private fun SyncRow(label: String, status: String, issue: String?) {
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(label, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(status, color = Slate500, style = MaterialTheme.typography.bodyMedium)
+        }
+        issue?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 }
 
