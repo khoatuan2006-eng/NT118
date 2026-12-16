@@ -2,6 +2,17 @@ package com.example.notecraft.ui.editor
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import com.example.notecraft.util.NoteText
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -29,39 +40,52 @@ import java.time.ZoneOffset
 private const val CHOOSE = 0
 private const val DATE = 1
 private const val TIME = 2
+private const val SPACED = 3
 
 /** Chọn lịch nhắc: tối mai, ôn tập ngắt quãng 1-3-7 ngày, tự chọn, hoặc thử sau 1 phút. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReminderDialog(
-    hasReminder: Boolean,
+    reminderAt: Long?,
     onDismiss: () -> Unit,
     onPick: (List<Long>) -> Unit,
     onCancelReminder: () -> Unit,
 ) {
-    var step by remember { mutableIntStateOf(CHOOSE) }
-    val dateState = rememberDatePickerState(initialSelectedDateMillis = System.currentTimeMillis())
+    var step by rememberSaveable { mutableIntStateOf(CHOOSE) }
+    val today = java.time.LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    val dateState = rememberDatePickerState(initialSelectedDateMillis = today)
     val timeState = rememberTimePickerState(initialHour = 20, initialMinute = 0, is24Hour = true)
 
     when (step) {
-        CHOOSE -> AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Nhắc ôn tập") },
-            text = {
-                Column {
-                    Option("Tối mai lúc 20:00") { onPick(listOf(ReminderScheduler.daysFromNow(1))) }
-                    Option("Ôn tập ngắt quãng", "Sau 1, 3 và 7 ngày, lúc 20:00") {
-                        onPick(ReminderScheduler.spacedRepetition())
+        CHOOSE -> ModalBottomSheet(
+            onDismissRequest = onDismiss, containerColor = Color.White,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+                Text("Nhắc ôn tập", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(reminderAt?.let { "Lần tới · ${NoteText.formatTime(it)}" } ?: "Chọn thời điểm ôn lại ghi chú này",
+                    color = Color(0xff64748b), modifier = Modifier.padding(vertical = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((minutes, label) in listOf(1 to "1 phút", 15 to "15 phút", 60 to "1 giờ")) {
+                        AssistChip(onClick = { onPick(listOf(System.currentTimeMillis() + minutes * 60_000L)) },
+                            label = { Text(label) })
                     }
-                    Option("Chọn ngày giờ…") { step = DATE }
-                    Option("Thử sau 1 phút", "Dùng khi demo") {
-                        onPick(listOf(System.currentTimeMillis() + 60_000))
-                    }
-                    if (hasReminder) Option("Tắt nhắc") { onCancelReminder() }
                 }
-            },
-            confirmButton = { TextButton(onClick = onDismiss) { Text("Đóng") } },
-        )
+                androidx.compose.material3.Surface(onClick = { step = SPACED }, color = Color(0xffefedff),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Ôn tập ngắt quãng", fontWeight = FontWeight.SemiBold, color = Color(0xff4338ca))
+                        Text("Sau 1, 3 và 7 ngày · Chọn giờ ôn", style = MaterialTheme.typography.bodyMedium, color = Color(0xff514a86))
+                    }
+                }
+                Option("Tối mai lúc 20:00") { onPick(listOf(ReminderScheduler.daysFromNow(1))) }
+                Option("Chọn ngày và giờ…") { step = DATE }
+                if (reminderAt != null) TextButton(onClick = onCancelReminder) { Text("Tắt lịch nhắc", color = MaterialTheme.colorScheme.error) }
+                Text("Lịch lưu trên thiết bị này. Chế độ tiết kiệm pin có thể làm thông báo đến muộn.",
+                    style = MaterialTheme.typography.bodySmall, color = Color(0xff64748b))
+            }
+        }
 
         DATE -> DatePickerDialog(
             onDismissRequest = onDismiss,
@@ -71,9 +95,9 @@ fun ReminderDialog(
             DatePicker(state = dateState)
         }
 
-        TIME -> AlertDialog(
+        TIME, SPACED -> AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Chọn giờ") },
+            title = { Text(if (step == SPACED) "Giờ ôn cho cả 3 buổi" else "Chọn giờ") },
             text = { TimePicker(state = timeState) },
             confirmButton = {
                 TextButton(onClick = {
@@ -82,7 +106,8 @@ fun ReminderDialog(
                         .atZone(ZoneOffset.UTC).toLocalDate()
                     val at = day.atTime(timeState.hour, timeState.minute)
                         .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    onPick(listOf(at))
+                    if (step == SPACED) onPick(ReminderScheduler.spacedRepetition(timeState.hour, timeState.minute))
+                    else onPick(listOf(at))
                 }) { Text("Đặt nhắc") }
             },
             dismissButton = { TextButton(onClick = onDismiss) { Text("Hủy") } },

@@ -154,7 +154,12 @@ fun NoteEditorScreen(
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
         if (uri != null) vm.export(context.contentResolver, uri)
     }
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var requestedTimes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<LongArray?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) requestedTimes?.let { vm.setReminders(it.toList()) } else showSettings = true
+        requestedTimes = null
+    }
 
     Scaffold(
         containerColor = PureWhite,
@@ -188,12 +193,6 @@ fun NoteEditorScreen(
                         else Icon(Icons.Outlined.Star, contentDescription = "Ghim", tint = Slate500)
                     }
                     IconButton(onClick = {
-                        if (Build.VERSION.SDK_INT >= 33 &&
-                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-                            != PackageManager.PERMISSION_GRANTED
-                        ) {
-                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
                         reminderDialog = true
                     }) {
                         Icon(
@@ -379,11 +378,39 @@ fun NoteEditorScreen(
         )
     }
 
+    if (showSettings) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title = { Text("Thông báo đang tắt") },
+            text = { Text("Lịch mới chưa được lưu. Bật thông báo Nhắc ôn tập trong Cài đặt rồi đặt lại lịch.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSettings = false
+                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }) { Text("Mở cài đặt") }
+            },
+            dismissButton = { TextButton(onClick = { showSettings = false }) { Text("Đóng") } },
+        )
+    }
     if (reminderDialog) {
         ReminderDialog(
-            hasReminder = vm.reminderAt != null,
+            reminderAt = vm.reminderAt,
             onDismiss = { reminderDialog = false },
-            onPick = { times -> reminderDialog = false; vm.setReminders(times) },
+            onPick = { times ->
+                reminderDialog = false
+                val manager = context.getSystemService(android.app.NotificationManager::class.java)
+                val channel = manager.getNotificationChannel(com.example.notecraft.reminder.ReminderWorker.CHANNEL_ID)
+                when {
+                    Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED -> {
+                            requestedTimes = times.toLongArray()
+                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    !manager.areNotificationsEnabled() || channel?.importance == android.app.NotificationManager.IMPORTANCE_NONE -> showSettings = true
+                    else -> vm.setReminders(times)
+                }
+            },
             onCancelReminder = { reminderDialog = false; vm.cancelReminder() },
         )
     }

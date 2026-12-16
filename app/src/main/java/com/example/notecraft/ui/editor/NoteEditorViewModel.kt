@@ -38,6 +38,13 @@ class NoteEditorViewModel(
     private var saved: NoteEntity? = null
     private var deleted = false
     private var saveJob: Job? = null
+    private var reminderJob: Job? = null
+    private fun observeReminder(id: String) {
+        if (reminderJob != null) return
+        reminderJob = viewModelScope.launch {
+            container.db.noteDao().reminder(owner, id).collect { reminderAt = it }
+        }
+    }
     private val saveLock = Mutex()
 
     var title by mutableStateOf("")
@@ -69,6 +76,7 @@ class NoteEditorViewModel(
                 category = it.category
                 pinned = it.pinned
                 reminderAt = it.reminderAt
+                observeReminder(it.id)
             }
             loaded = true
         }
@@ -199,6 +207,7 @@ class NoteEditorViewModel(
             return@launch
         }
         container.reminders.schedule(note.id, upcoming)
+        observeReminder(note.id)
         reminderAt = upcoming.min()
         _messages.tryEmit(
             if (upcoming.size == 1) "Sẽ nhắc lúc ${NoteText.formatTime(upcoming[0])}"

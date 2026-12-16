@@ -1,0 +1,11 @@
+<resources>
+    <color name="widget_bg">#1E1D2B</color>
+    <color name="widget_title">#F1F5F9</color>
+    <color name="widget_text">#94A3B8</color>
+    <color name="widget_accent">#A5B4FC</color>
+    <color name="widget_accent_bg">#312E81</color>
+    <color name="widget_due">#FCD34D</color>
+    <color name="widget_due_bg">#4A2C0A</color>
+    <color name="widget_pin">#CBD5E1</color>
+    <color name="widget_pin_bg">#334155</color>
+</resources>

@@ -15,37 +15,54 @@ import java.util.concurrent.TimeUnit
  * Mỗi mốc thời gian là một OneTimeWork gắn tag "reminder_<id>" để hủy cùng lúc.
  * WorkManager tự khôi phục lịch sau khi khởi động lại máy.
  */
-class ReminderScheduler(context: Context, private val dao: NoteDao, private val auth: AuthRepository) {
+class ReminderScheduler(private val context: Context, private val dao: NoteDao, private val auth: AuthRepository) {
 
     private val workManager = WorkManager.getInstance(context)
 
     suspend fun schedule(noteId: String, times: List<Long>) {
         val uid = auth.uid
-        workManager.cancelAllWorkByTag(tag(uid, noteId))
         val now = System.currentTimeMillis()
-        val upcoming = times.filter { it > now }.sorted()
+        val upcoming = times.filter { it > now }.distinct().sorted()
+        if (upcoming.isEmpty()) return
+        clear(uid, noteId)
+        dao.setReminder(uid, noteId, upcoming.first())
 
         upcoming.forEachIndexed { index, at ->
-            val request = OneTimeWorkRequestBuilder<ReminderWorker>()
-                .setInitialDelay(at - now, TimeUnit.MILLISECONDS)
+            enqueue(uid, noteId, at, upcoming.getOrNull(index + 1))
+        }
+    }
+
+    suspend fun snooze(uid: String, noteId: String, next: Long?) {
+        val at = System.currentTimeMillis() + 15 * 60_000L
+        if (uid != auth.uid || (next != null && at >= next)) return
+        if (dao.advance(uid, noteId, next, at) == 1) enqueue(uid, noteId, at, next)
+    }
+
+    private fun enqueue(uid: String, noteId: String, at: Long, next: Long?) {
+        val request = OneTimeWorkRequestBuilder<ReminderWorker>()
+                .setInitialDelay((at - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
                 .setInputData(
                     workDataOf(
                         ReminderWorker.KEY_NOTE_ID to noteId,
                         ReminderWorker.KEY_OWNER to uid,
-                        ReminderWorker.KEY_NEXT to (upcoming.getOrNull(index + 1) ?: 0L),
+                        ReminderWorker.KEY_AT to at,
+                        ReminderWorker.KEY_NEXT to (next ?: 0L),
                     )
                 )
                 .addTag(tag(uid, noteId))
                 .build()
-            workManager.enqueue(request)
-        }
-        dao.setReminder(uid, noteId, upcoming.firstOrNull())
+        workManager.enqueue(request)
     }
 
     suspend fun cancel(noteId: String) {
         val uid = auth.uid
-        workManager.cancelAllWorkByTag(tag(uid, noteId))
+        clear(uid, noteId)
         dao.setReminder(uid, noteId, null)
+    }
+
+    private fun clear(uid: String, noteId: String) {
+        workManager.cancelAllWorkByTag(tag(uid, noteId))
+        context.getSystemService(android.app.NotificationManager::class.java).cancel(noteId.hashCode())
     }
 
     private fun tag(uid: String, noteId: String) = "reminder_${uid}_$noteId"
@@ -57,6 +74,8 @@ class ReminderScheduler(context: Context, private val dao: NoteDao, private val 
                 .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
         /** Ôn tập ngắt quãng: sau 1, 3 và 7 ngày. */
-        fun spacedRepetition(): List<Long> = listOf(1L, 3L, 7L).map { daysFromNow(it) }
+        fun spacedRepetition(hour: Int = 20, minute: Int = 0, today: LocalDate = LocalDate.now(),
+                             zone: ZoneId = ZoneId.systemDefault()): List<Long> =
+            listOf(1L, 3L, 7L).map { today.plusDays(it).atTime(hour, minute).atZone(zone).toInstant().toEpochMilli() }
     }
 }
