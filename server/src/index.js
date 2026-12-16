@@ -1,13 +1,14 @@
 const os = require('node:os');
+const http = require('node:http');
 const https = require('node:https');
 const fs = require('node:fs');
 const path = require('node:path');
-const { firebaseServices } = require('./middleware/access');
+const { loadEnv } = require('./config/env');
+const { createPool, pingDb } = require('./config/db');
+const { createFirebaseAuth, readDefaultProjectId } = require('./config/firebaseAdmin');
 const { createApp } = require('./app');
 const { createGemini } = require('./gemini');
 const { startDiscovery, DISCOVERY_PORT } = require('./discovery');
-
-const PORT = Number(process.env.PORT) || 3000;
 
 /** Liệt kê các địa chỉ IPv4 của laptop để biết điện thoại cần gọi địa chỉ nào. */
 function lanAddresses() {
@@ -24,45 +25,106 @@ function lanAddresses() {
   return result;
 }
 
-function configuredFirebase() {
-  const config = path.join(__dirname, '../../app/google-services.json');
-  const project = process.env.FIREBASE_PROJECT_ID || (fs.existsSync(config) && require(config).project_info.project_id);
-  return project ? firebaseServices(project) : {};
+function loadLanTlsCredentials() {
+  const keyPath = path.join(__dirname, '../.tls/server.key');
+  const certPath = path.join(__dirname, '../.tls/server.pem');
+  if (!fs.existsSync(keyPath) || !fs.existsSync(certPath)) {
+    throw new Error('Thiếu chứng chỉ LAN trong server/.tls/. Hãy chạy "npm run cert" hoặc đặt TLS_MODE=http trong .env.');
+  }
+  return {
+    key: fs.readFileSync(keyPath),
+    cert: fs.readFileSync(certPath),
+    minVersion: 'TLSv1.2',
+  };
 }
 
-function createServer() {
+function createServer(env = loadEnv()) {
   const gemini = createGemini();
-  const app = createApp(gemini, configuredFirebase());
-  const server = https.createServer({
-    key: fs.readFileSync(path.join(__dirname, '../.tls/server.key')),
-    cert: fs.readFileSync(path.join(__dirname, '../.tls/server.pem')),
-    minVersion: 'TLSv1.2',
-  }, app);
+  const pool = env.databaseUrl ? createPool(env.databaseUrl) : null;
 
-  return { app, server, gemini };
+  const hasFirebaseConfig = Boolean(
+    env.firebaseProjectId ||
+    env.firebaseServiceAccountJson ||
+    env.firebaseServiceAccountPath ||
+    readDefaultProjectId()
+  );
+
+  const fbAuth = hasFirebaseConfig
+    ? createFirebaseAuth({
+        projectId: env.firebaseProjectId,
+        serviceAccountJson: env.firebaseServiceAccountJson,
+        serviceAccountPath: env.firebaseServiceAccountPath,
+      })
+    : null;
+
+  const app = createApp(gemini, {
+    db: pool,
+    trustProxy: env.trustProxy,
+    verify: fbAuth?.verify,
+    revokeRefreshTokens: fbAuth?.revokeRefreshTokens,
+  });
+
+  const server = env.tlsMode === 'http'
+    ? http.createServer(app)
+    : https.createServer(loadLanTlsCredentials(), app);
+
+  return { app, server, gemini, pool, env, fbAuth };
 }
 
 function main() {
-  const { app, server, gemini } = createServer();
+  const { app, server, gemini, pool, env, fbAuth } = createServer();
+  const scheme = env.tlsMode === 'http' ? 'http' : 'https';
+
   server.on('error', error => {
     console.error(error.code === 'EADDRINUSE' ? 'Cổng đang bận. Hãy đóng máy chủ cũ rồi thử lại.' : error.code);
     process.exitCode = 1;
   });
-  server.listen(PORT, '0.0.0.0', async () => {
-    startDiscovery(PORT);
-    console.log('\n=== NoteCraft server đang chạy ===\n');
-    console.log('Điện thoại và laptop phải chung một mạng (hotspot). Địa chỉ để nhập vào app:');
-    for (const a of lanAddresses()) {
-      console.log(`  https://${a.address}:${PORT}   [${a.name}] ${a.note}`);
+
+  let discoverySocket = null;
+  server.listen(env.port, '0.0.0.0', async () => {
+    if (env.tlsMode === 'lan') {
+      discoverySocket = startDiscovery(env.port);
     }
-    console.log(`\nApp có nút "Tự tìm" (UDP ${DISCOVERY_PORT}) nên thường không cần nhập tay.`);
-    console.log(`Thử trên laptop: https://localhost:${PORT}/api/health\n`);
+    console.log(`\n=== NoteCraft server đang chạy (${env.tlsMode.toUpperCase()}) ===\n`);
+    for (const a of lanAddresses()) {
+      console.log(`  ${scheme}://${a.address}:${env.port}   [${a.name}] ${a.note}`);
+    }
+    if (env.tlsMode === 'lan') {
+      console.log(`\nApp có nút "Tự tìm" (UDP ${DISCOVERY_PORT}) nên thường không cần nhập tay.`);
+    }
+    console.log(`Health check: ${scheme}://localhost:${env.port}/health\n`);
+
+    if (pool) {
+      const dbStatus = await pingDb(pool);
+      console.log(dbStatus.ok ? '[OK] Đã kết nối PostgreSQL' : `[!] Lỗi PostgreSQL: ${dbStatus.message}`);
+    } else {
+      console.log('[!] Chưa cấu hình DATABASE_URL (các API ghi chú/đồng bộ sẽ trả 503)');
+    }
+
+    console.log(
+      fbAuth
+        ? `[OK] Firebase Auth sẵn sàng (project: ${fbAuth.projectId}, revoke: ${fbAuth.canRevoke ? 'bật' : 'chỉ verify'})`
+        : '[!] Chưa cấu hình Firebase Auth'
+    );
 
     const status = await app.locals.checkModel();
-    console.log(gemini.mock ? 'Chế độ mẫu' : status.ok ? '[OK] Đã truy cập model Gemini' : '[!] Không truy cập được model Gemini');
+    console.log(gemini.mock ? 'Chế độ AI mẫu' : status.ok ? '[OK] Đã truy cập model Gemini' : '[!] Không truy cập được model Gemini');
   });
 
+  const shutdown = async () => {
+    console.log('\nĐang tắt NoteCraft server...');
+    if (discoverySocket && typeof discoverySocket.close === 'function') {
+      discoverySocket.close();
+    }
+    server.close(async () => {
+      if (pool) await pool.end().catch(() => {});
+      process.exit(0);
+    });
+  };
+
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }
 
 if (require.main === module) main();
-module.exports = { createServer, configuredFirebase };
+module.exports = { createServer };
