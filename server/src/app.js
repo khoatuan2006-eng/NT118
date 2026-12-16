@@ -4,7 +4,8 @@ const helmet = require('helmet');
 const { aiRoutes } = require('./routes/ai');
 const { dataRoutes } = require('./routes/data');
 const { authRoutes } = require('./routes/auth.routes');
-const { ApiError, handleError } = require('./middleware/errors');
+const { ApiError } = require('./errors');
+const { handleError } = require('./middleware/errors');
 const { pingDb } = require('./config/db');
 
 function createApp(gemini, options = {}) {

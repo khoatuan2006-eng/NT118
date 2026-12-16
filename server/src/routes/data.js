@@ -2,7 +2,7 @@ const express = require('express');
 const { parseOrThrow } = require('../middleware/validate');
 const { z } = require('zod');
 const { requireUser, limitRequests } = require('../middleware/access');
-const { ApiError } = require('../middleware/errors');
+const { ApiError } = require('../errors');
 const {
   id,
   hash,
