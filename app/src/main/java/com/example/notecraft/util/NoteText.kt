@@ -1,5 +1,6 @@
 package com.example.notecraft.util
 
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -51,4 +52,29 @@ object NoteText {
 
     fun formatTime(millis: Long): String =
         timeFormat.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
+
+    private val hourFormat = DateTimeFormatter.ofPattern("HH:mm")
+    private val dayFormat = DateTimeFormatter.ofPattern("dd/MM")
+    private val fullDayFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+    /**
+     * Mốc ôn tập dạng dễ đọc cho widget: "Hôm nay · 20:00", "Ngày mai · 08:30",
+     * "Thứ 6 · 20:00" (trong tuần tới), "25/12 · 20:00", hoặc "Đến giờ ôn" nếu đã tới giờ.
+     */
+    fun reviewLabel(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+        if (at <= now) return "Đến giờ ôn"
+        val time = Instant.ofEpochMilli(at).atZone(zone)
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val days = java.time.temporal.ChronoUnit.DAYS.between(today, time.toLocalDate())
+        val day = when {
+            days == 0L -> "Hôm nay"
+            days == 1L -> "Ngày mai"
+            days < 7 -> weekday(time.dayOfWeek)
+            time.year == today.year -> dayFormat.format(time)
+            else -> fullDayFormat.format(time)
+        }
+        return "$day · ${hourFormat.format(time)}"
+    }
+
+    private fun weekday(day: DayOfWeek) = if (day == DayOfWeek.SUNDAY) "Chủ nhật" else "Thứ ${day.value + 1}"
 }

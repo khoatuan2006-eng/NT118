@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        const val NEW_NOTE = ":new:"
         const val EXTRA_NOTE_ID = "note_id"
     }
 }

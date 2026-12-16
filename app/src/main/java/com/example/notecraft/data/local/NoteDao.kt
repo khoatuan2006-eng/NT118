@@ -5,8 +5,24 @@ import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+/** Một trang của widget ôn tập. [upcoming] = tổng số ghi chú đang có lịch ôn của tài khoản. */
+data class StudyItem(val id: String, val title: String, val reminderAt: Long?, val upcoming: Int = 0)
+
 @Dao
 interface NoteDao {
+    @Query("""SELECT id, title, reminderAt,
+        (SELECT COUNT(*) FROM notes WHERE userId = :uid AND isDeleted = 0 AND reminderAt IS NOT NULL) AS upcoming
+        FROM notes
+        WHERE userId = :uid AND isDeleted = 0 AND (reminderAt IS NOT NULL OR pinned = 1)
+        ORDER BY reminderAt IS NULL, reminderAt, updatedAt DESC, id LIMIT :limit""")
+    fun studyItems(uid: String, limit: Int = 8): Flow<List<StudyItem>>
+
+    @Query("""UPDATE notes SET reminderAt = :next WHERE userId = :uid AND id = :id
+        AND isDeleted = 0 AND reminderAt IS :expected""")
+    suspend fun advance(uid: String, id: String, expected: Long?, next: Long?): Int
+
+    @Query("SELECT reminderAt FROM notes WHERE userId = :uid AND id = :id AND isDeleted = 0")
+    fun reminder(uid: String, id: String): Flow<Long?>
 
     /** Danh sách ghi chú: lọc theo từ khóa (tiêu đề + nội dung) và danh mục, ghim lên đầu. */
     @Query(

@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">NoteCraft</string>
+    <string name="widget_label">Ôn tập</string>
+    <string name="widget_description">Xem ghi chú cần ôn tiếp theo và tạo ghi chú nhanh</string>
+    <string name="widget_new_note">Ghi chú mới</string>
+    <string name="widget_prev">Lịch ôn trước</string>
+    <string name="widget_next">Lịch ôn tiếp theo</string>
 </resources>
