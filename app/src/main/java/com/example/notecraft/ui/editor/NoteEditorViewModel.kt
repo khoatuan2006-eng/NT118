@@ -119,6 +119,8 @@ class NoteEditorViewModel(
     }
 
     // Thanh công cụ Markdown
+    fun insertSpeech(text: String) = edit { it.insertSpeech(text) }
+
     fun bold() = edit { it.wrap("**", placeholder = "chữ đậm") }
     fun italic() = edit { it.wrap("*", placeholder = "chữ nghiêng") }
     fun code() = edit { it.wrap("`", placeholder = "code") }
