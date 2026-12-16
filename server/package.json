@@ -16,7 +16,7 @@
     "cert": "node scripts/lan-cert.js",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
     "test": "node --test",
-    "test:db": "node --env-file-if-exists=.env --test test/db.test.js"
+    "test:db": "node --env-file-if-exists=.env --test test/db.test.js test/auth.test.js"
   },
   "overrides": {
     "@firebase/database-types": "1.0.22"
