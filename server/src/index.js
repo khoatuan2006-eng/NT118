@@ -18,7 +18,8 @@ function lanAddresses() {
     for (const a of list || []) {
       if (a.family !== 'IPv4' || a.internal) continue;
       let note = '';
-      if (a.address.startsWith('192.168.137.')) note = '<- laptop đang phát Mobile Hotspot: điện thoại dùng địa chỉ này';
+      if (a.address.startsWith('192.168.137.'))
+        note = '<- laptop đang phát Mobile Hotspot: điện thoại dùng địa chỉ này';
       else if (/vEthernet|WSL|VirtualBox|VMware|OpenVPN|Tailscale/i.test(name)) note = '(mạng ảo, bỏ qua)';
       result.push({ name, address: a.address, note });
     }
@@ -30,7 +31,9 @@ function loadLanTlsCredentials() {
   const keyPath = path.join(__dirname, '../.tls/server.key');
   const certPath = path.join(__dirname, '../.tls/server.pem');
   if (!fs.existsSync(keyPath) || !fs.existsSync(certPath)) {
-    throw new Error('Thiếu chứng chỉ LAN trong server/.tls/. Hãy chạy "npm run cert" hoặc đặt TLS_MODE=http trong .env.');
+    throw new Error(
+      'Thiếu chứng chỉ LAN trong server/.tls/. Hãy chạy "npm run cert" hoặc đặt TLS_MODE=http trong .env.',
+    );
   }
   return {
     key: fs.readFileSync(keyPath),
@@ -47,7 +50,7 @@ function createServer(env = loadEnv()) {
     env.firebaseProjectId ||
     env.firebaseServiceAccountJson ||
     env.firebaseServiceAccountPath ||
-    readDefaultProjectId()
+    readDefaultProjectId(),
   );
 
   const fbAuth = hasFirebaseConfig
@@ -61,9 +64,8 @@ function createServer(env = loadEnv()) {
   const legacy = fbAuth ? firebaseServices(fbAuth.projectId) : {};
   const app = createApp(gemini, buildAppOptions({ env, pool, fbAuth, legacy }));
 
-  const server = env.tlsMode === 'http'
-    ? http.createServer(app)
-    : https.createServer(loadLanTlsCredentials(), app);
+  const server =
+    env.tlsMode === 'http' ? http.createServer(app) : https.createServer(loadLanTlsCredentials(), app);
 
   return { app, server, gemini, pool, env, fbAuth };
 }
@@ -71,8 +73,8 @@ function createServer(env = loadEnv()) {
 function buildAppOptions({ env, pool, fbAuth, legacy = {} }) {
   return {
     trustProxy: env.trustProxy,
-    pgPool: pool,              // PostgreSQL → /health, /api/v1/*
-    db: legacy.db,             // Firestore  → /api/* cũ (gỡ ở Chặng 5)
+    pgPool: pool, // PostgreSQL → /health, /api/v1/*
+    db: legacy.db, // Firestore  → /api/* cũ (gỡ ở Chặng 5)
     ready: legacy.ready,
     verify: fbAuth?.verify,
     revokeRefreshTokens: fbAuth?.revokeRefreshTokens,
@@ -83,8 +85,10 @@ function main() {
   const { app, server, gemini, pool, env, fbAuth } = createServer();
   const scheme = env.tlsMode === 'http' ? 'http' : 'https';
 
-  server.on('error', error => {
-    console.error(error.code === 'EADDRINUSE' ? 'Cổng đang bận. Hãy đóng máy chủ cũ rồi thử lại.' : error.code);
+  server.on('error', (error) => {
+    console.error(
+      error.code === 'EADDRINUSE' ? 'Cổng đang bận. Hãy đóng máy chủ cũ rồi thử lại.' : error.code,
+    );
     process.exitCode = 1;
   });
 
@@ -112,11 +116,17 @@ function main() {
     console.log(
       fbAuth
         ? `[OK] Firebase Auth sẵn sàng (project: ${fbAuth.projectId}, revoke: ${fbAuth.canRevoke ? 'bật' : 'chỉ verify'})`
-        : '[!] Chưa cấu hình Firebase Auth'
+        : '[!] Chưa cấu hình Firebase Auth',
     );
 
     const status = await app.locals.checkModel();
-    console.log(gemini.mock ? 'Chế độ AI mẫu' : status.ok ? '[OK] Đã truy cập model Gemini' : '[!] Không truy cập được model Gemini');
+    console.log(
+      gemini.mock
+        ? 'Chế độ AI mẫu'
+        : status.ok
+          ? '[OK] Đã truy cập model Gemini'
+          : '[!] Không truy cập được model Gemini',
+    );
   });
 
   const shutdown = async () => {

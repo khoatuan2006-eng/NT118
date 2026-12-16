@@ -16,17 +16,17 @@ Khi laptop tắt hoặc không cùng mạng, ghi chú tiếp tục nằm trong R
 
 Gửi `Authorization: Bearer <Firebase ID token>` cho các route dữ liệu, kể cả khi Gemini đang ở chế độ mẫu. JSON ghi chú gồm `id, title, content, category, pinned, createdAt, updatedAt, isDeleted`. Thời gian tạo và sửa là số mili giây Unix. UID, thời gian đồng bộ, lời nhắc cục bộ và quyền truy cập không nằm trong payload.
 
-| API | Cách dùng |
-| --- | --- |
-| GET và PUT /api/users/me | Lấy hồ sơ, cập nhật bằng `{"name":"Khoa"}`. Chỉ tên tùy chỉnh được lưu vào `users/{uid}`. |
-| POST /api/notes | Tạo ghi chú có ID duy nhất. |
-| GET /api/notes/:id | Trả về `note` và `baseHash` của bản hiện tại. |
-| PUT /api/notes/:id | Gửi trường ghi chú trừ ID. Dùng header `If-Match` bằng baseHash mới nhất. |
-| DELETE /api/notes/:id và POST /api/notes/:id/restore | Xóa mềm và khôi phục. Cùng yêu cầu If-Match. Phiên bản cũ trả 409. |
-| POST /api/sync | Android gửi từng `{note,baseHash}`. Chuỗi rỗng cho bản mới. Server trả `WRITE`, `ADOPT` hoặc `KEEP_BOTH` và bản đã xác nhận. Trường hợp cuối, Android tạo bản sao cục bộ và gửi bằng ID mới. |
-| GET /api/notes | Trả `items` gồm cả thùng rác, `readSeconds` và `next`. Mặc định 20, tối đa 25 bản mỗi trang. Giữ nguyên `since` khi truy vấn thay đổi và truyền các trường trong `next` làm query tiếp theo. Sau trang cuối mới lưu readSeconds của trang đầu. |
-| POST /api/images | Body nhị phân `image/jpeg`, header `X-Image-Name` dạng UUID.jpg chữ thường, tối đa 800 KiB. Tên đã tồn tại trả 409. |
-| GET /api/images/:name | Đọc ảnh cùng tài khoản. 404 nếu chưa có. |
+| API                                                  | Cách dùng                                                                                                                                                                                                                                      |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET và PUT /api/users/me                             | Lấy hồ sơ, cập nhật bằng `{"name":"Khoa"}`. Chỉ tên tùy chỉnh được lưu vào `users/{uid}`.                                                                                                                                                      |
+| POST /api/notes                                      | Tạo ghi chú có ID duy nhất.                                                                                                                                                                                                                    |
+| GET /api/notes/:id                                   | Trả về `note` và `baseHash` của bản hiện tại.                                                                                                                                                                                                  |
+| PUT /api/notes/:id                                   | Gửi trường ghi chú trừ ID. Dùng header `If-Match` bằng baseHash mới nhất.                                                                                                                                                                      |
+| DELETE /api/notes/:id và POST /api/notes/:id/restore | Xóa mềm và khôi phục. Cùng yêu cầu If-Match. Phiên bản cũ trả 409.                                                                                                                                                                             |
+| POST /api/sync                                       | Android gửi từng `{note,baseHash}`. Chuỗi rỗng cho bản mới. Server trả `WRITE`, `ADOPT` hoặc `KEEP_BOTH` và bản đã xác nhận. Trường hợp cuối, Android tạo bản sao cục bộ và gửi bằng ID mới.                                                   |
+| GET /api/notes                                       | Trả `items` gồm cả thùng rác, `readSeconds` và `next`. Mặc định 20, tối đa 25 bản mỗi trang. Giữ nguyên `since` khi truy vấn thay đổi và truyền các trường trong `next` làm query tiếp theo. Sau trang cuối mới lưu readSeconds của trang đầu. |
+| POST /api/images                                     | Body nhị phân `image/jpeg`, header `X-Image-Name` dạng UUID.jpg chữ thường, tối đa 800 KiB. Tên đã tồn tại trả 409.                                                                                                                            |
+| GET /api/images/:name                                | Đọc ảnh cùng tài khoản. 404 nếu chưa có.                                                                                                                                                                                                       |
 
 Ghi chú nằm ở `users/{uid}/notes/{id}`. Ảnh ở `users/{uid}/photos/{name}` tính vào dung lượng và lưu lượng Firestore. Ảnh lớn được nén trên điện thoại, bản gốc trên máy giữ nguyên. Xóa liên kết ảnh chưa thu hồi dung lượng cloud. Thùng rác giữ ảnh để khôi phục. Dự án chưa dùng Cloud Storage.
 

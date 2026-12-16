@@ -19,18 +19,21 @@ function firebaseServices(projectId) {
   const { getAuth } = require('firebase-admin/auth');
   const { getFirestore } = require('firebase-admin/firestore');
   const appName = `notecraft-legacy-${projectId}`;
-  const app = getApps().find(a => a.name === appName) || initializeApp({ projectId }, appName);
+  const app = getApps().find((a) => a.name === appName) || initializeApp({ projectId }, appName);
   const auth = getAuth(app);
   let credentialsReady;
   function ready() {
     if (process.env.FIRESTORE_EMULATOR_HOST) return;
-    credentialsReady ??= app.options.credential.getAccessToken().then(() => true).catch(error => {
-      credentialsReady = undefined;
-      throw error;
-    });
+    credentialsReady ??= app.options.credential
+      .getAccessToken()
+      .then(() => true)
+      .catch((error) => {
+        credentialsReady = undefined;
+        throw error;
+      });
     return credentialsReady;
   }
-  return { verify: token => auth.verifyIdToken(token), db: getFirestore(app), ready };
+  return { verify: (token) => auth.verifyIdToken(token), db: getFirestore(app), ready };
 }
 
 function requireUser(verify, { checkRevoked = false } = {}) {
@@ -62,13 +65,15 @@ function requireUser(verify, { checkRevoked = false } = {}) {
       };
     } catch (err) {
       if (err instanceof ApiError) throw err;
-      if ([
-        'auth/argument-error',
-        'auth/id-token-expired',
-        'auth/invalid-id-token',
-        'auth/id-token-revoked',
-        'auth/user-disabled',
-      ].includes(err.code)) {
+      if (
+        [
+          'auth/argument-error',
+          'auth/id-token-expired',
+          'auth/invalid-id-token',
+          'auth/id-token-revoked',
+          'auth/user-disabled',
+        ].includes(err.code)
+      ) {
         throw new ApiError(401, 'INVALID_TOKEN', 'Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại.');
       }
       throw new ApiError(503, 'AUTH_UNAVAILABLE', 'Tạm thời không xác thực được. Hãy thử lại.');

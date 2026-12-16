@@ -55,7 +55,9 @@ function handleError(err, req, res, next) {
 
   if (problem.status === 401) res.set('WWW-Authenticate', 'Bearer');
 
-  const slug = String(problem.code || 'error').toLowerCase().replaceAll('_', '-');
+  const slug = String(problem.code || 'error')
+    .toLowerCase()
+    .replaceAll('_', '-');
   res.status(problem.status).json({
     type: `https://api.notecraft.app/problems/${slug}`,
     title: STATUS_TITLES[problem.status] || 'Error',

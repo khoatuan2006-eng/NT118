@@ -16,7 +16,10 @@
     "cert": "node scripts/lan-cert.js",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
     "test": "node --test",
-    "test:db": "node --env-file-if-exists=.env --test test/db.test.js test/auth.test.js"
+    "test:db": "node --env-file-if-exists=.env --test test/db.test.js test/auth.test.js",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "overrides": {
     "@firebase/database-types": "1.0.22"
@@ -28,5 +31,12 @@
     "helmet": "^9.0.0",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3"
   }
 }

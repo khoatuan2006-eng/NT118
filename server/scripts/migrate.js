@@ -16,11 +16,12 @@ async function runMigrations(connectionString = process.env.DATABASE_URL) {
     `);
 
     const applied = new Set(
-      (await client.query('SELECT version FROM schema_migrations')).rows.map(r => r.version)
+      (await client.query('SELECT version FROM schema_migrations')).rows.map((r) => r.version),
     );
 
-    const files = fs.readdirSync(MIGRATIONS_DIR)
-      .filter(f => f.endsWith('.sql'))
+    const files = fs
+      .readdirSync(MIGRATIONS_DIR)
+      .filter((f) => f.endsWith('.sql'))
       .sort();
 
     let count = 0;
@@ -36,7 +37,7 @@ async function runMigrations(connectionString = process.env.DATABASE_URL) {
         count++;
       } catch (err) {
         await client.query('ROLLBACK');
-        throw new Error(`Migration ${file} thất bại: ${err.message}`);
+        throw new Error(`Migration ${file} thất bại: ${err.message}`, { cause: err });
       }
     }
 
@@ -48,7 +49,7 @@ async function runMigrations(connectionString = process.env.DATABASE_URL) {
 }
 
 if (require.main === module) {
-  runMigrations().catch(err => {
+  runMigrations().catch((err) => {
     console.error(err.message);
     process.exit(1);
   });
