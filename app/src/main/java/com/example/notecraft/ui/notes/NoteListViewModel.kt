@@ -24,13 +24,18 @@ class NoteListViewModel(private val container: AppContainer) : ViewModel() {
     val query = MutableStateFlow("")
     val category = MutableStateFlow<String?>(null)   // null = tất cả
 
-    val notes: StateFlow<List<NoteEntity>> =
+    /** null = đang tải lần đầu (không hiện "chưa có ghi chú" nhầm khi mở app). */
+    val notes: StateFlow<List<NoteEntity>?> =
         combine(container.notes.userId, query, category) { uid, q, c -> Triple(uid, q, c) }
             .flatMapLatest { (uid, q, c) -> container.notes.observeNotes(uid, q, c) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val categories: StateFlow<List<String>> = container.notes.observeCategories()
+    /** Thư mục kèm số ghi chú và màu. [category] đang chọn là tên một thư mục. */
+    val folders: StateFlow<List<com.example.notecraft.data.Folder>> = container.folders.folders
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val total: StateFlow<Int> = container.notes.userId.flatMapLatest { container.db.noteDao().countNotes(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val user = container.auth.user
     val syncState = container.sync.state
@@ -47,6 +52,24 @@ class NoteListViewModel(private val container: AppContainer) : ViewModel() {
     fun trash(uid: String) = container.notes.observeTrash(uid)
 
     suspend fun restore(note: NoteEntity) = container.notes.restore(note) != null
+
+    suspend fun createFolder(name: String, color: Int) = container.folders.create(name, color)
+    suspend fun editFolder(old: String, name: String, color: Int) = container.folders.edit(old, name, color).also {
+        if (it == com.example.notecraft.data.FolderRepository.Result.Ok && category.value == old) {
+            category.value = com.example.notecraft.data.FolderRepository.clean(name)
+        }
+    }
+
+    fun deleteFolder(name: String) = viewModelScope.launch {
+        val moved = container.folders.delete(name)
+        if (category.value == name) category.value = null
+        _messages.tryEmit(if (moved == 0) "Đã xóa thư mục \"$name\"" else "Đã xóa thư mục \"$name\", $moved ghi chú chuyển ra ngoài")
+    }
+
+    fun moveNote(note: NoteEntity, folder: String) = viewModelScope.launch {
+        container.folders.moveNote(note, folder)
+        _messages.tryEmit(if (folder.isBlank()) "Đã bỏ ghi chú khỏi thư mục" else "Đã chuyển vào \"$folder\"")
+    }
 
     fun import(resolver: ContentResolver, uris: List<Uri>) = viewModelScope.launch {
         var ok = 0

@@ -51,7 +51,8 @@ class NoteEditorViewModel(
         private set
     var content by mutableStateOf(TextFieldValue(""))
         private set
-    var category by mutableStateOf("")
+    // Ghi chú mới tạo từ trong một thư mục thì nằm sẵn trong thư mục đó.
+    var category by mutableStateOf(if (noteId == null) handle.get<String>("folder").orEmpty() else "")
         private set
     var pinned by mutableStateOf(false)
         private set
@@ -61,8 +62,10 @@ class NoteEditorViewModel(
         private set
 
     val isNew get() = saved == null
-    val categories: StateFlow<List<String>> = container.notes.observeCategories()
+    val folders: StateFlow<List<com.example.notecraft.data.Folder>> = container.folders.observe(owner)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    suspend fun createFolder(name: String, color: Int) = container.folders.create(name, color)
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val messages: SharedFlow<String> = _messages
@@ -128,6 +131,11 @@ class NoteEditorViewModel(
     fun bullet() = edit { it.prefixLine("- ") }
     fun checklist() = edit { it.prefixLine("- [ ] ") }
     fun quote() = edit { it.prefixLine("> ") }
+    fun strike() = edit { it.wrap("~~", placeholder = "gạch ngang") }
+    fun numbered() = edit { it.prefixLine("1. ") }
+    fun link() = edit { it.wrap("[", "](https://)", placeholder = "liên kết") }
+    fun table() = edit { it.insert("\n\n| Cột 1 | Cột 2 |\n| --- | --- |\n|  |  |\n\n") }
+    fun divider() = edit { it.insert("\n\n---\n\n") }
 
     /** Chèn công thức LaTeX (từ màn hình công thức) tại vị trí con trỏ. */
     fun insertLatex(latex: String) = edit { it.insert("$$${latex.trim()}$$") }

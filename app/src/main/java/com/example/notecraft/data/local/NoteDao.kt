@@ -48,6 +48,16 @@ interface NoteDao {
     )
     fun observeCategories(userId: String): Flow<List<String>>
 
+    @Query("""SELECT category AS name, COUNT(*) AS count FROM notes
+        WHERE userId = :userId AND isDeleted = 0 AND category != '' GROUP BY category""")
+    fun folderCounts(userId: String): Flow<List<FolderCount>>
+
+    @Query("SELECT COUNT(*) FROM notes WHERE userId = :userId AND isDeleted = 0")
+    fun countNotes(userId: String): Flow<Int>
+
+    @Query("SELECT * FROM notes WHERE userId = :userId AND isDeleted = 0 AND category = :category")
+    suspend fun inCategory(userId: String, category: String): List<NoteEntity>
+
     @Query("SELECT * FROM notes WHERE userId = :userId AND id = :id")
     suspend fun getById(userId: String, id: String): NoteEntity?
 

@@ -29,13 +29,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 object Routes {
     const val LOGIN = "login"
     const val NOTES = "notes"
-    const val EDITOR = "editor?noteId={noteId}"
+    const val EDITOR = "editor?noteId={noteId}&folder={folder}"
     const val FORMULA = "formula"
     const val ACCOUNT = "account"
     const val CHAT = "chat?noteId={noteId}"
     const val INSERT_KEY = "chat_insert_text"
 
-    fun editor(noteId: String?) = if (noteId == null) "editor" else "editor?noteId=$noteId"
+    fun editor(noteId: String?, folder: String? = null) = when {
+        noteId != null -> "editor?noteId=$noteId"
+        !folder.isNullOrBlank() -> "editor?folder=${android.net.Uri.encode(folder)}"
+        else -> "editor"
+    }
     fun chat(noteId: String?) = if (noteId == null) "chat" else "chat?noteId=$noteId"
 }
 
@@ -66,18 +70,20 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
         composable(Routes.NOTES) {
             NoteListScreen(
                 onOpenNote = { nav.navigate(Routes.editor(it)) },
-                onNewNote = { nav.navigate(Routes.editor(null)) },
+                onNewNote = { folder -> nav.navigate(Routes.editor(null, folder)) },
                 onAccount = { nav.navigate(Routes.ACCOUNT) },
                 onChat = { nav.navigate(Routes.chat(null)) },
             )
         }
         composable(
             Routes.EDITOR,
-            arguments = listOf(navArgument("noteId") {
-                type = NavType.StringType
-                nullable = true
-                defaultValue = null
-            }),
+            arguments = listOf("noteId", "folder").map { name ->
+                navArgument(name) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            },
         ) { entry ->
             // Kết quả LaTeX do màn hình công thức (phần của Người 2) trả về
             val latex by entry.savedStateHandle

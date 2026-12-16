@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,8 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,7 +36,6 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -46,8 +44,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -70,8 +68,6 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -87,10 +83,10 @@ import com.example.notecraft.ui.theme.Amber
 import com.example.notecraft.ui.theme.Indigo600
 import com.example.notecraft.ui.theme.PureWhite
 import com.example.notecraft.ui.theme.Slate100
+import com.example.notecraft.ui.theme.Slate50
 import com.example.notecraft.ui.theme.Slate200
 import com.example.notecraft.ui.theme.Slate500
 import com.example.notecraft.ui.theme.Slate900
-import com.example.notecraft.ui.theme.categoryColors
 import com.example.notecraft.util.NoteText
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -109,7 +105,7 @@ fun NoteEditorScreen(
         factory = viewModelFactory { initializer { NoteEditorViewModel(container, createSavedStateHandle()) } }
     )
     val context = LocalContext.current
-    val categories by vm.categories.collectAsStateWithLifecycle()
+    val folders by vm.folders.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var tab by remember { mutableIntStateOf(0) }          // 0 = Soạn, 1 = Xem trước
     var menuOpen by remember { mutableStateOf(false) }
@@ -274,8 +270,10 @@ fun NoteEditorScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 item {
-                    CategoryChip(
-                        category = vm.category,
+                    EditorFolderChip(
+                        folder = vm.category,
+                        color = folders.firstOrNull { it.name == vm.category }?.color
+                            ?: com.example.notecraft.data.FolderRepository.defaultColor(vm.category),
                         onClick = { categoryDialog = true },
                     )
                 }
@@ -318,28 +316,11 @@ fun NoteEditorScreen(
                         .weight(1f)
                         .padding(horizontal = 4.dp),
                 )
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(enabled = vm.canUndo, onClick = { vm.navigateHistory(false) }) {
-                        Icon(painterResource(R.drawable.ic_note_undo), "Hoàn tác")
-                    }
-                    IconButton(enabled = vm.canRedo, onClick = { vm.navigateHistory(true) }) {
-                        Icon(painterResource(R.drawable.ic_note_redo), "Làm lại")
-                    }
-                    VoiceInput(enabled = vm.loaded, onInsert = vm::insertSpeech)
-                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                    TextButton(onClick = showOutline, enabled = vm.content.text.isNotBlank()) {
-                        Text("Mục lục")
-                    }
-                }
-                MarkdownToolbar(
+                EditorToolbar(
                     vm = vm,
                     onCapture = capture,
                     onDiagram = { diagrams = true },
                     onInsertFormula = onInsertFormula,
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                 )
             } else {
                 Surface(
@@ -368,14 +349,12 @@ fun NoteEditorScreen(
         },
     )
     if (categoryDialog) {
-        CategoryDialog(
-            initial = vm.category,
-            suggestions = categories,
+        com.example.notecraft.ui.notes.FolderPickerSheet(
+            folders = folders,
+            current = vm.category,
             onDismiss = { categoryDialog = false },
-            onSave = {
-                vm.onCategoryChange(it)
-                categoryDialog = false
-            },
+            onPick = { vm.onCategoryChange(it); categoryDialog = false },
+            onCreate = { name, color -> com.example.notecraft.ui.notes.folderError(vm.createFolder(name, color)) },
         )
     }
 
@@ -461,147 +440,116 @@ private fun EditorModePill(tab: Int, compact: Boolean, onSelect: (Int) -> Unit) 
 }
 
 @Composable
-private fun CategoryChip(category: String, onClick: () -> Unit) {
-    val blank = category.isBlank()
-    val (bg, fg) = if (blank) Slate100 to Slate500 else categoryColors(category)
+private fun EditorFolderChip(folder: String, color: Int, onClick: () -> Unit) {
+    val blank = folder.isBlank()
+    val tone = com.example.notecraft.ui.theme.folderTone(color)
     Surface(
         onClick = onClick,
-        color = bg,
+        color = if (blank) Slate100 else tone.container,
         shape = RoundedCornerShape(12.dp),
         border = if (blank) BorderStroke(1.dp, Slate200) else null,
     ) {
-        Text(
-            if (blank) "+ Danh mục" else category,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = fg,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
+        Row(Modifier.padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painterResource(if (blank) R.drawable.ic_folder_add else R.drawable.ic_folder),
+                contentDescription = null,
+                tint = if (blank) Slate500 else tone.content,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                if (blank) "  Chọn thư mục" else "  $folder",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (blank) Slate500 else tone.content,
+                maxLines = 1,
+            )
+        }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Thanh định dạng dưới đáy (kiểu Material 3): cuộn ngang, nằm ngay trên bàn phím.
+ * Nhóm: lịch sử | chèn (công thức, ảnh, sơ đồ, giọng nói) | định dạng chữ | khối.
+ * Nhấn giữ một nút để xem tên của nó.
+ */
 @Composable
-private fun CategoryDialog(
-    initial: String,
-    suggestions: List<String>,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
-) {
-    var draft by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Danh mục ghi chú") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    label = { Text("Tên danh mục") },
-                    placeholder = { Text("VD: Giải tích, Mạng máy tính") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (suggestions.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text("Gợi ý có sẵn", style = MaterialTheme.typography.labelMedium, color = Slate500)
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        suggestions.forEach { name ->
-                            AssistChip(
-                                onClick = { onSave(name) },
-                                label = { Text(name) },
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(draft) }) { Text("Lưu") }
-        },
-        dismissButton = {
-            Row {
-                if (initial.isNotBlank()) {
-                    TextButton(onClick = { onSave("") }) { Text("Bỏ") }
-                }
-                TextButton(onClick = onDismiss) { Text("Hủy") }
-            }
-        },
-    )
-}
-
-@Composable
-private fun MarkdownToolbar(
+private fun EditorToolbar(
     vm: NoteEditorViewModel,
     onCapture: () -> Unit,
     onDiagram: () -> Unit,
     onInsertFormula: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = PureWhite,
-        border = BorderStroke(1.dp, Slate200),
-        shadowElevation = 3.dp,
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Button(
-                onClick = onInsertFormula,
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Indigo600, contentColor = PureWhite),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                modifier = Modifier.height(34.dp),
+    Surface(color = Slate50, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            androidx.compose.material3.HorizontalDivider(color = Slate200)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("∑ Công thức", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Tool(R.drawable.ic_note_undo, "Hoàn tác", enabled = vm.canUndo) { vm.navigateHistory(false) }
+                Tool(R.drawable.ic_note_redo, "Làm lại", enabled = vm.canRedo) { vm.navigateHistory(true) }
+                ToolDivider()
+                Tool(R.drawable.ic_formula, "Công thức toán", highlight = true, onClick = onInsertFormula)
+                Tool(R.drawable.ic_note_camera, "Chụp ảnh", onClick = onCapture)
+                Tool(R.drawable.ic_note_diagram, "Sơ đồ", onClick = onDiagram)
+                VoiceInput(enabled = vm.loaded, onInsert = vm::insertSpeech)
+                ToolDivider()
+                Tool(R.drawable.ic_fmt_title, "Tiêu đề", onClick = vm::heading)
+                Tool(R.drawable.ic_fmt_bold, "In đậm", onClick = vm::bold)
+                Tool(R.drawable.ic_fmt_italic, "In nghiêng", onClick = vm::italic)
+                Tool(R.drawable.ic_fmt_strike, "Gạch ngang", onClick = vm::strike)
+                Tool(R.drawable.ic_fmt_link, "Liên kết", onClick = vm::link)
+                ToolDivider()
+                Tool(R.drawable.ic_fmt_bullet, "Danh sách chấm", onClick = vm::bullet)
+                Tool(R.drawable.ic_fmt_numbered, "Danh sách số", onClick = vm::numbered)
+                Tool(R.drawable.ic_fmt_checklist, "Việc cần làm", onClick = vm::checklist)
+                Tool(R.drawable.ic_fmt_quote, "Trích dẫn", onClick = vm::quote)
+                Tool(R.drawable.ic_fmt_code, "Mã", onClick = vm::code)
+                Tool(R.drawable.ic_fmt_table, "Bảng", onClick = vm::table)
+                Tool(R.drawable.ic_fmt_divider, "Đường kẻ", onClick = vm::divider)
             }
-            TextButton(onClick = onCapture) {
-                Icon(painterResource(R.drawable.ic_note_camera), null, Modifier.size(20.dp))
-                Text(" Chụp ảnh")
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Tool(
+    icon: Int,
+    label: String,
+    enabled: Boolean = true,
+    highlight: Boolean = false,
+    onClick: () -> Unit,
+) {
+    androidx.compose.material3.TooltipBox(
+        positionProvider = androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvider(androidx.compose.material3.TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = androidx.compose.material3.rememberTooltipState(),
+    ) {
+        if (highlight) {
+            androidx.compose.material3.FilledTonalIconButton(
+                onClick = onClick,
+                enabled = enabled,
+                colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = com.example.notecraft.ui.theme.Indigo50,
+                    contentColor = Indigo600,
+                ),
+            ) { Icon(painterResource(icon), label, Modifier.size(22.dp)) }
+        } else {
+            IconButton(onClick = onClick, enabled = enabled) {
+                Icon(painterResource(icon), label, Modifier.size(22.dp),
+                    tint = if (enabled) Slate900.copy(alpha = 0.8f) else Slate500.copy(alpha = 0.4f))
             }
-            TextButton(onClick = onDiagram) {
-                Icon(painterResource(R.drawable.ic_note_diagram), null, Modifier.size(20.dp))
-                Text(" Sơ đồ")
-            }
-            ToolButton("B", vm::bold, weight = FontWeight.Bold)
-            ToolButton("I", vm::italic, italic = true)
-            ToolButton("H", vm::heading, weight = FontWeight.Bold)
-            ToolButton("•", vm::bullet)
-            ToolButton("☐", vm::checklist)
-            ToolButton("❝", vm::quote)
-            ToolButton("</>", vm::code, mono = true)
         }
     }
 }
 
 @Composable
-private fun ToolButton(
-    label: String,
-    onClick: () -> Unit,
-    weight: FontWeight = FontWeight.Normal,
-    italic: Boolean = false,
-    mono: Boolean = false,
-) {
-    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 10.dp)) {
-        Text(
-            label,
-            fontWeight = weight,
-            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
-            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
-            color = Slate900,
-        )
-    }
+private fun ToolDivider() {
+    Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 24.dp).background(Slate200))
 }
 
 @Composable
