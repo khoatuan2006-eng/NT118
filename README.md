@@ -13,8 +13,8 @@ Chưa có `app/google-services.json` thì app vẫn chạy: ghi chú lưu trong 
 3. Lấy SHA-1: trong Android Studio mở tab **Gradle** → `NoteCraft > Tasks > android > signingReport` (hoặc chạy `gradlew signingReport`), chép dòng `SHA1` của `debug` vào Firebase.
 4. Tải `google-services.json`, đặt vào thư mục `app/`.
 5. **Authentication → Sign-in method → Google → Enable**.
-6. **Firestore Database → Create database**, sau đó dán nội dung `firestore.rules` vào tab **Rules** → **Publish**.
-7. Sync lại Gradle rồi Run.
+6. Tạo Firestore nếu dự án chưa có database. Cấu hình [máy chủ dữ liệu](server/README.md) trước khi chuyển ứng dụng đang dùng.
+7. Sync Gradle rồi cài bản mới. Sau khi xác nhận API hoạt động, áp dụng `firestore.rules` để khóa truy cập trực tiếp. Bản cũ sẽ ngừng đồng bộ sau khi khóa.
 
 Mỗi máy build debug có SHA-1 riêng: cả hai thành viên đều phải thêm SHA-1 của mình vào cùng project Firebase.
 
@@ -22,7 +22,8 @@ Mỗi máy build debug có SHA-1 riêng: cả hai thành viên đều phải th�
 
 - Cài cập nhật trực tiếp để Room chuyển từ phiên bản 1 sang 2. Gỡ app sẽ làm mất các bản chỉ có trên máy.
 - Đăng nhập sẽ gắn các ghi chú khách với tài khoản vừa đăng nhập. Khi đăng xuất, dữ liệu của tài khoản đó vẫn nằm trong Room, chờ chính tài khoản đó đăng nhập lại.
-- Khi có mạng, WorkManager gửi các sửa đổi đang chờ. Sau khi sửa, app tải thay đổi theo thời gian Firestore cấp. Đồng bộ thủ công và định kỳ đọc lại toàn bộ ghi chú của tài khoản để nhận cả dữ liệu phiên bản cũ. Cập nhật cả hai máy trước khi thử xung đột.
+- Khi liên lạc được với Node.js, WorkManager gửi các sửa đổi đang chờ qua HTTPS. Server xác minh Firebase ID token và ghi trong transaction. Sau khi sửa, app tải thay đổi theo mốc giờ Firestore cấp. Đồng bộ thủ công và định kỳ đọc theo trang để nhận cả dữ liệu phiên bản cũ.
+- Ảnh JPEG được đồng bộ riêng qua API, tối đa 800 KiB mỗi bản trên cloud. Mở Tài khoản để xem số ghi chú chờ gửi và số ảnh đã đồng bộ. Lần đầu cần đồng bộ từ máy có ảnh gốc.
 - Khi hai máy sửa cùng một ghi chú, bản đã lưu trên cloud giữ mã gốc. Phần sửa còn lại được lưu thành “Bản sao xung đột”. Nếu một máy xóa trong lúc máy kia sửa, phần sửa vẫn được giữ. Xóa là xóa mềm, trường `isDeleted` vẫn tồn tại để máy offline nhận được thao tác xóa.
 - Lần đầu nâng cấp, ghi chú đang sửa dở chưa có mốc đối chiếu có thể sinh bản sao để bảo toàn nội dung.
 
@@ -33,11 +34,11 @@ Mỗi máy build debug có SHA-1 riêng: cả hai thành viên đều phải th�
 3. Xóa bản thử trên A, đồng bộ B. Kiểm tra ghi chú đã biến mất trên B.
 4. Đăng xuất A, đăng nhập tài khoản khác. Kiểm tra danh sách, tìm kiếm và thông báo không hiện ghi chú tài khoản cũ.
 
-Chạy `./gradlew testDebugUnitTest connectedDebugAndroidTest` để kiểm tra logic đồng bộ và Room. Bài kiểm tra đọc Firestore thật mặc định được bỏ qua. Khi thiết bị thử nghiệm đã đăng nhập và đã cài cả hai APK debug, chạy `adb shell am instrument -w -e live true -e class com.example.notecraft.SyncIntegrationTest com.example.notecraft.test/androidx.test.runner.AndroidJUnitRunner`. Bài này đọc tối đa 5 ghi chú của tài khoản hiện tại và kiểm tra Firestore từ chối truy vấn vào một UID ngẫu nhiên.
+Chạy `./gradlew testDebugUnitTest connectedDebugAndroidTest` để kiểm tra REST, logic đồng bộ và Room. Bài kiểm tra qua server thật mặc định được bỏ qua. Khi thiết bị đã đăng nhập và đã cài cả hai APK debug, chạy `adb shell am instrument -w -e live true -e class com.example.notecraft.SyncIntegrationTest com.example.notecraft.test/androidx.test.runner.AndroidJUnitRunner`. Bài này đọc hồ sơ và tối đa 5 ghi chú qua API.
 
-## 3. Chạy máy chủ AI (laptop = server, điện thoại = client)
+## 3. Chạy máy chủ Node.js (dữ liệu và AI)
 
-Mô hình: **điện thoại (app) → Wi-Fi/hotspot → server Node.js trên laptop → Gemini**. Khóa Gemini chỉ nằm trên laptop, không nằm trong APK.
+**Android → HTTPS → Node.js trên laptop → Firestore hoặc Gemini**. Android dùng Firebase Authentication để đăng nhập và lấy ID token. Chỉ server giữ thông tin xác thực quản trị và khóa Gemini.
 
 ### Cài một lần trên laptop
 1. Cài Node.js bản LTS (https://nodejs.org), cần Node 22 trở lên.
@@ -46,7 +47,7 @@ Mô hình: **điện thoại (app) → Wi-Fi/hotspot → server Node.js trên la
 
 4. Trong thư mục `server`, chạy `npm ci`, sau đó `npm run cert` với OpenSSL (có trong Git for Windows). Máy hiện tại đã có chứng chỉ. Lệnh tạo khóa riêng trong `server/.tls/` và chép chứng chỉ công khai vào `app/src/main/res/raw/notecraft_lan.pem`. Chỉ chia sẻ chứng chỉ công khai cho người build app. Không đưa khóa riêng lên Git.
 5. Build và cài lại app sau khi đổi chứng chỉ. Chứng chỉ có hạn 365 ngày. Khi cần cấp mới, chuyển thư mục `.tls` cũ ra ngoài dự án, chạy lại `npm run cert`, khởi động lại server và build lại app. Khi hai thành viên cùng dùng một server, cả hai build với cùng chứng chỉ công khai.
-6. Firebase Admin đọc mã dự án từ `app/google-services.json`. Nếu chạy riêng, đặt `FIREBASE_PROJECT_ID` trong `server/.env`. Server xác minh Firebase ID token của dự án. Không cần tạo khóa riêng tài khoản dịch vụ cho bước này.
+6. Firebase Admin đọc mã dự án từ `app/google-services.json`. Nếu chạy riêng, đặt `FIREBASE_PROJECT_ID` trong `server/.env`. Để truy cập Firestore, cấu hình [Application Default Credentials](server/README.md) và chạy `npm run check:db`.
 
 ### Mỗi lần dùng
 1. Bật **Mobile Hotspot** trên laptop (Settings → Network → Mobile hotspot), điện thoại bắt Wi-Fi đó. Laptop sẽ có địa chỉ `192.168.137.1`.
@@ -86,13 +87,13 @@ Mỗi yêu cầu thử tối đa hai model. Nếu có lỗi tạm thời, hết 
 | `data/local` | Room: `NoteEntity`, `NoteDao`, `AppDatabase` | Người 1 |
 | `data/NoteRepository.kt` | Nơi duy nhất ViewModel đọc/ghi ghi chú | Người 1 |
 | `data/auth` | Đăng nhập Google (Credential Manager + Firebase Auth) | Người 1 |
-| `data/sync` | Đồng bộ Room ↔ Firestore, `SyncWorker` chạy nền | Người 1 |
+| `data/sync` | Đồng bộ Room ↔ API Node.js, `SyncWorker` chạy nền | Người 1 |
 | `reminder` | Nhắc ôn tập bằng WorkManager + thông báo | Người 1 |
 | `ui/notes`, `ui/editor`, `ui/login`, `ui/account` | Màn hình Compose + ViewModel | Người 1 |
 | `ui/components/MarkdownText.kt` | Hiển thị Markdown + LaTeX (Markwon) | Người 1 |
 | `data/remote` | Retrofit/OkHttp gọi server, tự tìm server (UDP), lưu địa chỉ | Người 1 |
 | `ui/chat` | Màn hình chatbot Gemini | Người 1 |
-| `server/` | Server Node.js + Express trung gian tới Gemini | Người 1 |
+| `server/` | Node.js + Express quản lý hồ sơ, ghi chú, ảnh và Gemini | Người 1 |
 | `ai/` | Nhận diện công thức (CameraX, bảng viết tay, LiteRT) | **Người 2** |
 
 ## 5. Điểm nối với phần AI (Người 2)

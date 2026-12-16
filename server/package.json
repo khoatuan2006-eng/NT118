@@ -12,6 +12,7 @@
     "start": "node --env-file-if-exists=.env src/index.js",
     "dev": "node --watch --env-file-if-exists=.env src/index.js",
     "check": "node --env-file-if-exists=.env scripts/check.js",
+    "check:db": "node --env-file-if-exists=.env scripts/check-db.js",
     "cert": "node scripts/lan-cert.js",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
     "test": "node --test",
