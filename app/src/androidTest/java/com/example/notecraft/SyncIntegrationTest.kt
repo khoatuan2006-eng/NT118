@@ -4,15 +4,10 @@ import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.notecraft.data.local.AppDatabase
 import com.example.notecraft.data.local.NoteEntity
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.Source
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.tasks.await
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.util.UUID
 
 class SyncIntegrationTest {
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as NoteCraftApp
@@ -41,24 +36,16 @@ class SyncIntegrationTest {
     }
 
     // Test chỉ đọc, chỉ chạy khi được yêu cầu trên thiết bị đã đăng nhập.
-    @Test fun liveFirestoreAccess() {
+    @Test fun liveServerAccess() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("live") == "true")
         runBlocking {
             val uid = app.container.auth.uid
             check(uid.isNotBlank()) { "Cần đăng nhập trước khi kiểm thử" }
-            val users = FirebaseFirestore.getInstance().collection("users")
-            val own = users.document(uid).collection("notes").limit(5).get(Source.SERVER).await()
-            for (doc in own.documents) {
-                check(doc.getLong("updatedAt") != null && doc.getString("content") != null)
-            }
-            android.util.Log.i("NoteCraftTest", "Số ghi chú kiểm tra: ${own.size()}")
-            try {
-                users.document(UUID.randomUUID().toString()).collection("notes")
-                    .limit(1).get(Source.SERVER).await()
-                fail("Firestore cho phép đọc chéo tài khoản")
-            } catch (e: FirebaseFirestoreException) {
-                assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, e.code)
-            }
+            val session = app.container.client.connect(uid)
+            assertEquals(uid, session.data { api, token -> api.profile(token) }.uid)
+            val page = session.data { api, token -> api.notes(token, limit = 5) }
+            assertTrue(page.items.size <= 5)
+            assertTrue(page.items.all { it.id.isNotBlank() })
         }
     }
 }

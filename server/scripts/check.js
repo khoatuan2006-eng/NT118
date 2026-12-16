@@ -10,10 +10,11 @@ async function check() {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   function send(path, token) {
+    const read = ['/api/health', '/api/ping', '/api/notes'].includes(path);
     return new Promise((resolve, reject) => {
       const req = request({
         host: '127.0.0.1', port: server.address().port, servername: 'notecraft.invalid',
-        ca, path, method: path.endsWith('health') ? 'GET' : 'POST',
+        ca, path, method: read ? 'GET' : 'POST',
         headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) },
       }, res => {
         let data = '';
@@ -21,10 +22,12 @@ async function check() {
         res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data) }));
       });
       req.on('error', reject);
-      req.end(path.endsWith('health') ? undefined : '{}');
+      req.end(read ? undefined : '{}');
     });
   }
   try {
+    assert.equal((await send('/api/ping')).body.name, 'NoteCraft');
+    assert.ok([401, 503].includes((await send('/api/notes')).status));
     const health = await send('/api/health');
     assert.equal(health.status, 200);
     assert.equal(health.body.authRequired, !gemini.mock);

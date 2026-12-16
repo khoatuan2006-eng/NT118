@@ -13,6 +13,19 @@
   ],
   "item": [
     {
+      "name": "Account and notes",
+      "item": [
+        {"name":"Profile","request":{"method":"GET","url":"{{baseUrl}}/api/users/me"}},
+        {"name":"Rename","request":{"method":"PUT","url":"{{baseUrl}}/api/users/me","body":{"mode":"raw","raw":"{\"name\":\"Khoa\"}"},"header":[{"key":"Content-Type","value":"application/json"}]}},
+        {"name":"Notes","request":{"method":"GET","url":"{{baseUrl}}/api/notes?limit=5"}},
+        {"name":"Create test note","request":{"method":"POST","url":"{{baseUrl}}/api/notes","body":{"mode":"raw","raw":"{\"id\":\"{{noteId}}\",\"title\":\"NoteCraft\",\"content\":\"Test\",\"category\":\"\",\"pinned\":false,\"isDeleted\":false,\"createdAt\":1700000000000,\"updatedAt\":1700000000000}"},"header":[{"key":"Content-Type","value":"application/json"}]},"event":[{"listen":"prerequest","script":{"type":"text/javascript","exec":["pm.collectionVariables.set('noteId', pm.variables.replaceIn('{{$guid}}'));"]}},{"listen":"test","script":{"type":"text/javascript","exec":["if (pm.response.json().baseHash) pm.collectionVariables.set('baseHash', pm.response.json().baseHash);"]}}]},
+        {"name":"Read test note","request":{"method":"GET","url":"{{baseUrl}}/api/notes/{{noteId}}"},"event":[{"listen":"test","script":{"type":"text/javascript","exec":["if (pm.response.json().baseHash) pm.collectionVariables.set('baseHash', pm.response.json().baseHash);"]}}]},
+        {"name":"Update test note","request":{"method":"PUT","url":"{{baseUrl}}/api/notes/{{noteId}}","body":{"mode":"raw","raw":"{\"title\":\"NoteCraft\",\"content\":\"Edited\",\"category\":\"\",\"pinned\":false,\"isDeleted\":false,\"createdAt\":1700000000000,\"updatedAt\":1700000000001}"},"header":[{"key":"Content-Type","value":"application/json"},{"key":"If-Match","value":"{{baseHash}}"}]},"event":[{"listen":"test","script":{"type":"text/javascript","exec":["if (pm.response.json().baseHash) pm.collectionVariables.set('baseHash', pm.response.json().baseHash);"]}}]},
+        {"name":"Move to trash","request":{"method":"DELETE","url":"{{baseUrl}}/api/notes/{{noteId}}","header":[{"key":"If-Match","value":"{{baseHash}}"}]},"event":[{"listen":"test","script":{"type":"text/javascript","exec":["if (pm.response.json().baseHash) pm.collectionVariables.set('baseHash', pm.response.json().baseHash);"]}}]},
+        {"name":"Restore","request":{"method":"POST","url":"{{baseUrl}}/api/notes/{{noteId}}/restore","header":[{"key":"If-Match","value":"{{baseHash}}"}]},"event":[{"listen":"test","script":{"type":"text/javascript","exec":["if (pm.response.json().baseHash) pm.collectionVariables.set('baseHash', pm.response.json().baseHash);"]}}]}
+      ]
+    },
+    {
       "name": "Health",
       "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/health" },
       "event": [
