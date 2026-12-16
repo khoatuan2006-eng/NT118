@@ -1,5 +1,6 @@
 // TẠM THỜI: Firestore cho /api/* cũ. Xóa ở Chặng 5.
 const express = require('express');
+const limits = require('../config/limits');
 const { parseOrThrow } = require('../middleware/validate');
 const { z } = require('zod');
 const { requireUser, limitRequests } = require('../middleware/access');
@@ -26,10 +27,10 @@ const unavailable = () =>
     'Máy chủ chưa kết nối được Firestore. Hãy kiểm tra cấu hình Firebase Admin.',
   );
 
-function dataRoutes({ verify, db, ready, dataPerMinute = 240 } = {}) {
+function dataRoutes({ verify, db, ready, dataPerMinute = limits.legacyData.perUidPerMinute } = {}) {
   const routes = express.Router();
   const guard = [
-    limitRequests(480),
+    limitRequests(limits.legacyData.perIp),
     (req, res, next) => {
       if (!db || !verify) throw unavailable();
       next();
@@ -44,7 +45,7 @@ function dataRoutes({ verify, db, ready, dataPerMinute = 240 } = {}) {
       next();
     },
   ];
-  const json = express.json({ limit: '2mb', inflate: false });
+  const json = express.json({ limit: limits.legacyData.bodyLimit, inflate: false });
   function user(req, name) {
     const { email, picture } = req.identity;
     return {
@@ -97,7 +98,7 @@ function dataRoutes({ verify, db, ready, dataPerMinute = 240 } = {}) {
   routes.post(
     '/images',
     guard,
-    express.raw({ type: 'image/jpeg', limit: 819200, inflate: false }),
+    express.raw({ type: 'image/jpeg', limit: limits.legacyData.imageBytes, inflate: false }),
     async (req, res) => {
       const name = parseOrThrow(imageName, req.get('X-Image-Name'));
       const jpeg = req.body;

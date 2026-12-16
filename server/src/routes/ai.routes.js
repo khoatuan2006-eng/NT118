@@ -1,9 +1,10 @@
 const express = require('express');
+const limits = require('../config/limits');
 const { requireUser, limitRequests } = require('../middleware/access');
 const { validate, requireJson } = require('../middleware/validate');
 const { aiSchemas } = require('../schemas/ai.schema');
 
-function aiRoutes(gemini, { verify, perMinute = 12, perIp = 60 } = {}) {
+function aiRoutes(gemini, { verify, perMinute = limits.ai.perUidPerMinute, perIp = limits.ai.perIp } = {}) {
   const routes = express.Router();
   const guards = [limitRequests(perIp)];
   if (!gemini.mock) {
@@ -13,7 +14,7 @@ function aiRoutes(gemini, { verify, perMinute = 12, perIp = 60 } = {}) {
       limitRequests(perMinute, (req) => req.uid),
     );
   }
-  const parse = express.json({ limit: '256kb', inflate: false });
+  const parse = express.json({ limit: limits.ai.bodyLimit, inflate: false });
   const actions = require('../services/prompts');
   for (const [name, schema] of Object.entries(aiSchemas)) {
     routes.post('/' + name, guards, parse, requireJson, validate(schema), async (req, res) => {
