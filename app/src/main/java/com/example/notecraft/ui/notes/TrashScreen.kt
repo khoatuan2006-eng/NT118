@@ -1,5 +1,9 @@
 package com.example.notecraft.ui.notes
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -97,4 +101,15 @@ internal fun TrashScreen(vm: NoteListViewModel, uid: String, onBack: () -> Unit)
             }
         }
     }
+}
+
+// ---------- Preview ----------
+@Preview(name = "Thùng rác – trống", showBackground = true, widthDp = 360, heightDp = 400)
+@Composable
+private fun TrashEmptyPreview() = PreviewSurface(padding = 0.dp) {
+    EmptyState(
+        icon = rememberVectorPainter(Icons.Filled.Delete),
+        title = "Thùng rác trống",
+        body = "Ghi chú bạn xóa sẽ nằm ở đây để có thể khôi phục.",
+    )
 }

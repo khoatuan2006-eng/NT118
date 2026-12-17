@@ -1,5 +1,9 @@
 package com.example.notecraft.ai
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
@@ -427,4 +431,29 @@ private fun ToggleMenuItem(label: String, checked: Boolean, onToggle: () -> Unit
         onClick = onToggle,
         modifier = Modifier.semantics { toggleableState = ToggleableState(checked); role = Role.Checkbox },
     )
+}
+
+// ---------- Preview ----------
+@ThemePreviews
+@Composable
+private fun RecognizedCardPreview() = PreviewSurface {
+    RecognizedCard(
+        FormulaRecognizer.Result(
+            latex = "\\frac{a}{b}+x^{2}",
+            rawLatex = "\\frac{a}{b}+x^{2}",
+            tokens = listOf("\\frac", "{", "a", "}", "{", "b", "}", "+", "x", "^", "{", "2", "}"),
+            confidences = listOf(0.98f, 0.99f, 0.95f, 0.99f, 0.99f, 0.42f, 0.99f, 0.9f, 0.55f, 0.97f, 0.99f, 0.93f, 0.99f),
+            millis = 84,
+        )
+    )
+}
+
+@Preview(name = "Banner + menu bật/tắt", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360)
+@Composable
+private fun BannerPreview() = PreviewSurface {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        Banner("Cần quyền máy ảnh để chụp công thức. Ảnh chỉ được xử lý trên máy, không gửi đi đâu.")
+        ToggleMenuItem("Tự nhận dạng khi ngừng viết", checked = true) {}
+        ToggleMenuItem("Hiện ảnh mô hình nhìn thấy", checked = false) {}
+    }
 }

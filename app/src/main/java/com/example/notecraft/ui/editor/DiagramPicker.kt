@@ -1,5 +1,9 @@
 package com.example.notecraft.ui.editor
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -55,3 +59,8 @@ internal fun DiagramPicker(onDismiss: () -> Unit, onInsert: (String) -> Unit) {
         confirmButton = { TextButton(onClick = onDismiss) { Text("Hủy") } },
     )
 }
+
+// ---------- Preview ----------
+@Preview(name = "Chèn sơ đồ", showBackground = true)
+@Composable
+private fun DiagramPickerPreview() = PreviewSurface { DiagramPicker(onDismiss = {}, onInsert = {}) }

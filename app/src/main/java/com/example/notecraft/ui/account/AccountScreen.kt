@@ -1,5 +1,9 @@
 package com.example.notecraft.ui.account
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
+import com.example.notecraft.ui.preview.PreviewData
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material3.LocalContentColor
@@ -354,4 +358,28 @@ private fun InfoCard(title: String, body: String) {
             Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f))
         }
     }
+}
+
+// ---------- Preview ----------
+@ThemePreviews
+@Composable
+private fun SignedInPreview() = PreviewSurface {
+    SignedInContent(PreviewData.user, pending = 2, sync = PreviewData.syncOk,
+        onSync = {}, onEditName = {}, onSignOut = {})
+}
+
+@Preview(name = "Đồng bộ lỗi", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360)
+@Composable
+private fun SignedInErrorPreview() = PreviewSurface {
+    SignedInContent(PreviewData.user, pending = 5, sync = PreviewData.syncError,
+        onSync = {}, onEditName = {}, onSignOut = {})
+}
+
+@Preview(name = "Chưa đăng nhập", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360)
+@Composable
+private fun GuestInfoPreview() = PreviewSurface {
+    InfoCard(
+        title = "Chế độ không tài khoản",
+        body = "Ghi chú chỉ lưu trên máy này. Đăng nhập để sao lưu và dùng trên nhiều máy.",
+    )
 }

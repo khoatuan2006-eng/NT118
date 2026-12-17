@@ -1,5 +1,13 @@
 package com.example.notecraft.ui.components
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Button
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,3 +93,19 @@ fun LoadingState(label: String, modifier: Modifier = Modifier) {
         CircularProgressIndicator(Modifier.semantics { contentDescription = label })
     }
 }
+
+// ---------- Preview ----------
+@ThemePreviews
+@Composable
+private fun EmptyStatePreview() = PreviewSurface(padding = 0.dp) {
+    EmptyState(
+        icon = rememberVectorPainter(Icons.Filled.Delete),
+        title = "Thùng rác trống",
+        body = "Ghi chú bạn xóa sẽ nằm ở đây để có thể khôi phục.",
+        action = { Button(onClick = {}) { Text("Tạo ghi chú") } },
+    )
+}
+
+@Preview(showBackground = true, widthDp = 360, heightDp = 200)
+@Composable
+private fun LoadingStatePreview() = PreviewSurface(padding = 0.dp) { LoadingState("Đang tải") }

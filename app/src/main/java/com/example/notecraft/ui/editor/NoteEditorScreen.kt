@@ -1,5 +1,9 @@
 package com.example.notecraft.ui.editor
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -586,3 +590,35 @@ private fun transparentFieldColors() = TextFieldDefaults.colors(
     focusedIndicatorColor = Color.Transparent,
     unfocusedIndicatorColor = Color.Transparent,
 )
+
+// ---------- Preview ----------
+@Preview(name = "Nút gạt Soạn / Xem", showBackground = true, backgroundColor = 0xFFFFFFFF)
+@Composable
+private fun EditorModePillPreview() = PreviewSurface {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        EditorModePill(tab = 0, compact = false) {}
+        EditorModePill(tab = 1, compact = false) {}
+        EditorModePill(tab = 0, compact = true) {}
+    }
+}
+
+@ThemePreviews
+@Composable
+private fun EditorFolderChipPreview() = PreviewSurface {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        EditorFolderChip(folder = "", color = 0) {}
+        EditorFolderChip(folder = PreviewData.folders[0].name, color = PreviewData.folders[0].color) {}
+    }
+}
+
+@Preview(name = "Nút thanh định dạng", showBackground = true, backgroundColor = 0xFFF8FAFC)
+@Composable
+private fun ToolPreview() = PreviewSurface {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Tool(R.drawable.ic_note_undo, "Hoàn tác", enabled = false) {}
+        Tool(R.drawable.ic_formula, "Công thức toán", highlight = true) {}
+        Tool(R.drawable.ic_fmt_bold, "In đậm") {}
+        ToolDivider()
+        Tool(R.drawable.ic_fmt_checklist, "Việc cần làm") {}
+    }
+}

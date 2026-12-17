@@ -1,5 +1,9 @@
 package com.example.notecraft.ui.login
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -268,5 +272,18 @@ private fun FeaturePill(label: String) {
             color = PureWhite,
             modifier = Modifier.padding(horizontal = Spacing.md, vertical = 6.dp),
         )
+    }
+}
+
+// ---------- Preview ----------
+@Preview(name = "Chip tính năng trên nền thương hiệu", showBackground = true, backgroundColor = 0xFF6D28D9, widthDp = 360)
+@Composable
+private fun FeaturePillsPreview() = PreviewSurface(padding = 0.dp) {
+    Box(Modifier.background(Brush.verticalGradient(listOf(Indigo600, Violet600))).padding(Spacing.lg)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            FeaturePill("Markdown & LaTeX")
+            FeaturePill("AI Công thức")
+            FeaturePill("Đồng bộ Cloud")
+        }
     }
 }
