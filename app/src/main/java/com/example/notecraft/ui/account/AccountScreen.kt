@@ -56,7 +56,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.notecraft.AppContainer
 import com.example.notecraft.data.auth.AppUser
-import com.example.notecraft.data.remote.Profile
+import com.example.notecraft.data.remote.ServerUser
+import com.example.notecraft.data.remote.toAppUser
 import com.example.notecraft.data.remote.ProfileName
 import com.example.notecraft.data.sync.SyncState
 import com.example.notecraft.ui.appContainer
@@ -76,9 +77,8 @@ import kotlinx.coroutines.Job
 class AccountViewModel(private val container: AppContainer) : ViewModel() {
     val user = container.auth.user
     val syncState = container.sync.state
-    val firebaseReady get() = container.auth.firebaseReady
     fun pending(uid: String) = container.db.noteDao().pendingCount(uid)
-    var profile by mutableStateOf<Profile?>(null)
+    var profile by mutableStateOf<ServerUser?>(null)
         private set
     var saving by mutableStateOf(false)
         private set
@@ -97,6 +97,7 @@ class AccountViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 check(result.uid == uid)
                 profile = result
+                container.auth.updateUser(result.toAppUser())
                 onSaved()
             } catch (e: CancellationException) {
                 throw e
@@ -154,15 +155,8 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit, onSignedOut: () -> Un
                     title = "Chế độ không tài khoản",
                     body = "Ghi chú chỉ lưu trên máy này. Đăng nhập để sao lưu và dùng trên nhiều máy.",
                 )
-                if (!vm.firebaseReady) {
-                    InfoCard(
-                        title = "Chưa cấu hình Firebase",
-                        body = "Thêm file app/google-services.json rồi build lại để bật đăng nhập Google.",
-                    )
-                }
                 Button(
                     onClick = onLogin,
-                    enabled = vm.firebaseReady,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Indigo600, contentColor = PureWhite),
                     modifier = Modifier
@@ -174,7 +168,7 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit, onSignedOut: () -> Un
             } else {
                 val pending by remember(current.uid) { vm.pending(current.uid) }.collectAsStateWithLifecycle(0)
                 LaunchedEffect(current.uid) { vm.loadProfile(current.uid) }
-                val name = vm.profile?.takeIf { it.uid == current.uid }?.name ?: current.name
+                val name = vm.profile?.takeIf { it.uid == current.uid }?.displayName ?: current.name
                 var editing by remember(current.uid) { mutableStateOf(false) }
                 if (editing) {
                     var value by remember { mutableStateOf(name.orEmpty()) }

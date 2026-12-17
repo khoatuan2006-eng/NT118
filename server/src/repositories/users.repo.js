@@ -1,10 +1,13 @@
-async function upsertUser(db, { uid, email = null, displayName = null, photoUrl = null }) {
+async function upsertUser(
+  db,
+  { uid, provider = 'google', email = null, displayName = null, photoUrl = null },
+) {
   const res = await db.query(
-    `INSERT INTO users (uid, email, display_name, photo_url, last_login_at)
-     VALUES ($1, $2, $3, $4, NOW())
+    `INSERT INTO users (uid, provider, email, display_name, photo_url, last_login_at)
+     VALUES ($1, $5, $2, $3, $4, NOW())
      ON CONFLICT (uid) DO UPDATE SET
        email = COALESCE(EXCLUDED.email, users.email),
-       display_name = COALESCE(EXCLUDED.display_name, users.display_name),
+       display_name = COALESCE(users.display_name, EXCLUDED.display_name), -- giữ tên người dùng đã tự đặt
        photo_url = COALESCE(EXCLUDED.photo_url, users.photo_url),
        last_login_at = NOW()
      RETURNING uid,
@@ -13,7 +16,7 @@ async function upsertUser(db, { uid, email = null, displayName = null, photoUrl 
                photo_url AS "photoUrl",
                created_at AS "createdAt",
                last_login_at AS "lastLoginAt"`,
-    [uid, email, displayName, photoUrl],
+    [uid, email, displayName, photoUrl, provider],
   );
   return res.rows[0];
 }
@@ -62,4 +65,9 @@ async function getUserWithStats(db, uid) {
   };
 }
 
-module.exports = { upsertUser, getLatestSyncSeq, getUserWithStats };
+/** Đổi tên hiển thị (người dùng tự đặt trong app). */
+async function updateDisplayName(db, uid, displayName) {
+  await db.query('UPDATE users SET display_name = $2 WHERE uid = $1', [uid, displayName]);
+}
+
+module.exports = { upsertUser, getLatestSyncSeq, getUserWithStats, updateDisplayName };

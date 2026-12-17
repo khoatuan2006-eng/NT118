@@ -1,15 +1,27 @@
 const express = require('express');
 const limits = require('../config/limits');
-const { sessionBodySchema, logoutBodySchema } = require('../schemas/auth.schema');
+const {
+  googleLoginSchema,
+  refreshSchema,
+  logoutBodySchema,
+  profileSchema,
+} = require('../schemas/auth.schema');
 const { requireUser, limitRequests } = require('../middleware/access');
 const { ApiError } = require('../errors');
 const { validate, requireJson } = require('../middleware/validate');
+const { withTransaction } = require('../config/db');
 const usersRepo = require('../repositories/users.repo');
+const sessionsRepo = require('../repositories/sessions.repo');
 
+/**
+ * Đăng nhập không dùng Firebase:
+ *   app lấy Google ID token (Credential Manager) → POST /auth/google → server kiểm tra với Google,
+ *   tạo/cập nhật users, cấp access token (JWT 15 phút) + refresh token (30 ngày, xoay vòng).
+ */
 function authRoutes({
   db,
-  verify,
-  revokeRefreshTokens,
+  tokens,
+  verifyGoogle,
   perIp = limits.auth.perIp,
   perMinute = limits.auth.perUidPerMinute,
 } = {}) {
@@ -17,60 +29,116 @@ function authRoutes({
   const parseJson = express.json({ limit: limits.auth.bodyLimit, inflate: false });
   const ipGuard = limitRequests(perIp);
   const uidGuard = limitRequests(perMinute, (req) => req.uid);
+  const auth = requireUser(tokens?.verifyAccess);
 
-  const ensureDb = (req, res, next) => {
+  const ready = (req, res, next) => {
     if (!db) return next(new ApiError(503, 'DB_UNAVAILABLE', 'Cơ sở dữ liệu chưa sẵn sàng.'));
+    if (!tokens) return next(new ApiError(503, 'AUTH_UNAVAILABLE', 'Máy chủ chưa cấu hình JWT_SECRET.'));
     next();
   };
 
-  // POST /api/v1/auth/session — Đồng bộ hồ sơ người dùng và trả latestSyncSeq
+  async function issue(uid, deviceName, client = db) {
+    const refresh = tokens.newRefreshToken();
+    const sessionId = await sessionsRepo.createSession(client, { uid, deviceName, ...refresh });
+    return {
+      ...(await tokens.signAccess(uid, sessionId)),
+      refreshToken: refresh.refreshToken,
+      refreshExpiresAt: refresh.refreshExpiresAt,
+    };
+  }
+
+  // POST /api/v1/auth/google — đổi Google ID token lấy phiên NoteCraft
   router.post(
-    '/auth/session',
+    '/auth/google',
     ipGuard,
-    requireUser(verify, { checkRevoked: true }),
-    uidGuard,
-    ensureDb,
+    ready,
     parseJson,
     requireJson,
-    validate(sessionBodySchema),
+    validate(googleLoginSchema),
     async (req, res) => {
-      const user = await usersRepo.upsertUser(db, req.auth);
-      const latestSyncSeq = await usersRepo.getLatestSyncSeq(db, req.auth.uid);
-      res.status(200).json({
-        user,
-        serverTime: new Date().toISOString(),
-        latestSyncSeq,
+      if (!verifyGoogle)
+        throw new ApiError(503, 'AUTH_UNAVAILABLE', 'Máy chủ chưa cấu hình GOOGLE_CLIENT_IDS.');
+      const identity = await verifyGoogle(req.valid.body.idToken);
+      const user = await usersRepo.upsertUser(db, identity);
+      const session = await issue(user.uid, req.valid.body.deviceName ?? null);
+      res.json({ ...session, user, latestSyncSeq: await usersRepo.getLatestSyncSeq(db, user.uid) });
+    },
+  );
+
+  // POST /api/v1/auth/refresh — xoay vòng refresh token, cấp access token mới
+  router.post(
+    '/auth/refresh',
+    ipGuard,
+    ready,
+    parseJson,
+    requireJson,
+    validate(refreshSchema),
+    async (req, res) => {
+      const next = tokens.newRefreshToken();
+      const rotated = await withTransaction(
+        (client) =>
+          sessionsRepo.rotateSession(client, {
+            oldHash: tokens.hashRefresh(req.valid.body.refreshToken),
+            newHash: next.refreshHash,
+            newExpiresAt: next.refreshExpiresAt,
+          }),
+        db,
+      );
+      if (rotated.error) {
+        throw new ApiError(
+          401,
+          rotated.error,
+          'Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Hãy đăng nhập lại.',
+        );
+      }
+      res.json({
+        ...(await tokens.signAccess(rotated.uid, rotated.sessionId)),
+        refreshToken: next.refreshToken,
+        refreshExpiresAt: next.refreshExpiresAt,
       });
     },
   );
 
-  // GET /api/v1/users/me — Hồ sơ người dùng và thống kê ghi chú/thư mục
-  router.get('/users/me', ipGuard, requireUser(verify), uidGuard, ensureDb, async (req, res) => {
-    const profile = await usersRepo.getUserWithStats(db, req.auth.uid);
-    if (!profile) {
-      throw new ApiError(
-        404,
-        'USER_NOT_FOUND',
-        'Chưa khởi tạo hồ sơ. Hãy gọi POST /api/v1/auth/session trước.',
-      );
-    }
-    res.status(200).json(profile);
-  });
-
-  // POST /api/v1/auth/logout — Đăng xuất (tùy chọn thu hồi mọi thiết bị khi có Service Account)
+  // POST /api/v1/auth/logout — thu hồi phiên hiện tại hoặc mọi thiết bị
   router.post(
     '/auth/logout',
     ipGuard,
-    requireUser(verify, { checkRevoked: true }),
+    ready,
+    auth,
     uidGuard,
     parseJson,
     requireJson,
     validate(logoutBodySchema),
     async (req, res) => {
-      if (req.valid.body.revokeAllSessions && typeof revokeRefreshTokens === 'function') {
-        await revokeRefreshTokens(req.auth.uid);
-      }
+      await sessionsRepo.revokeSessions(db, {
+        uid: req.uid,
+        sessionId: req.identity.sid,
+        all: req.valid.body.allDevices,
+      });
       res.status(204).end();
+    },
+  );
+
+  // GET /api/v1/users/me — hồ sơ và thống kê
+  router.get('/users/me', ipGuard, ready, auth, uidGuard, async (req, res) => {
+    const profile = await usersRepo.getUserWithStats(db, req.uid);
+    if (!profile) throw new ApiError(404, 'USER_NOT_FOUND', 'Tài khoản không còn tồn tại.');
+    res.json(profile);
+  });
+
+  // PATCH /api/v1/users/me — đổi tên hiển thị
+  router.patch(
+    '/users/me',
+    ipGuard,
+    ready,
+    auth,
+    uidGuard,
+    parseJson,
+    requireJson,
+    validate(profileSchema),
+    async (req, res) => {
+      await usersRepo.updateDisplayName(db, req.uid, req.valid.body.displayName);
+      res.json(await usersRepo.getUserWithStats(db, req.uid));
     },
   );
 

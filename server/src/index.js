@@ -5,11 +5,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { loadEnv } = require('./config/env');
 const { createPool, pingDb } = require('./config/db');
-const { createFirebaseAuth, readDefaultProjectId } = require('./config/firebaseAdmin');
+const { createGoogleVerifier } = require('./auth/google');
+const { createTokenService } = require('./auth/tokens');
 const { createApp } = require('./app');
 const { createGemini } = require('./gemini');
 const { startDiscovery, DISCOVERY_PORT } = require('./discovery');
-const { createLegacyFirestore } = require('./config/legacyFirestore');
 
 /** Liệt kê các địa chỉ IPv4 của laptop để biết điện thoại cần gọi địa chỉ nào. */
 function lanAddresses() {
@@ -46,43 +46,28 @@ function createServer(env = loadEnv()) {
   const gemini = createGemini(env.gemini);
   const pool = env.databaseUrl ? createPool(env.databaseUrl, { ssl: env.dbSsl, max: env.dbPoolMax }) : null;
 
-  const hasFirebaseConfig = Boolean(
-    env.firebaseProjectId ||
-    env.firebaseServiceAccountJson ||
-    env.firebaseServiceAccountPath ||
-    readDefaultProjectId(),
-  );
-
-  const fbAuth = hasFirebaseConfig
-    ? createFirebaseAuth({
-        projectId: env.firebaseProjectId,
-        serviceAccountJson: env.firebaseServiceAccountJson,
-        serviceAccountPath: env.firebaseServiceAccountPath,
+  const tokens = env.jwtSecret
+    ? createTokenService({
+        secret: env.jwtSecret,
+        accessTtlSeconds: env.accessTtlSeconds,
+        refreshTtlDays: env.refreshTtlDays,
       })
     : null;
-
-  const legacy = fbAuth ? createLegacyFirestore(fbAuth.projectId) : {};
-  const app = createApp(gemini, buildAppOptions({ env, pool, fbAuth, legacy }));
+  const verifyGoogle = createGoogleVerifier(env.googleClientIds);
+  const app = createApp(gemini, buildAppOptions({ env, pool, tokens, verifyGoogle }));
 
   const server =
     env.tlsMode === 'http' ? http.createServer(app) : https.createServer(loadLanTlsCredentials(), app);
 
-  return { app, server, gemini, pool, env, fbAuth };
+  return { app, server, gemini, pool, env, tokens, verifyGoogle };
 }
 
-function buildAppOptions({ env, pool, fbAuth, legacy = {} }) {
-  return {
-    trustProxy: env.trustProxy,
-    pgPool: pool, // PostgreSQL → /health, /api/v1/*
-    db: legacy.db, // Firestore  → /api/* cũ (gỡ ở Chặng 5)
-    ready: legacy.ready,
-    verify: fbAuth?.verify,
-    revokeRefreshTokens: fbAuth?.revokeRefreshTokens,
-  };
+function buildAppOptions({ env, pool, tokens, verifyGoogle }) {
+  return { trustProxy: env.trustProxy, pgPool: pool, tokens, verifyGoogle };
 }
 
 function main() {
-  const { app, server, gemini, pool, env, fbAuth } = createServer();
+  const { app, server, gemini, pool, env, tokens, verifyGoogle } = createServer();
   const scheme = env.tlsMode === 'http' ? 'http' : 'https';
 
   server.on('error', (error) => {
@@ -117,9 +102,9 @@ function main() {
     }
 
     console.log(
-      fbAuth
-        ? `[OK] Firebase Auth sẵn sàng (project: ${fbAuth.projectId}, revoke: ${fbAuth.canRevoke ? 'bật' : 'chỉ verify'})`
-        : '[!] Chưa cấu hình Firebase Auth',
+      tokens && verifyGoogle
+        ? `[OK] Đăng nhập Google sẵn sàng (${env.googleClientIds.length} client ID)`
+        : `[!] Chưa cấu hình đăng nhập: thiếu ${[!tokens && 'JWT_SECRET', !verifyGoogle && 'GOOGLE_CLIENT_IDS'].filter(Boolean).join(', ')}`,
     );
 
     const status = await app.locals.checkModel();

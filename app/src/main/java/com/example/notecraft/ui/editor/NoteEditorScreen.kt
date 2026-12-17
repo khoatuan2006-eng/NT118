@@ -270,10 +270,10 @@ fun NoteEditorScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 item {
+                    val folder = folders.firstOrNull { it.id == vm.folderId }
                     EditorFolderChip(
-                        folder = vm.category,
-                        color = folders.firstOrNull { it.name == vm.category }?.color
-                            ?: com.example.notecraft.data.FolderRepository.defaultColor(vm.category),
+                        folder = folder?.name.orEmpty(),
+                        color = folder?.color ?: 0,
                         onClick = { categoryDialog = true },
                     )
                 }
@@ -351,10 +351,10 @@ fun NoteEditorScreen(
     if (categoryDialog) {
         com.example.notecraft.ui.notes.FolderPickerSheet(
             folders = folders,
-            current = vm.category,
+            current = vm.folderId,
             onDismiss = { categoryDialog = false },
-            onPick = { vm.onCategoryChange(it); categoryDialog = false },
-            onCreate = { name, color -> com.example.notecraft.ui.notes.folderError(vm.createFolder(name, color)) },
+            onPick = { vm.onFolderChange(it); categoryDialog = false },
+            onCreate = { name, color -> vm.createFolder(name, color) },
         )
     }
 

@@ -4,12 +4,6 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-// Chỉ bật Firebase khi đã tải google-services.json về thư mục app/.
-// Chưa có file này app vẫn chạy được ở chế độ không tài khoản.
-if (file("google-services.json").exists()) {
-    apply(plugin = "com.google.gms.google-services")
-}
-
 android {
     namespace = "com.example.notecraft"
     compileSdk {
@@ -74,13 +68,10 @@ dependencies {
     // Nhắc ôn tập, đồng bộ nền
     implementation(libs.work.runtime)
 
-    // Đăng nhập Google + đồng bộ
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.auth)
+    // Đăng nhập Google (Credential Manager). Máy chủ NoteCraft tự kiểm tra token, không dùng Firebase.
     implementation(libs.credentials)
     implementation(libs.credentials.play.services)
     implementation(libs.googleid)
-    implementation(libs.coroutines.play.services)
 
     // Hiển thị Markdown + công thức LaTeX
     implementation(libs.markwon.core)

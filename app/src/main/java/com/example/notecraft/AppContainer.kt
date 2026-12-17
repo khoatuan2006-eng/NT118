@@ -11,6 +11,9 @@ import com.example.notecraft.data.NoteRepository
 import com.example.notecraft.data.auth.AuthRepository
 import com.example.notecraft.data.local.AppDatabase
 import com.example.notecraft.data.remote.AiRepository
+import com.example.notecraft.data.remote.LogoutRequest
+import com.example.notecraft.data.remote.toAppUser
+import com.example.notecraft.data.auth.SessionTokens
 import com.example.notecraft.data.remote.ServerClient
 import com.example.notecraft.data.remote.ServerConfig
 import com.example.notecraft.data.sync.SyncManager
@@ -27,14 +30,29 @@ class AppContainer(context: Context) {
     val server = ServerConfig(appContext)
     val client = ServerClient(server, auth)
     val ai = AiRepository(client)
-    val sync = SyncManager(appContext, db, auth, client)
+    val sync = SyncManager(appContext, db, auth, client, reminders)
     val notes = NoteRepository(db, auth, reminders) {
         if (auth.uid.isNotEmpty()) SyncWorker.requestNow(appContext)
     }
-    val folders = com.example.notecraft.data.FolderRepository(db, auth, notes)
+    val folders = com.example.notecraft.data.FolderRepository(db, auth, notes) {
+        if (auth.uid.isNotEmpty()) SyncWorker.requestNow(appContext)
+    }
+
+    /**
+     * Đăng nhập Google: lấy Google ID token trên máy, máy chủ NoteCraft kiểm tra rồi cấp phiên.
+     * Sau đó nhận các ghi chú tạo lúc chưa đăng nhập và đồng bộ.
+     */
+    suspend fun signInWithGoogle(activity: android.app.Activity) {
+        val idToken = auth.googleIdToken(activity)
+        val login = client.login(idToken, android.os.Build.MODEL)
+        val user = login.user.toAppUser()
+        // Đổi tài khoản trên cùng máy: dữ liệu tài khoản cũ vẫn nằm riêng theo uid.
+        auth.saveSignIn(user, SessionTokens(login.accessToken, login.accessExpiresAt, login.refreshToken))
+        onSignedIn()
+    }
 
     /** Sau khi đăng nhập: nhận các ghi chú tạo lúc chưa đăng nhập, rồi đồng bộ. */
-    suspend fun onSignedIn() {
+    private suspend fun onSignedIn() {
         val uid = auth.uid
         check(uid.isNotEmpty())
         withContext(Dispatchers.IO) {
@@ -62,6 +80,12 @@ class AppContainer(context: Context) {
 
     suspend fun signOut() {
         SyncWorker.cancel(appContext)
+        // Thu hồi phiên trên máy chủ nếu còn mạng; không chờ được thì token tự hết hạn.
+        if (auth.uid.isNotEmpty()) runCatching {
+            kotlinx.coroutines.withTimeout(5_000) {
+                client.connect().data { api, token -> api.logout(token, LogoutRequest()) }
+            }
+        }
         auth.signOut()
         appContext.getSystemService(android.app.NotificationManager::class.java).cancelAll()
         sync.refreshState()

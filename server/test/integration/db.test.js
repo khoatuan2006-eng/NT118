@@ -27,10 +27,10 @@ test('PostgreSQL schema, FTS tiếng Việt và ràng buộc toàn vẹn', { ski
       ]);
 
       const inserted = await client.query(
-        `INSERT INTO notes (id, owner_uid, title, content, category, content_hash)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO notes (id, owner_uid, title, content, content_hash)
+         VALUES ($1, $2, $3, $4, $5)
          RETURNING version, server_seq`,
-        [noteId, uid, 'Ôn tập Giải tích 2', 'Công thức Green $$\\iint_D (Q_x - P_y) dA$$', 'Toán', hash],
+        [noteId, uid, 'Ôn tập Giải tích 2', 'Công thức Green $$\\iint_D (Q_x - P_y) dA$$', hash],
       );
       assert.equal(Number(inserted.rows[0].version), 1);
       assert.ok(Number(inserted.rows[0].server_seq) >= 1);

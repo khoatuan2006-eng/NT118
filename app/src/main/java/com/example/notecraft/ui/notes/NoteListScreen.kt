@@ -158,7 +158,7 @@ fun NoteListScreen(
     // Thư mục đang xem bị xóa/đổi tên ở máy khác thì quay về "Tất cả ghi chú".
     LaunchedEffect(folders) {
         val current = category
-        if (current != null && folders.isNotEmpty() && folders.none { it.name == current }) vm.category.value = null
+        if (current != null && folders.none { it.id == current }) vm.category.value = null
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = !drawer.isOpen && category != null && query.isEmpty()) { vm.category.value = null }
@@ -175,14 +175,14 @@ fun NoteListScreen(
             onBack = { showFolders = false },
             onOpen = { vm.category.value = it; showFolders = false },
             onCreate = { name, color -> folderError(vm.createFolder(name, color)) },
-            onEdit = { folder, name, color -> folderError(vm.editFolder(folder.name, name, color)) },
-            onDelete = { vm.deleteFolder(it.name) },
+            onEdit = { folder, name, color -> folderError(vm.editFolder(folder.id, name, color)) },
+            onDelete = { vm.deleteFolder(it) },
         )
         return
     }
 
-    val colorOf = remember(folders) { folders.associate { it.name to it.color } }
-    val current = folders.firstOrNull { it.name == category }
+    val folderOf = remember(folders) { folders.associateBy { it.id } }
+    val current = category?.let(folderOf::get)
     val closeThen = { action: () -> Unit -> scope.launch { drawer.close() }; action() }
 
     ModalNavigationDrawer(
@@ -201,7 +201,7 @@ fun NoteListScreen(
                     folders = folders,
                     selected = category,
                     onAll = { closeThen { vm.category.value = null } },
-                    onFolder = { name -> closeThen { vm.category.value = name } },
+                    onFolder = { id -> closeThen { vm.category.value = id } },
                     onNewFolder = { closeThen { creatingFolder = true } },
                     onManage = { closeThen { showFolders = true } },
                     onTrash = { closeThen { showTrash = true } },
@@ -229,7 +229,7 @@ fun NoteListScreen(
                                         Spacer(Modifier.width(6.dp))
                                     }
                                     Text(
-                                        category ?: "Tất cả ghi chú",
+                                        current?.name ?: "Tất cả ghi chú",
                                         style = MaterialTheme.typography.titleLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -306,9 +306,9 @@ fun NoteListScreen(
                         item {
                             FolderFilterChip("Tất cả", null, selected = category == null) { vm.category.value = null }
                         }
-                        items(folders, key = { it.name }) { folder ->
-                            FolderFilterChip(folder.name, folder.color, selected = category == folder.name) {
-                                vm.category.value = if (category == folder.name) null else folder.name
+                        items(folders, key = { it.id }) { folder ->
+                            FolderFilterChip(folder.name, folder.color, selected = category == folder.id) {
+                                vm.category.value = if (category == folder.id) null else folder.id
                             }
                         }
                     }
@@ -318,7 +318,7 @@ fun NoteListScreen(
                     loadedNotes == null -> Unit
                     notes.isEmpty() -> EmptyState(
                         searching = query.isNotBlank(),
-                        folder = category,
+                        folder = current?.name,
                         onNew = { onNewNote(category) },
                     )
                     isGrid -> LazyVerticalStaggeredGrid(
@@ -328,7 +328,7 @@ fun NoteListScreen(
                         verticalItemSpacing = 10.dp,
                     ) {
                         items(notes, key = { it.id }) { note ->
-                            NoteCardItem(note, compact = true, colorOf, vm, snackbar, onOpenNote, scope) { moving = note }
+                            NoteCardItem(note, compact = true, folderOf, vm, snackbar, onOpenNote, scope) { moving = note }
                         }
                     }
                     else -> LazyColumn(
@@ -336,7 +336,7 @@ fun NoteListScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(notes, key = { it.id }) { note ->
-                            NoteCardItem(note, compact = false, colorOf, vm, snackbar, onOpenNote, scope) { moving = note }
+                            NoteCardItem(note, compact = false, folderOf, vm, snackbar, onOpenNote, scope) { moving = note }
                         }
                     }
                 }
@@ -349,18 +349,19 @@ fun NoteListScreen(
         suggestedColor = folders.size % com.example.notecraft.ui.theme.FolderPalette.size,
         onDismiss = { creatingFolder = false },
         onSave = { name, color ->
-            folderError(vm.createFolder(name, color)).also {
-                if (it == null) { creatingFolder = false; vm.category.value = FolderRepository.clean(name) }
+            val result = vm.createFolder(name, color)
+            folderError(result).also {
+                if (result is FolderRepository.Result.Ok) { creatingFolder = false; vm.category.value = result.id }
             }
         },
     )
     moving?.let { note ->
         FolderPickerSheet(
             folders = folders,
-            current = note.category,
+            current = note.folderId,
             onDismiss = { moving = null },
             onPick = { folder -> moving = null; vm.moveNote(note, folder) },
-            onCreate = { name, color -> folderError(vm.createFolder(name, color)) },
+            onCreate = { name, color -> vm.createFolder(name, color) },
         )
     }
 }
@@ -505,8 +506,8 @@ private fun DrawerContent(
                         label = { Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         icon = { FolderIcon(folder.color) },
                         badge = { Text("${folder.count}", style = MaterialTheme.typography.labelMedium) },
-                        selected = selected == folder.name,
-                        onClick = { onFolder(folder.name) },
+                        selected = selected == folder.id,
+                        onClick = { onFolder(folder.id) },
                         colors = NavigationDrawerItemDefaults.colors(
                             selectedContainerColor = folderTone(folder.color).container,
                             selectedTextColor = folderTone(folder.color).content,
@@ -552,7 +553,7 @@ private fun DrawerContent(
 private fun NoteCardItem(
     note: NoteEntity,
     compact: Boolean,
-    colorOf: Map<String, Int>,
+    folderOf: Map<String, Folder>,
     vm: NoteListViewModel,
     snackbar: SnackbarHostState,
     onOpenNote: (String) -> Unit,
@@ -562,7 +563,7 @@ private fun NoteCardItem(
     NoteCard(
         note = note,
         compact = compact,
-        folderColor = colorOf[note.category] ?: FolderRepository.defaultColor(note.category),
+        folder = note.folderId?.let(folderOf::get),
         onClick = { onOpenNote(note.id) },
         onTogglePin = { vm.setPinned(note, !note.pinned) },
         onMove = onMove,
@@ -592,7 +593,7 @@ private fun NoteCardItem(
 private fun NoteCard(
     note: NoteEntity,
     compact: Boolean,
-    folderColor: Int,
+    folder: Folder?,
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
     onMove: () -> Unit,
@@ -642,7 +643,7 @@ private fun NoteCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    if (note.category.isNotBlank()) FolderTag(note.category, folderColor)
+                    if (folder != null) FolderTag(folder.name, folder.color)
                     if (hasMath) {
                         Surface(color = Indigo50, shape = RoundedCornerShape(8.dp)) {
                             Text(
