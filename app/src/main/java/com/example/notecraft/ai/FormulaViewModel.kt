@@ -159,12 +159,12 @@ class FormulaViewModel(app: Application) : AndroidViewModel(app) {
     fun showMessage(text: String) = _state.update { it.copy(message = text) }
     fun messageShown() = _state.update { it.copy(message = null) }
 
-    /** Chạy bài so khớp với Python (cần assets/parity/). Chỉ để kiểm thử. */
+    /** Chạy bài so khớp với Python (cần src/debug/assets/parity/). Chỉ để kiểm thử, chỉ gọi từ bản debug. */
     fun runParityTest(onReport: (String) -> Unit) {
         viewModelScope.launch {
             val report = withContext(Dispatchers.Default) {
                 try { ParityTest.run(getApplication(), recognizer) }
-                catch (e: Throwable) { "Không chạy được parity test: ${e.message}\n(cần thư mục assets/parity/ do ô 13 của notebook tạo ra)" }
+                catch (e: Throwable) { "Không chạy được parity test: ${e.message}\n(cần bản debug có src/debug/assets/parity/ do ô 13 của notebook tạo ra)" }
             }
             onReport(report)
         }
