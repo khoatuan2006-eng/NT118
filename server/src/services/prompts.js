@@ -12,10 +12,17 @@ function chat({ message, note }) {
   return { prompt, output: 'reply' };
 }
 
-function summarize({ title, content }) {
+const SUMMARY_STYLES = {
+  bullet_points: 'một câu ý chính, sau đó 3–7 gạch đầu dòng các ý quan trọng',
+  brief: 'một đoạn ngắn 2–3 câu nêu ý chính',
+  study_guide:
+    'đề cương ôn tập gồm các mục: khái niệm chính, công thức cần nhớ, lỗi hay gặp, 3 câu hỏi tự kiểm tra',
+};
+
+function summarize({ title, content, style = 'bullet_points' }) {
   const prompt =
     `${noteBlock({ title, content })}` +
-    'Tóm tắt ghi chú trên để ôn tập: một câu ý chính, sau đó 3–7 gạch đầu dòng các ý quan trọng, ' +
+    `Tóm tắt ghi chú trên để ôn tập: ${SUMMARY_STYLES[style]}, ` +
     'giữ lại các công thức chính (viết trong $$...$$). Không thêm kiến thức ngoài ghi chú.';
   return { prompt, output: 'summary' };
 }

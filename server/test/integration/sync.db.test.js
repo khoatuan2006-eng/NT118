@@ -270,4 +270,10 @@ test('Ảnh: lưu theo tên file, chỉ chủ sở hữu đọc được', { ski
     'người khác không đọc được',
   );
   assert.equal((await call('/api/v1/photos/' + randomUUID() + '.jpg', { token })).status, 404);
+
+  const del = (n, tk = token) => call('/api/v1/photos/' + n, { method: 'DELETE', token: tk });
+  assert.equal((await del(name, otherToken)).status, 404, 'người khác không xóa được');
+  assert.equal((await del(name)).status, 204);
+  assert.equal((await call('/api/v1/photos/' + name, { token })).status, 404, 'đã xóa');
+  assert.equal((await del(name)).status, 404);
 });

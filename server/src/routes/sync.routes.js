@@ -70,6 +70,14 @@ function syncRoutes({ db, tokens } = {}) {
       .send(found.rows[0].bytes);
   });
 
+  // Xóa ảnh khi người dùng gỡ khỏi ghi chú, để thu hồi dung lượng.
+  router.delete('/photos/:name', guard(limits.photos), async (req, res) => {
+    const name = parseOrThrow(photoName, req.params.name);
+    const removed = await db.query('DELETE FROM photos WHERE owner_uid = $1 AND name = $2', [req.uid, name]);
+    if (!removed.rowCount) throw new ApiError(404, 'PHOTO_MISSING', 'Chưa có ảnh này trên máy chủ.');
+    res.status(204).end();
+  });
+
   return router;
 }
 
