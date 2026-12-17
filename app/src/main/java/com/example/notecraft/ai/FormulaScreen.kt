@@ -1,5 +1,20 @@
 package com.example.notecraft.ai
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import com.example.notecraft.ui.theme.Spacing
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,7 +28,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -82,14 +96,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.notecraft.ui.components.MarkdownText
 import com.example.notecraft.ui.theme.Amber
-import com.example.notecraft.ui.theme.Indigo50
-import com.example.notecraft.ui.theme.Indigo600
-import com.example.notecraft.ui.theme.Indigo900
-import com.example.notecraft.ui.theme.PureWhite
-import com.example.notecraft.ui.theme.Slate200
-import com.example.notecraft.ui.theme.Slate50
-import com.example.notecraft.ui.theme.Slate500
-import com.example.notecraft.ui.theme.Slate900
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -111,7 +117,7 @@ private val SAMPLES = listOf("\\frac{a}{b}", "x^{2}", "\\sqrt{x}", "\\sum_{i=1}^
  * Sau khi nhận dạng: tô vàng ký hiệu mô hình không chắc, cho sửa tay, xem trước,
  * nhờ Gemini kiểm tra hoặc giải thích (cần máy chủ), rồi chèn vào ghi chú.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
     val vm: FormulaViewModel = viewModel()
@@ -145,24 +151,23 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
     }
 
     Scaffold(
-        containerColor = Slate50,
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Slate50),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = { Text("Chèn công thức", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, contentDescription = "Hủy") } },
                 actions = {
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Tùy chọn") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text((if (autoRecognize) "✓ " else "") + "Tự nhận dạng khi ngừng viết") },
-                            onClick = { autoRecognize = !autoRecognize; menuOpen = false },
-                        )
-                        DropdownMenuItem(
-                            text = { Text((if (showModelView) "✓ " else "") + "Hiện ảnh mô hình nhìn thấy") },
-                            onClick = { showModelView = !showModelView; menuOpen = false },
-                        )
+                        // Mục bật/tắt: Checkbox thật thay cho ký tự "✓" để TalkBack đọc đúng trạng thái.
+                        ToggleMenuItem("Tự nhận dạng khi ngừng viết", autoRecognize) {
+                            autoRecognize = !autoRecognize; menuOpen = false
+                        }
+                        ToggleMenuItem("Hiện ảnh mô hình nhìn thấy", showModelView) {
+                            showModelView = !showModelView; menuOpen = false
+                        }
                         DropdownMenuItem(
                             text = { Text("Kiểm tra mô hình (so với Python)") },
                             enabled = ready,
@@ -173,13 +178,12 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
             )
         },
         bottomBar = {
-            Surface(color = Slate50) {
+            Surface(color = MaterialTheme.colorScheme.background) {
                 Button(
                     onClick = { onResult(state.latex.trim()) },
                     enabled = state.latex.isNotBlank(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Indigo600, contentColor = PureWhite),
-                    modifier = Modifier.navigationBarsPadding().padding(16.dp).fillMaxWidth().height(50.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.navigationBarsPadding().padding(Spacing.lg).fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text("Chèn vào ghi chú", fontWeight = FontWeight.SemiBold) }
             }
         },
@@ -190,8 +194,8 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                 .imePadding()
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 InputMode.entries.forEachIndexed { i, m ->
@@ -217,18 +221,21 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                         onStrokeEnd = { if (autoRecognize && ready) vm.scheduleAuto { ink.toPoints() } },
                         modifier = Modifier.fillMaxWidth().height(220.dp),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // FlowRow: nút tự xuống dòng khi màn hẹp hoặc cỡ chữ lớn thay vì bị ép/cắt chữ.
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
                         OutlinedButton(onClick = {
                             ink.undo()
                             if (ink.isEmpty) vm.clearResult()
                             else if (autoRecognize && ready) vm.scheduleAuto { ink.toPoints() }
                         }, enabled = !ink.isEmpty) { Text("Hoàn tác") }
                         OutlinedButton(onClick = { ink.clear(); vm.clearResult() }, enabled = !ink.isEmpty) { Text("Xóa") }
-                        Spacer(Modifier.weight(1f))
-                        Button(
+                        FilledTonalButton(
                             onClick = { vm.cancelAuto(); vm.recognizeStrokes(ink.toPoints()) },
                             enabled = ready && !ink.isEmpty && !state.recognizing,
-                            colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
                         ) { Text("Nhận dạng") }
                     }
                 }
@@ -236,21 +243,25 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                 InputMode.CAMERA -> {
                     if (!hasCamera) {
                         Banner("Cần quyền máy ảnh để chụp công thức. Ảnh chỉ được xử lý trên máy, không gửi đi đâu.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { askCamera.launch(Manifest.permission.CAMERA) },
-                                colors = ButtonDefaults.buttonColors(containerColor = Indigo600)) { Text("Cấp quyền máy ảnh") }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            FilledTonalButton(onClick = { askCamera.launch(Manifest.permission.CAMERA) }) { Text("Cấp quyền máy ảnh") }
                             OutlinedButton(onClick = { pickImage.launch("image/*") }, enabled = ready) { Text("Chọn ảnh") }
                         }
                     } else {
                         FormulaCamera(camera, Modifier.fillMaxWidth().height(260.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Button(
+                        FlowRow(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            FilledTonalButton(
                                 onClick = { camera.takePicture(context, { vm.recognizeBitmap(it) }, { vm.showMessage(it) }) },
                                 enabled = ready && !state.recognizing,
-                                colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
                             ) { Text("Chụp & nhận dạng") }
                             OutlinedButton(onClick = { pickImage.launch("image/*") }, enabled = ready) { Text("Chọn ảnh") }
-                            Spacer(Modifier.weight(1f))
                             TextButton(onClick = { camera.toggleTorch() }) { Text("Đèn") }
                         }
                     }
@@ -261,9 +272,9 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                         items(SAMPLES) { s ->
                             AssistChip(
                                 onClick = { vm.onLatexChange(state.latex + s) },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = AssistChipDefaults.assistChipColors(containerColor = PureWhite),
-                                border = BorderStroke(1.dp, Slate200),
+                                shape = MaterialTheme.shapes.small,
+                                colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 label = { Text(s, fontFamily = FontFamily.Monospace) },
                             )
                         }
@@ -271,13 +282,13 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                 }
             }
 
-            if (state.recognizing) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Indigo600)
+            if (state.recognizing) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
 
             state.result?.takeIf { it.tokens.isNotEmpty() && mode != InputMode.TYPE }?.let { RecognizedCard(it) }
 
             if (showModelView && mode != InputMode.TYPE) state.modelView?.let { bmp ->
                 Column {
-                    Text("Ảnh mô hình nhìn thấy (96×512)", style = MaterialTheme.typography.labelMedium, color = Slate500)
+                    Text("Ảnh mô hình nhìn thấy (96×512)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Image(bmp.asImageBitmap(), contentDescription = "Ảnh đầu vào của mô hình",
                         contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())
                 }
@@ -289,23 +300,22 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                 label = { Text("LaTeX (có thể sửa)") },
                 placeholder = { Text("\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}", fontFamily = FontFamily.Monospace) },
                 textStyle = TextStyle(fontFamily = FontFamily.Monospace),
-                shape = RoundedCornerShape(14.dp),
+                shape = MaterialTheme.shapes.medium,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = PureWhite, unfocusedContainerColor = PureWhite,
-                    focusedBorderColor = Indigo600, unfocusedBorderColor = Slate200,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
 
             WhiteCard {
-                Text("Xem trước", style = MaterialTheme.typography.labelMedium, color = Slate500)
+                Text("Xem trước", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 if (state.latex.isNotBlank()) MarkdownText("$$\n${state.latex.trim()}\n$$", Modifier.fillMaxWidth())
-                else Text("Công thức hiển thị ở đây", color = Slate500.copy(alpha = 0.7f))
+                else Text("Công thức hiển thị ở đây", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             // Gemini (cần máy chủ của nhóm)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 OutlinedButton(onClick = vm::checkWithGemini, enabled = state.latex.isNotBlank() && !state.checking) {
                     if (state.checking) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
                     Text("Gemini kiểm tra")
@@ -317,14 +327,14 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
             }
 
             state.suggestion?.let { s ->
-                WhiteCard(border = Indigo600.copy(alpha = 0.4f)) {
-                    Text("Gemini đề xuất sửa thành", style = MaterialTheme.typography.labelMedium, color = Indigo900)
+                WhiteCard(border = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) {
+                    Text("Gemini đề xuất sửa thành", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Spacer(Modifier.height(6.dp))
                     SelectionContainer { Text(s, fontFamily = FontFamily.Monospace) }
                     MarkdownText("$$\n$s\n$$", Modifier.fillMaxWidth())
                     Text("Gemini chỉ thấy chuỗi LaTeX, không thấy ảnh: hãy so với công thức bạn viết trước khi dùng.",
-                        style = MaterialTheme.typography.bodySmall, color = Slate500)
-                    Row {
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow {
                         TextButton(onClick = vm::acceptSuggestion) { Text("Dùng bản này") }
                         TextButton(onClick = vm::dismissSuggestion) { Text("Giữ bản của tôi") }
                     }
@@ -334,7 +344,7 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
             state.explanation?.let { text ->
                 WhiteCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Giải thích (Gemini)", style = MaterialTheme.typography.labelMedium, color = Slate500)
+                        Text("Giải thích (Gemini)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = vm::dismissExplanation) { Icon(Icons.Filled.Close, contentDescription = "Đóng") }
                     }
@@ -368,9 +378,9 @@ private fun RecognizedCard(res: FormulaRecognizer.Result) {
     val nLow = res.confidences.count { it < low }
     WhiteCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Mô hình đọc được", style = MaterialTheme.typography.labelMedium, color = Slate500)
+            Text("Mô hình đọc được", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
-            Text("${res.millis} ms · offline", style = MaterialTheme.typography.labelSmall, color = Slate500)
+            Text("${res.millis} ms · offline", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -381,34 +391,69 @@ private fun RecognizedCard(res: FormulaRecognizer.Result) {
                     } else append(t)
                 }
             },
-            fontFamily = FontFamily.Monospace, color = Slate900,
+            fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(6.dp))
         Text(
             if (nLow == 0) "Mô hình khá chắc chắn với mọi ký hiệu."
             else "$nLow ký hiệu tô vàng: mô hình không chắc, hãy kiểm tra hoặc nhờ Gemini kiểm tra.",
-            style = MaterialTheme.typography.bodySmall, color = Slate500,
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
 @Composable
-private fun WhiteCard(border: androidx.compose.ui.graphics.Color = Slate200, content: @Composable () -> Unit) {
+private fun WhiteCard(border: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.outlineVariant, content: @Composable () -> Unit) {
     Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = PureWhite),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
         border = BorderStroke(1.dp, border),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth(),
-    ) { Column(Modifier.padding(16.dp)) { content() } }
+    ) { Column(Modifier.padding(Spacing.lg)) { content() } }
 }
 
 @Composable
 private fun Banner(text: String) {
     Surface(
-        color = Indigo50, shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, Indigo600.copy(alpha = 0.15f)), modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)), modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(text, style = MaterialTheme.typography.bodySmall, color = Indigo900, modifier = Modifier.padding(12.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(Spacing.md))
+    }
+}
+
+@Composable
+private fun ToggleMenuItem(label: String, checked: Boolean, onToggle: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        trailingIcon = { Checkbox(checked = checked, onCheckedChange = null) },
+        onClick = onToggle,
+        modifier = Modifier.semantics { toggleableState = ToggleableState(checked); role = Role.Checkbox },
+    )
+}
+
+// ---------- Preview ----------
+@ThemePreviews
+@Composable
+private fun RecognizedCardPreview() = PreviewSurface {
+    RecognizedCard(
+        FormulaRecognizer.Result(
+            latex = "\\frac{a}{b}+x^{2}",
+            rawLatex = "\\frac{a}{b}+x^{2}",
+            tokens = listOf("\\frac", "{", "a", "}", "{", "b", "}", "+", "x", "^", "{", "2", "}"),
+            confidences = listOf(0.98f, 0.99f, 0.95f, 0.99f, 0.99f, 0.42f, 0.99f, 0.9f, 0.55f, 0.97f, 0.99f, 0.93f, 0.99f),
+            millis = 84,
+        )
+    )
+}
+
+@Preview(name = "Banner + menu bật/tắt", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360)
+@Composable
+private fun BannerPreview() = PreviewSurface {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        Banner("Cần quyền máy ảnh để chụp công thức. Ảnh chỉ được xử lý trên máy, không gửi đi đâu.")
+        ToggleMenuItem("Tự nhận dạng khi ngừng viết", checked = true) {}
+        ToggleMenuItem("Hiện ảnh mô hình nhìn thấy", checked = false) {}
     }
 }
