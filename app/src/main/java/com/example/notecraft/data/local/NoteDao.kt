@@ -40,6 +40,9 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE userId = :userId AND isDeleted = 1 AND isPurged = 0 ORDER BY updatedAt DESC")
     fun observeTrash(userId: String): Flow<List<NoteEntity>>
 
+    @Query("SELECT * FROM notes WHERE userId = :userId AND isDeleted = 1 AND isPurged = 0 AND updatedAt < :cutoff")
+    suspend fun expiredTrash(userId: String, cutoff: Long): List<NoteEntity>
+
     @Query("""SELECT folderId, COUNT(*) AS count FROM notes
         WHERE userId = :userId AND isDeleted = 0 AND folderId IS NOT NULL GROUP BY folderId""")
     fun folderCounts(userId: String): Flow<List<FolderCount>>
