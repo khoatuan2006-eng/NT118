@@ -1,5 +1,8 @@
 package com.example.notecraft.ai
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.semantics.contentDescription
 import com.example.notecraft.BuildConfig
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.notecraft.ui.preview.PreviewData
@@ -109,12 +112,18 @@ object FormulaContract {
     const val RESULT_KEY = "formula_latex"
 }
 
-private enum class InputMode(val label: String) { HAND("Viết tay"), CAMERA("Máy ảnh"), TYPE("Gõ LaTeX") }
+private enum class InputMode(val label: String) { HAND("Viết tay"), CAMERA("Máy ảnh") }
 
-private val SAMPLES = listOf("\\frac{a}{b}", "x^{2}", "\\sqrt{x}", "\\sum_{i=1}^{n} i", "\\int_{a}^{b} f(x)\\,dx", "\\lim_{x \\to 0}")
+/** Mẫu chèn nhanh (nhãn hiển thị → LaTeX chèn vào), để sửa kết quả nhận dạng mà không cần nhớ cú pháp. */
+private val SNIPPETS = listOf(
+    "a/b" to "\\frac{}{}", "x²" to "^{}", "xᵢ" to "_{}", "√" to "\\sqrt{}", "∑" to "\\sum_{i=1}^{n}",
+    "∫" to "\\int_{a}^{b}", "lim" to "\\lim_{x \\to 0}", "α" to "\\alpha", "β" to "\\beta", "π" to "\\pi",
+    "θ" to "\\theta", "≤" to "\\le", "≥" to "\\ge", "≠" to "\\ne", "±" to "\\pm", "∞" to "\\infty", "·" to "\\cdot",
+)
 
 /**
- * Nhập công thức bằng 3 cách: viết tay (LiteRT, offline), chụp ảnh (CameraX + LiteRT, offline), gõ LaTeX.
+ * Nhập công thức bằng viết tay (LiteRT, offline) hoặc chụp ảnh (CameraX + LiteRT, offline);
+ * ô LaTeX luôn gõ/sửa được, kèm hàng mẫu chèn nhanh tại con trỏ.
  * Sau khi nhận dạng: tô vàng ký hiệu mô hình không chắc, cho sửa tay, xem trước,
  * nhờ Gemini kiểm tra hoặc giải thích (cần máy chủ), rồi chèn vào ghi chú.
  */
@@ -135,6 +144,12 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
     val camera = remember { CameraController() }
     val snackbar = remember { SnackbarHostState() }
     val ready = state.engine == EngineStatus.Ready
+    // Giữ vị trí con trỏ ở màn hình; ViewModel chỉ lưu chuỗi. Đồng bộ lại khi chuỗi đổi từ nơi khác
+    // (kết quả nhận dạng, dùng đề xuất của AI, xóa).
+    var field by remember { mutableStateOf(TextFieldValue(state.latex, TextRange(state.latex.length))) }
+    LaunchedEffect(state.latex) {
+        if (field.text != state.latex) field = TextFieldValue(state.latex, TextRange(state.latex.length))
+    }
 
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); vm.messageShown() }
@@ -213,8 +228,8 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
 
             // Trạng thái mô hình
             when (val e = state.engine) {
-                EngineStatus.Loading -> if (mode != InputMode.TYPE) Banner("Đang nạp mô hình nhận dạng…")
-                is EngineStatus.Failed -> if (mode != InputMode.TYPE) Banner(e.message)
+                EngineStatus.Loading -> Banner("Đang nạp mô hình nhận dạng…")
+                is EngineStatus.Failed -> Banner(e.message)
                 EngineStatus.Ready -> Unit
             }
 
@@ -270,27 +285,13 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                         }
                     }
                 }
-
-                InputMode.TYPE -> {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(SAMPLES) { s ->
-                            AssistChip(
-                                onClick = { vm.onLatexChange(state.latex + s) },
-                                shape = MaterialTheme.shapes.small,
-                                colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                label = { Text(s, fontFamily = FontFamily.Monospace) },
-                            )
-                        }
-                    }
-                }
             }
 
             if (state.recognizing) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
 
-            state.result?.takeIf { it.tokens.isNotEmpty() && mode != InputMode.TYPE }?.let { RecognizedCard(it) }
+            state.result?.takeIf { it.tokens.isNotEmpty() }?.let { RecognizedCard(it) }
 
-            if (BuildConfig.DEBUG && showModelView && mode != InputMode.TYPE) state.modelView?.let { bmp ->
+            if (BuildConfig.DEBUG && showModelView) state.modelView?.let { bmp ->
                 Column {
                     Text("Ảnh mô hình nhìn thấy (96×512)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Image(bmp.asImageBitmap(), contentDescription = "Ảnh đầu vào của mô hình",
@@ -299,9 +300,9 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
             }
 
             OutlinedTextField(
-                value = state.latex,
-                onValueChange = vm::onLatexChange,
-                label = { Text("LaTeX (có thể sửa)") },
+                value = field,
+                onValueChange = { field = it; vm.onLatexChange(it.text) },
+                label = { Text("LaTeX (gõ hoặc sửa)") },
                 placeholder = { Text("\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}", fontFamily = FontFamily.Monospace) },
                 textStyle = TextStyle(fontFamily = FontFamily.Monospace),
                 shape = MaterialTheme.shapes.medium,
@@ -310,6 +311,26 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            // Chèn nhanh tại con trỏ (hoặc thay đoạn đang chọn); con trỏ đặt vào ô {} đầu tiên của mẫu.
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                items(SNIPPETS) { (label, latex) ->
+                    AssistChip(
+                        onClick = {
+                            val sel = field.selection
+                            val text = field.text.replaceRange(sel.min, sel.max, latex)
+                            val slot = latex.indexOf("{}").let { if (it >= 0) it + 1 else latex.length }
+                            field = TextFieldValue(text, TextRange(sel.min + slot))
+                            vm.onLatexChange(text)
+                        },
+                        shape = MaterialTheme.shapes.small,
+                        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        label = { Text(label) },
+                        modifier = Modifier.semantics { contentDescription = "Chèn $latex" },
+                    )
+                }
+            }
 
             WhiteCard {
                 Text("Xem trước", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
