@@ -1,5 +1,9 @@
 package com.example.notecraft.ui.chat
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
@@ -255,5 +259,14 @@ private fun Bubble(message: ChatMessage, onInsert: ((String) -> Unit)?) {
             TextButton(onClick = { onInsert(message.text) }) { Text("Chèn vào ghi chú") }
         }
     }
+    }
+}
+
+// ---------- Preview ----------
+@ThemePreviews
+@Composable
+private fun ChatBubblesPreview() = PreviewSurface {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        PreviewData.chat.forEach { Bubble(it, onInsert = {}) }
     }
 }

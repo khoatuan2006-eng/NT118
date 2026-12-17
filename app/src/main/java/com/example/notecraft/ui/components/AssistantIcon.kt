@@ -1,5 +1,9 @@
 package com.example.notecraft.ui.components
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.*
@@ -166,3 +170,8 @@ private fun AssistantPhrase(step: AssistantFrame) {
 fun AssistantIcon(modifier: Modifier, description: String? = null) {
     Image(painterResource(R.drawable.ic_note_assistant), description, modifier)
 }
+
+// ---------- Preview ----------
+@Preview(name = "Nút trợ lý AI", showBackground = true, backgroundColor = 0xFFF8FAFC)
+@Composable
+private fun AssistantButtonPreview() = PreviewSurface { AssistantButton(onClick = {}) }

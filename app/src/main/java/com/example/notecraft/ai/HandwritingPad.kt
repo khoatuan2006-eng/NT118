@@ -1,5 +1,11 @@
 package com.example.notecraft.ai
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
 import android.graphics.PointF
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -101,4 +107,17 @@ fun HandwritingPad(ink: InkState, onStrokeEnd: () -> Unit, modifier: Modifier = 
                 Offset(size.width - 16.dp.toPx(), size.height * 0.72f), strokeWidth = 1.dp.toPx())
         }
     }
+}
+
+// ---------- Preview ----------
+@Preview(name = "Bảng viết tay", showBackground = true, widthDp = 360)
+@Composable
+private fun HandwritingPadPreview() = PreviewSurface {
+    val ink = remember {
+        InkState().apply {
+            strokes.add(List(20) { Offset(60f + it * 12f, 160f - (it % 5) * 14f) })
+            strokes.add(listOf(Offset(330f, 120f), Offset(380f, 200f)))
+        }
+    }
+    HandwritingPad(ink, onStrokeEnd = {}, modifier = Modifier.fillMaxWidth().height(220.dp))
 }

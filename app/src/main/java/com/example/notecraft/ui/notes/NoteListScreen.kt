@@ -1,5 +1,9 @@
 package com.example.notecraft.ui.notes
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -539,7 +543,7 @@ private fun DrawerContent(
                     color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    if (name == null) "Để đồng bộ ghi chú giữa các máy" else "Tài khoản và đồng bộ",
+                    if (name == null) "Để đồng bộ ghi chú giữa các máy" else "Tài khoản",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                 )
             }
@@ -653,6 +657,7 @@ private fun NoteCard(
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (folder != null) FolderTag(folder.name, folder.color)
@@ -732,3 +737,66 @@ private fun NotesEmptyState(searching: Boolean, folder: String?, onNew: () -> Un
 
 @Composable
 private fun rememberSearchIcon() = androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Filled.Search)
+
+// ---------- Preview ----------
+@ThemePreviews
+@Composable
+private fun NoteCardGridPreview() = PreviewSurface {
+    val folders = PreviewData.folders.associateBy { it.id }
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        PreviewData.notes.take(2).forEach { note ->
+            Box(Modifier.weight(1f)) {
+                NoteCard(note, compact = true, folder = note.folderId?.let(folders::get),
+                    onClick = {}, onTogglePin = {}, onMove = {}, onDelete = {})
+            }
+        }
+    }
+}
+
+@ThemePreviews
+@Composable
+private fun NoteCardListPreview() = PreviewSurface {
+    val folders = PreviewData.folders.associateBy { it.id }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        PreviewData.notes.forEach { note ->
+            NoteCard(note, compact = false, folder = note.folderId?.let(folders::get),
+                onClick = {}, onTogglePin = {}, onMove = {}, onDelete = {})
+        }
+    }
+}
+
+@Preview(name = "Tìm kiếm + lọc thư mục", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 412)
+@Composable
+private fun SearchAndFiltersPreview() = PreviewSurface(padding = 0.dp) {
+    Column {
+        SearchField(query = "", onChange = {})
+        SearchField(query = "tích phân", onChange = {})
+        Row(Modifier.padding(horizontal = Spacing.lg), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            FolderFilterChip("Tất cả", null, selected = false) {}
+            FolderFilterChip(PreviewData.folders[0].name, PreviewData.folders[0].color, selected = true) {}
+            FolderFilterChip(PreviewData.folders[1].name, PreviewData.folders[1].color, selected = false) {}
+        }
+    }
+}
+
+@Preview(name = "Ngăn kéo", showBackground = true, widthDp = 280, heightDp = 720)
+@Composable
+private fun DrawerPreview() = PreviewSurface(padding = 0.dp) {
+    DrawerContent(
+        email = PreviewData.user.email, name = PreviewData.user.name, total = 16,
+        folders = PreviewData.folders, selected = "f1",
+        onAll = {}, onFolder = {}, onNewFolder = {}, onManage = {}, onTrash = {}, onAccount = {},
+    )
+}
+
+@Preview(name = "Danh sách trống", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360, heightDp = 480)
+@Composable
+private fun NotesEmptyPreview() = PreviewSurface(padding = 0.dp) {
+    NotesEmptyState(searching = false, folder = null, onNew = {})
+}
+
+@Preview(name = "Không tìm thấy", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360, heightDp = 400)
+@Composable
+private fun NotesSearchEmptyPreview() = PreviewSurface(padding = 0.dp) {
+    NotesEmptyState(searching = true, folder = null, onNew = {})
+}

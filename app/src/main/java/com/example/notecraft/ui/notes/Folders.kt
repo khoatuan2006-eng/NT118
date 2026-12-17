@@ -1,5 +1,9 @@
 package com.example.notecraft.ui.notes
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.selection.selectable
@@ -94,12 +98,9 @@ internal fun FolderIcon(color: Int?, modifier: Modifier = Modifier.size(22.dp)) 
 @Composable
 internal fun FolderTag(name: String, color: Int, onClick: (() -> Unit)? = null) {
     val tone = folderTone(color)
-    Surface(
-        color = tone.container,
-        shape = MaterialTheme.shapes.extraSmall,
-        onClick = onClick ?: {},
-        enabled = onClick != null,
-    ) {
+    // Surface có onClick luôn giữ vùng chạm 48dp, kể cả khi tắt: chỉ dùng khi thẻ bấm được,
+    // nếu không thẻ trong hàng nhãn của NoteCard bị cao hơn và lệch so với các nhãn khác.
+    val content: @Composable () -> Unit = {
         Row(
             Modifier.padding(start = 6.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -114,6 +115,11 @@ internal fun FolderTag(name: String, color: Int, onClick: (() -> Unit)? = null) 
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+    if (onClick != null) {
+        Surface(color = tone.container, shape = MaterialTheme.shapes.extraSmall, onClick = onClick, content = content)
+    } else {
+        Surface(color = tone.container, shape = MaterialTheme.shapes.extraSmall, content = content)
     }
 }
 
@@ -434,6 +440,39 @@ private fun FolderCard(folder: Folder, onOpen: () -> Unit, onEdit: () -> Unit, o
                     )
                 }
             }
+        }
+    }
+}
+
+// ---------- Preview ----------
+@Preview(name = "Quản lý thư mục", showBackground = true, widthDp = 412, heightDp = 640)
+@Composable
+private fun FoldersScreenPreview() = PreviewSurface(padding = 0.dp) {
+    FoldersScreen(PreviewData.folders, onBack = {}, onOpen = {}, onCreate = { _, _ -> null },
+        onEdit = { _, _, _ -> null }, onDelete = {})
+}
+
+@Preview(name = "Quản lý thư mục – trống", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun FoldersScreenEmptyPreview() = PreviewSurface(padding = 0.dp) {
+    FoldersScreen(emptyList(), onBack = {}, onOpen = {}, onCreate = { _, _ -> null },
+        onEdit = { _, _, _ -> null }, onDelete = {})
+}
+
+@ThemePreviews
+@Composable
+private fun FolderDialogPreview() = PreviewSurface {
+    FolderDialog(initial = PreviewData.folders[0], suggestedColor = 5, onDismiss = {}, onSave = { _, _ -> null })
+}
+
+@ThemePreviews
+@Composable
+private fun FolderPickerRowsPreview() = PreviewSurface {
+    Column {
+        PickerRow(null, "Không thư mục", null, selected = false) {}
+        PreviewData.folders.forEachIndexed { i, f -> PickerRow(f.color, f.name, f.count, selected = i == 0) {} }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            PreviewData.folders.forEach { FolderTag(it.name, it.color) }
         }
     }
 }
