@@ -43,6 +43,11 @@ class NoteListViewModel(private val container: AppContainer) : ViewModel() {
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val messages: SharedFlow<String> = _messages
 
+    init {
+        // Dọn thùng rác quá 30 ngày mỗi khi mở app hoặc đổi tài khoản (máy chủ cũng tự dọn phía nó).
+        viewModelScope.launch { container.notes.userId.collect { container.notes.purgeExpired() } }
+    }
+
     fun setPinned(note: NoteEntity, pinned: Boolean) = viewModelScope.launch {
         container.notes.setPinned(note, pinned)
     }
@@ -52,6 +57,12 @@ class NoteListViewModel(private val container: AppContainer) : ViewModel() {
     fun trash(uid: String) = container.notes.observeTrash(uid)
 
     suspend fun restore(note: NoteEntity) = container.notes.restore(note) != null
+
+    /** Khôi phục nhiều ghi chú; trả về số ghi chú khôi phục được (ghi chú vừa đổi ở máy khác bị bỏ qua). */
+    suspend fun restore(notes: List<NoteEntity>) = notes.count { container.notes.restore(it) != null }
+
+    /** Xóa vĩnh viễn; trả về số ghi chú đã xóa. */
+    suspend fun purge(notes: List<NoteEntity>) = container.notes.purge(notes)
 
     suspend fun createFolder(name: String, color: Int) = container.folders.create(name, color)
     suspend fun editFolder(id: String, name: String, color: Int) = container.folders.edit(id, name, color)

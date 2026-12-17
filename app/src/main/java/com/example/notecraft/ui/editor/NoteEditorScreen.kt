@@ -1,5 +1,6 @@
 package com.example.notecraft.ui.editor
 
+import com.example.notecraft.util.TrashPolicy
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.notecraft.ui.preview.PreviewData
 import com.example.notecraft.ui.preview.PreviewSurface
@@ -415,7 +416,7 @@ fun NoteEditorScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Chuyển vào thùng rác?") },
-            text = { Text("Bạn có thể khôi phục ghi chú từ Thùng rác. Lời nhắc hiện tại sẽ bị hủy.") },
+            text = { Text("Bạn có thể khôi phục ghi chú từ Thùng rác trong ${TrashPolicy.DAYS} ngày, sau đó ghi chú tự xóa vĩnh viễn. Lời nhắc hiện tại sẽ bị hủy.") },
             confirmButton = {
                 TextButton(
                     onClick = { confirmDelete = false; vm.delete(onBack) },
