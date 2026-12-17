@@ -38,6 +38,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true   // BuildConfig.DEBUG: ẩn công cụ kiểm thử mô hình ở bản phát hành
     }
 }
 

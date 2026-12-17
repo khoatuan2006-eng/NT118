@@ -1,5 +1,9 @@
 package com.example.notecraft.ai
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.semantics.contentDescription
+import com.example.notecraft.BuildConfig
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.notecraft.ui.preview.PreviewData
 import com.example.notecraft.ui.preview.PreviewSurface
@@ -108,18 +112,24 @@ object FormulaContract {
     const val RESULT_KEY = "formula_latex"
 }
 
-private enum class InputMode(val label: String) { HAND("Viết tay"), CAMERA("Máy ảnh"), TYPE("Gõ LaTeX") }
+private enum class InputMode(val label: String) { HAND("Viết tay"), CAMERA("Máy ảnh") }
 
-private val SAMPLES = listOf("\\frac{a}{b}", "x^{2}", "\\sqrt{x}", "\\sum_{i=1}^{n} i", "\\int_{a}^{b} f(x)\\,dx", "\\lim_{x \\to 0}")
+/** Mẫu chèn nhanh (nhãn hiển thị → LaTeX chèn vào), để sửa kết quả nhận dạng mà không cần nhớ cú pháp. */
+private val SNIPPETS = listOf(
+    "a/b" to "\\frac{}{}", "x²" to "^{}", "xᵢ" to "_{}", "√" to "\\sqrt{}", "∑" to "\\sum_{i=1}^{n}",
+    "∫" to "\\int_{a}^{b}", "lim" to "\\lim_{x \\to 0}", "α" to "\\alpha", "β" to "\\beta", "π" to "\\pi",
+    "θ" to "\\theta", "≤" to "\\le", "≥" to "\\ge", "≠" to "\\ne", "±" to "\\pm", "∞" to "\\infty", "·" to "\\cdot",
+)
 
 /**
- * Nhập công thức bằng 3 cách: viết tay (LiteRT, offline), chụp ảnh (CameraX + LiteRT, offline), gõ LaTeX.
+ * Nhập công thức bằng viết tay (LiteRT, offline) hoặc chụp ảnh (CameraX + LiteRT, offline);
+ * ô LaTeX luôn gõ/sửa được, kèm hàng mẫu chèn nhanh tại con trỏ.
  * Sau khi nhận dạng: tô vàng ký hiệu mô hình không chắc, cho sửa tay, xem trước,
- * nhờ Gemini kiểm tra hoặc giải thích (cần máy chủ), rồi chèn vào ghi chú.
+ * nhờ AI sửa lỗi nhận dạng hoặc giải thích công thức (Gemini qua máy chủ của nhóm), rồi chèn vào ghi chú.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
+fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit, noteTitle: String? = null) {
     val vm: FormulaViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -134,6 +144,12 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
     val camera = remember { CameraController() }
     val snackbar = remember { SnackbarHostState() }
     val ready = state.engine == EngineStatus.Ready
+    // Giữ vị trí con trỏ ở màn hình; ViewModel chỉ lưu chuỗi. Đồng bộ lại khi chuỗi đổi từ nơi khác
+    // (kết quả nhận dạng, dùng đề xuất của AI, xóa).
+    var field by remember { mutableStateOf(TextFieldValue(state.latex, TextRange(state.latex.length))) }
+    LaunchedEffect(state.latex) {
+        if (field.text != state.latex) field = TextFieldValue(state.latex, TextRange(state.latex.length))
+    }
 
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); vm.messageShown() }
@@ -165,14 +181,17 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                         ToggleMenuItem("Tự nhận dạng khi ngừng viết", autoRecognize) {
                             autoRecognize = !autoRecognize; menuOpen = false
                         }
-                        ToggleMenuItem("Hiện ảnh mô hình nhìn thấy", showModelView) {
-                            showModelView = !showModelView; menuOpen = false
+                        // Công cụ cho nhóm phát triển (so khớp với notebook Python): chỉ có ở bản debug.
+                        if (BuildConfig.DEBUG) {
+                            ToggleMenuItem("Hiện ảnh mô hình nhìn thấy", showModelView) {
+                                showModelView = !showModelView; menuOpen = false
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Kiểm tra mô hình (so với Python)") },
+                                enabled = ready,
+                                onClick = { menuOpen = false; vm.runParityTest { parityReport = it } },
+                            )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Kiểm tra mô hình (so với Python)") },
-                            enabled = ready,
-                            onClick = { menuOpen = false; vm.runParityTest { parityReport = it } },
-                        )
                     }
                 },
             )
@@ -209,8 +228,8 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
 
             // Trạng thái mô hình
             when (val e = state.engine) {
-                EngineStatus.Loading -> if (mode != InputMode.TYPE) Banner("Đang nạp mô hình nhận dạng…")
-                is EngineStatus.Failed -> if (mode != InputMode.TYPE) Banner(e.message)
+                EngineStatus.Loading -> Banner("Đang nạp mô hình nhận dạng…")
+                is EngineStatus.Failed -> Banner(e.message)
                 EngineStatus.Ready -> Unit
             }
 
@@ -266,27 +285,37 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                         }
                     }
                 }
-
-                InputMode.TYPE -> {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(SAMPLES) { s ->
-                            AssistChip(
-                                onClick = { vm.onLatexChange(state.latex + s) },
-                                shape = MaterialTheme.shapes.small,
-                                colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                label = { Text(s, fontFamily = FontFamily.Monospace) },
-                            )
-                        }
-                    }
-                }
             }
 
             if (state.recognizing) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
 
-            state.result?.takeIf { it.tokens.isNotEmpty() && mode != InputMode.TYPE }?.let { RecognizedCard(it) }
+            // Sửa lỗi bằng AI nằm ngay trong thẻ kết quả, cạnh các ký hiệu tô vàng mà nó dựa vào.
+            state.result?.takeIf { it.tokens.isNotEmpty() }?.let { res ->
+                RecognizedCard(
+                    res,
+                    fixing = state.checking,
+                    canFix = state.latex.isNotBlank() && !state.checking,
+                    onFix = vm::checkWithGemini,
+                )
+            }
 
-            if (showModelView && mode != InputMode.TYPE) state.modelView?.let { bmp ->
+            state.suggestion?.let { s ->
+                WhiteCard(border = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) {
+                    Text("AI đề xuất sửa thành", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Spacer(Modifier.height(6.dp))
+                    SelectionContainer { Text(s, fontFamily = FontFamily.Monospace) }
+                    MarkdownText("$$\n$s\n$$", Modifier.fillMaxWidth())
+                    Text("AI chỉ thấy chuỗi LaTeX, không thấy ảnh: hãy so với công thức bạn viết trước khi dùng.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow {
+                        TextButton(onClick = vm::acceptSuggestion) { Text("Dùng bản này") }
+                        TextButton(onClick = vm::dismissSuggestion) { Text("Giữ bản của tôi") }
+                    }
+                }
+            }
+
+
+            if (BuildConfig.DEBUG && showModelView) state.modelView?.let { bmp ->
                 Column {
                     Text("Ảnh mô hình nhìn thấy (96×512)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Image(bmp.asImageBitmap(), contentDescription = "Ảnh đầu vào của mô hình",
@@ -295,9 +324,9 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
             }
 
             OutlinedTextField(
-                value = state.latex,
-                onValueChange = vm::onLatexChange,
-                label = { Text("LaTeX (có thể sửa)") },
+                value = field,
+                onValueChange = { field = it; vm.onLatexChange(it.text) },
+                label = { Text("LaTeX (gõ hoặc sửa)") },
                 placeholder = { Text("\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}", fontFamily = FontFamily.Monospace) },
                 textStyle = TextStyle(fontFamily = FontFamily.Monospace),
                 shape = MaterialTheme.shapes.medium,
@@ -307,6 +336,26 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            // Chèn nhanh tại con trỏ (hoặc thay đoạn đang chọn); con trỏ đặt vào ô {} đầu tiên của mẫu.
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                items(SNIPPETS) { (label, latex) ->
+                    AssistChip(
+                        onClick = {
+                            val sel = field.selection
+                            val text = field.text.replaceRange(sel.min, sel.max, latex)
+                            val slot = latex.indexOf("{}").let { if (it >= 0) it + 1 else latex.length }
+                            field = TextFieldValue(text, TextRange(sel.min + slot))
+                            vm.onLatexChange(text)
+                        },
+                        shape = MaterialTheme.shapes.small,
+                        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        label = { Text(label) },
+                        modifier = Modifier.semantics { contentDescription = "Chèn $latex" },
+                    )
+                }
+            }
+
             WhiteCard {
                 Text("Xem trước", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
@@ -314,37 +363,19 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                 else Text("Công thức hiển thị ở đây", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            // Gemini (cần máy chủ của nhóm)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                OutlinedButton(onClick = vm::checkWithGemini, enabled = state.latex.isNotBlank() && !state.checking) {
-                    if (state.checking) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-                    Text("Gemini kiểm tra")
-                }
-                OutlinedButton(onClick = vm::explain, enabled = state.latex.isNotBlank() && !state.explaining) {
-                    if (state.explaining) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-                    Text("Giải thích")
-                }
-            }
-
-            state.suggestion?.let { s ->
-                WhiteCard(border = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) {
-                    Text("Gemini đề xuất sửa thành", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Spacer(Modifier.height(6.dp))
-                    SelectionContainer { Text(s, fontFamily = FontFamily.Monospace) }
-                    MarkdownText("$$\n$s\n$$", Modifier.fillMaxWidth())
-                    Text("Gemini chỉ thấy chuỗi LaTeX, không thấy ảnh: hãy so với công thức bạn viết trước khi dùng.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow {
-                        TextButton(onClick = vm::acceptSuggestion) { Text("Dùng bản này") }
-                        TextButton(onClick = vm::dismissSuggestion) { Text("Giữ bản của tôi") }
-                    }
-                }
+            // Học/hiểu công thức: nút phụ, cần mạng (Gemini qua máy chủ của nhóm). Gửi kèm tiêu đề ghi chú làm ngữ cảnh.
+            OutlinedButton(
+                onClick = { vm.explain(noteTitle) },
+                enabled = state.latex.isNotBlank() && !state.explaining,
+            ) {
+                if (state.explaining) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
+                Text("Giải thích công thức bằng AI")
             }
 
             state.explanation?.let { text ->
                 WhiteCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Giải thích (Gemini)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("AI giải thích", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = vm::dismissExplanation) { Icon(Icons.Filled.Close, contentDescription = "Đóng") }
                     }
@@ -373,7 +404,12 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
 
 /** Kết quả mô hình, tô vàng các ký hiệu có xác suất thấp để người dùng kiểm tra đúng chỗ. */
 @Composable
-private fun RecognizedCard(res: FormulaRecognizer.Result) {
+private fun RecognizedCard(
+    res: FormulaRecognizer.Result,
+    fixing: Boolean = false,
+    canFix: Boolean = true,
+    onFix: () -> Unit = {},
+) {
     val low = FormulaRecognizer.Result.LOW_CONFIDENCE
     val nLow = res.confidences.count { it < low }
     WhiteCard {
@@ -396,9 +432,17 @@ private fun RecognizedCard(res: FormulaRecognizer.Result) {
         Spacer(Modifier.height(6.dp))
         Text(
             if (nLow == 0) "Mô hình khá chắc chắn với mọi ký hiệu."
-            else "$nLow ký hiệu tô vàng: mô hình không chắc, hãy kiểm tra hoặc nhờ Gemini kiểm tra.",
+            else "$nLow ký hiệu tô vàng: mô hình không chắc. Sửa tay trong ô LaTeX hoặc nhờ AI sửa.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(Spacing.sm))
+        // Có ký hiệu không chắc: AI là bước nên làm tiếp (nút nổi bật). Không có: chỉ là lựa chọn kiểm tra lại.
+        val label: @Composable () -> Unit = {
+            if (fixing) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
+            Text(if (nLow > 0) "Sửa lỗi bằng AI" else "Nhờ AI kiểm tra lại")
+        }
+        if (nLow > 0) FilledTonalButton(onClick = onFix, enabled = canFix) { label() }
+        else TextButton(onClick = onFix, enabled = canFix) { label() }
     }
 }
 

@@ -123,7 +123,7 @@ class FormulaViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         checking = false,
                         suggestion = fixed.takeIf { s -> s.isNotEmpty() && s != latex },
-                        message = if (fixed == latex) "Gemini không thấy lỗi cần sửa." else null,
+                        message = if (fixed == latex) "AI không thấy lỗi cần sửa." else null,
                     )
                 }
             } catch (e: CancellationException) {
@@ -137,14 +137,15 @@ class FormulaViewModel(app: Application) : AndroidViewModel(app) {
     fun acceptSuggestion() = _state.update { it.copy(latex = it.suggestion ?: it.latex, suggestion = null) }
     fun dismissSuggestion() = _state.update { it.copy(suggestion = null) }
 
-    fun explain() {
+    /** Giải thích công thức; [context] (tiêu đề ghi chú) giúp AI trả lời đúng môn học. */
+    fun explain(context: String? = null) {
         val latex = _state.value.latex.trim()
         if (latex.isEmpty()) return
         aiJob?.cancel()
         aiJob = viewModelScope.launch {
             _state.update { it.copy(explaining = true, explanation = null) }
             try {
-                val text = ai.explain(latex, null)
+                val text = ai.explain(latex, context)
                 _state.update { it.copy(explaining = false, explanation = text) }
             } catch (e: CancellationException) {
                 throw e
@@ -159,12 +160,12 @@ class FormulaViewModel(app: Application) : AndroidViewModel(app) {
     fun showMessage(text: String) = _state.update { it.copy(message = text) }
     fun messageShown() = _state.update { it.copy(message = null) }
 
-    /** Chạy bài so khớp với Python (cần assets/parity/). Chỉ để kiểm thử. */
+    /** Chạy bài so khớp với Python (cần src/debug/assets/parity/). Chỉ để kiểm thử, chỉ gọi từ bản debug. */
     fun runParityTest(onReport: (String) -> Unit) {
         viewModelScope.launch {
             val report = withContext(Dispatchers.Default) {
                 try { ParityTest.run(getApplication(), recognizer) }
-                catch (e: Throwable) { "Không chạy được parity test: ${e.message}\n(cần thư mục assets/parity/ do ô 13 của notebook tạo ra)" }
+                catch (e: Throwable) { "Không chạy được parity test: ${e.message}\n(cần bản debug có src/debug/assets/parity/ do ô 13 của notebook tạo ra)" }
             }
             onReport(report)
         }

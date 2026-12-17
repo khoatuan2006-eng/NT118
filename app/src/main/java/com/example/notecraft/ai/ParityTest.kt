@@ -12,7 +12,8 @@ import org.opencv.imgproc.Imgproc
  * Kiểm tra Android cho kết quả GIỐNG Python. Chép thư mục parity/ (tạo bởi ô Colab) vào assets/parity/.
  * Gọi ParityTest.run(context, recognizer) trên luồng nền rồi in ra Logcat hoặc TextView.
  * Đạt yêu cầu khi: (1) các mẫu khớp với dự đoán Python, (2) sai khác tiền xử lý rất nhỏ.
- * Kiểm tra xong thì có thể xóa file này và thư mục assets/parity/.
+ * Ảnh mẫu nằm ở src/debug/assets/parity/ nên chỉ có trong bản debug; menu gọi tới cũng chỉ hiện ở bản debug.
+ * Chạy lại mỗi khi huấn luyện lại mô hình hoặc đổi bước tiền xử lý.
  */
 object ParityTest {
 

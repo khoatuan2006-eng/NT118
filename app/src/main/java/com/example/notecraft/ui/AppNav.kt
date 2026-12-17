@@ -30,7 +30,7 @@ object Routes {
     const val LOGIN = "login"
     const val NOTES = "notes"
     const val EDITOR = "editor?noteId={noteId}&folder={folder}"
-    const val FORMULA = "formula"
+    const val FORMULA = "formula?context={context}"
     const val ACCOUNT = "account"
     const val CHAT = "chat?noteId={noteId}"
     const val INSERT_KEY = "chat_insert_text"
@@ -41,6 +41,9 @@ object Routes {
         else -> "editor"
     }
     fun chat(noteId: String?) = if (noteId == null) "chat" else "chat?noteId=$noteId"
+    /** [context] = tiêu đề ghi chú, để AI giải thích công thức đúng môn học. */
+    fun formula(context: String?) =
+        if (context.isNullOrBlank()) "formula" else "formula?context=${android.net.Uri.encode(context)}"
 }
 
 @Composable
@@ -96,7 +99,7 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
             NoteEditorScreen(
                 formulaResult = latex,
                 onFormulaConsumed = { entry.savedStateHandle[FormulaContract.RESULT_KEY] = null },
-                onInsertFormula = { nav.navigate(Routes.FORMULA) },
+                onInsertFormula = { title -> nav.navigate(Routes.formula(title)) },
                 insertedText = inserted,
                 onInsertedTextConsumed = { entry.savedStateHandle[Routes.INSERT_KEY] = null },
                 onAskAi = { id -> nav.navigate(Routes.chat(id)) },
@@ -120,8 +123,16 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
                 } else null,
             )
         }
-        composable(Routes.FORMULA) {
+        composable(
+            Routes.FORMULA,
+            arguments = listOf(navArgument("context") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            }),
+        ) { entry ->
             FormulaScreen(
+                noteTitle = entry.arguments?.getString("context"),
                 onCancel = { nav.popBackStack() },
                 onResult = { latex ->
                     nav.previousBackStackEntry?.savedStateHandle?.set(FormulaContract.RESULT_KEY, latex)

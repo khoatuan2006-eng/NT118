@@ -104,7 +104,7 @@ import com.example.notecraft.util.NoteText
 fun NoteEditorScreen(
     formulaResult: String?,
     onFormulaConsumed: () -> Unit,
-    onInsertFormula: () -> Unit,
+    onInsertFormula: (noteTitle: String?) -> Unit,
     insertedText: String?,
     onInsertedTextConsumed: () -> Unit,
     onAskAi: (String?) -> Unit,
@@ -337,7 +337,7 @@ fun NoteEditorScreen(
                     vm = vm,
                     onCapture = capture,
                     onDiagram = { diagrams = true },
-                    onInsertFormula = onInsertFormula,
+                    onInsertFormula = { onInsertFormula(vm.title.takeIf { it.isNotBlank() }) },
                 )
             } else {
                 Surface(

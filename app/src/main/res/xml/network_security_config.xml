@@ -2,7 +2,7 @@
 <network-security-config>
     <base-config cleartextTrafficPermitted="false"/>
     <domain-config cleartextTrafficPermitted="false">
-        <domain>notecraft.invalid</domain>
+        <domain includeSubdomains="false">notecraft.invalid</domain>
         <trust-anchors>
             <certificates src="@raw/notecraft_lan"/>
         </trust-anchors>
