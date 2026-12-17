@@ -1,5 +1,6 @@
 package com.example.notecraft.ai
 
+import com.example.notecraft.BuildConfig
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.notecraft.ui.preview.PreviewData
 import com.example.notecraft.ui.preview.PreviewSurface
@@ -165,14 +166,17 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                         ToggleMenuItem("Tự nhận dạng khi ngừng viết", autoRecognize) {
                             autoRecognize = !autoRecognize; menuOpen = false
                         }
-                        ToggleMenuItem("Hiện ảnh mô hình nhìn thấy", showModelView) {
-                            showModelView = !showModelView; menuOpen = false
+                        // Công cụ cho nhóm phát triển (so khớp với notebook Python): chỉ có ở bản debug.
+                        if (BuildConfig.DEBUG) {
+                            ToggleMenuItem("Hiện ảnh mô hình nhìn thấy", showModelView) {
+                                showModelView = !showModelView; menuOpen = false
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Kiểm tra mô hình (so với Python)") },
+                                enabled = ready,
+                                onClick = { menuOpen = false; vm.runParityTest { parityReport = it } },
+                            )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Kiểm tra mô hình (so với Python)") },
-                            enabled = ready,
-                            onClick = { menuOpen = false; vm.runParityTest { parityReport = it } },
-                        )
                     }
                 },
             )
@@ -286,7 +290,7 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
 
             state.result?.takeIf { it.tokens.isNotEmpty() && mode != InputMode.TYPE }?.let { RecognizedCard(it) }
 
-            if (showModelView && mode != InputMode.TYPE) state.modelView?.let { bmp ->
+            if (BuildConfig.DEBUG && showModelView && mode != InputMode.TYPE) state.modelView?.let { bmp ->
                 Column {
                     Text("Ảnh mô hình nhìn thấy (96×512)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Image(bmp.asImageBitmap(), contentDescription = "Ảnh đầu vào của mô hình",
