@@ -4,13 +4,12 @@ const { requireUser, limitRequests } = require('../middleware/access');
 const { validate, requireJson } = require('../middleware/validate');
 const { aiSchemas } = require('../schemas/ai.schema');
 
-function aiRoutes(gemini, { verify, perMinute = limits.ai.perUidPerMinute, perIp = limits.ai.perIp } = {}) {
+function aiRoutes(gemini, { tokens, perMinute = limits.ai.perUidPerMinute, perIp = limits.ai.perIp } = {}) {
   const routes = express.Router();
   const guards = [limitRequests(perIp)];
   if (!gemini.mock) {
-    if (typeof verify !== 'function') throw Error('Thiếu bộ xác thực Firebase');
     guards.push(
-      requireUser(verify),
+      requireUser(tokens?.verifyAccess),
       limitRequests(perMinute, (req) => req.uid),
     );
   }

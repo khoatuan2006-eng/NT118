@@ -58,7 +58,6 @@ import com.example.notecraft.ui.theme.Indigo600
 import com.example.notecraft.ui.theme.Indigo900
 import com.example.notecraft.ui.theme.PureWhite
 import com.example.notecraft.ui.theme.Violet600
-import com.google.firebase.FirebaseNetworkException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -80,16 +79,13 @@ class LoginViewModel(private val container: AppContainer) : ViewModel() {
     var done by mutableStateOf(false)
         private set
 
-    val firebaseReady get() = container.auth.firebaseReady
-
     fun signInWithGoogle(activity: Activity) {
         if (loading) return
         loading = true
         error = null
         viewModelScope.launch {
             try {
-                container.auth.signInWithGoogle(activity)
-                container.onSignedIn()
+                container.signInWithGoogle(activity)
                 done = true
             } catch (e: CancellationException) {
                 throw e
@@ -104,8 +100,6 @@ class LoginViewModel(private val container: AppContainer) : ViewModel() {
                         "Không tìm thấy tài khoản Google khả dụng. Kiểm tra tài khoản trong Cài đặt rồi thử lại."
                     else -> e.message ?: "Không lấy được thông tin đăng nhập Google. Vui lòng thử lại."
                 }
-            } catch (_: FirebaseNetworkException) {
-                error = NETWORK_ERROR
             } catch (e: Exception) {
                 error = e.message ?: "Đăng nhập thất bại"
             } finally {
@@ -191,17 +185,9 @@ fun LoginScreen(onDone: () -> Unit) {
             vm.error?.let {
                 Text(it, color = Color(0xFFFFCDD2), textAlign = TextAlign.Center)
             }
-            if (!vm.firebaseReady) {
-                Text(
-                    "Chưa cấu hình Firebase (thiếu google-services.json) nên chưa đăng nhập được.",
-                    color = PureWhite.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                )
-            }
             Button(
                 onClick = { context.findActivity()?.let(vm::signInWithGoogle) },
-                enabled = !vm.loading && vm.firebaseReady,
+                enabled = !vm.loading,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = Indigo900),
                 modifier = Modifier

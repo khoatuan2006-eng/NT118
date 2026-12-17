@@ -5,4 +5,6 @@
     <string name="widget_new_note">Ghi chú mới</string>
     <string name="widget_prev">Lịch ôn trước</string>
     <string name="widget_next">Lịch ôn tiếp theo</string>
+    <!-- Web client ID (OAuth, công khai) mà máy chủ dùng làm audience khi kiểm tra Google ID token. -->
+    <string name="google_web_client_id" translatable="false">899352597961-pbjudi2b1d62u3f7jp8q49l72obnhugp.apps.googleusercontent.com</string>
 </resources>

@@ -23,7 +23,7 @@ let server;
 let base;
 
 before(async () => {
-  server = createApp(fakeGemini, { verify: async (token) => ({ uid: token }) }).listen(0, '127.0.0.1');
+  server = createApp(fakeGemini, { tokens: { verifyAccess: async (token) => ({ uid: token }) } }).listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });

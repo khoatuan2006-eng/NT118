@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { createApp } = require('../../src/app');
 const { createGemini, GeminiError } = require('../../src/gemini');
-const { createFirebaseAuth } = require('../../src/config/firebaseAdmin');
+const { createTokenService } = require('../../src/auth/tokens');
+const { ApiError } = require('../../src/errors');
 
 async function fixture(t, options = {}, overrides = {}) {
   const calls = [];
@@ -18,11 +19,11 @@ async function fixture(t, options = {}, overrides = {}) {
     ...overrides,
   };
   const verify = async (token) => {
-    if (token === 'expired') throw Object.assign(Error('private'), { code: 'auth/id-token-expired' });
+    if (token === 'expired') throw new ApiError(401, 'TOKEN_EXPIRED', 'hết hạn');
     if (token === 'outage') throw Error('private');
     return { uid: token.split('.')[0] };
   };
-  const server = createApp(provider, { verify, ...options }).listen(0, '127.0.0.1');
+  const server = createApp(provider, { tokens: { verifyAccess: verify }, ...options }).listen(0, '127.0.0.1');
   t.after(() => server.close());
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -53,9 +54,19 @@ test('Tất cả API AI từ chối khách, token hết hạn và lỗi xác th�
   assert.equal(calls.length, 0);
 });
 
-test('Firebase Admin thật từ chối token sai định dạng', async (t) => {
-  const { post } = await fixture(t, { verify: createFirebaseAuth({ projectId: 'demo-notecraft' }).verify });
+test('JWT thật: token sai, sai khóa hoặc hết hạn đều bị từ chối, token đúng được nhận', async (t) => {
+  let clock = Date.now();
+  const tokens = createTokenService({ secret: 'a'.repeat(32), accessTtlSeconds: 60, now: () => clock });
+  const { post } = await fixture(t, { tokens });
   assert.equal((await post('chat', 'invalid')).status, 401);
+  const other = createTokenService({ secret: 'b'.repeat(32) });
+  assert.equal((await post('chat', (await other.signAccess('google:1', 's')).accessToken)).status, 401);
+  const { accessToken } = await tokens.signAccess('google:1', 's');
+  assert.equal((await post('chat', accessToken)).status, 200);
+  clock += 61_000;
+  const expired = await post('chat', accessToken);
+  assert.equal(expired.status, 401);
+  assert.equal(expired.data.code, 'TOKEN_EXPIRED');
 });
 
 test('Hạn mức theo UID dùng chung cho các API, độc lập giữa hai tài khoản', async (t) => {

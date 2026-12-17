@@ -117,7 +117,7 @@ internal fun FolderTag(name: String, color: Int, onClick: (() -> Unit)? = null) 
 
 /** Thông báo dễ hiểu cho kết quả tạo/sửa thư mục; null = thành công. */
 internal fun folderError(result: FolderRepository.Result): String? = when (result) {
-    FolderRepository.Result.Ok -> null
+    is FolderRepository.Result.Ok -> null
     FolderRepository.Result.Blank -> "Nhập tên thư mục"
     FolderRepository.Result.Exists -> "Đã có thư mục tên này"
 }
@@ -201,10 +201,10 @@ internal fun FolderDialog(
 @Composable
 internal fun FolderPickerSheet(
     folders: List<Folder>,
-    current: String,
+    current: String?,
     onDismiss: () -> Unit,
-    onPick: (String) -> Unit,
-    onCreate: suspend (name: String, color: Int) -> String?,
+    onPick: (folderId: String?) -> Unit,
+    onCreate: suspend (name: String, color: Int) -> FolderRepository.Result,
 ) {
     var creating by remember { mutableStateOf(false) }
     ModalBottomSheet(
@@ -220,10 +220,10 @@ internal fun FolderPickerSheet(
             )
             LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp)) {
                 item {
-                    PickerRow(null, "Không thư mục", null, current.isBlank()) { onPick("") }
+                    PickerRow(null, "Không thư mục", null, current == null) { onPick(null) }
                 }
-                items(folders, key = { it.name }) { folder ->
-                    PickerRow(folder.color, folder.name, folder.count, folder.name == current) { onPick(folder.name) }
+                items(folders, key = { it.id }) { folder ->
+                    PickerRow(folder.color, folder.name, folder.count, folder.id == current) { onPick(folder.id) }
                 }
                 item {
                     HorizontalDivider(Modifier.padding(vertical = 6.dp, horizontal = 12.dp), color = Slate200)
@@ -249,7 +249,8 @@ internal fun FolderPickerSheet(
             suggestedColor = folders.size % FolderPalette.size,
             onDismiss = { creating = false },
             onSave = { name, color ->
-                onCreate(name, color).also { if (it == null) { creating = false; onPick(FolderRepository.clean(name)) } }
+                val result = onCreate(name, color)
+                folderError(result).also { if (result is FolderRepository.Result.Ok) { creating = false; onPick(result.id) } }
             },
         )
     }
@@ -354,8 +355,8 @@ internal fun FoldersScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(folders, key = { it.name }) { folder ->
-                    FolderCard(folder, onOpen = { onOpen(folder.name) },
+                items(folders, key = { it.id }) { folder ->
+                    FolderCard(folder, onOpen = { onOpen(folder.id) },
                         onEdit = { editing = folder }, onDelete = { deleting = folder })
                 }
             }

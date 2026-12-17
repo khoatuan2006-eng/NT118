@@ -16,7 +16,7 @@ internal interface PhotoStore {
 
 internal class ServerPhotos(private val server: ServerClient.Session) : PhotoStore {
     override suspend fun get(name: String): ByteArray? = server.data { api, token ->
-        val result = api.image(token, name)
+        val result = api.photo(token, name)
         when {
             result.code() == 404 -> { result.errorBody()?.close(); null }
             !result.isSuccessful -> throw HttpException(result)

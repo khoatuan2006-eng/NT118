@@ -1,0 +1,65 @@
+const express = require('express');
+const limits = require('../config/limits');
+const { requireUser, limitRequests } = require('../middleware/access');
+const { validate, requireJson, parseOrThrow } = require('../middleware/validate');
+const { withTransaction } = require('../config/db');
+const { ApiError } = require('../errors');
+const { syncBodySchema, photoName } = require('../schemas/sync.schema');
+const { syncChanges } = require('../services/sync.service');
+
+/** POST /api/v1/sync và ảnh /api/v1/photos/:name — mọi truy vấn đều lọc theo uid lấy từ token. */
+function syncRoutes({ db, tokens } = {}) {
+  const router = express.Router();
+  const ready = (req, res, next) => {
+    if (!db) return next(new ApiError(503, 'DB_UNAVAILABLE', 'Cơ sở dữ liệu chưa sẵn sàng.'));
+    next();
+  };
+  const auth = requireUser(tokens?.verifyAccess);
+  const guard = (cfg) => [limitRequests(cfg.perIp), ready, auth, limitRequests(cfg.perUidPerMinute, (req) => req.uid)];
+
+  router.post(
+    '/sync',
+    guard(limits.sync),
+    express.json({ limit: limits.sync.bodyLimit, inflate: false }),
+    requireJson,
+    validate(syncBodySchema),
+    async (req, res) => {
+      res.json(await withTransaction((client) => syncChanges(client, req.uid, req.valid.body), db));
+    },
+  );
+
+  router.put(
+    '/photos/:name',
+    guard(limits.photos),
+    express.raw({ type: 'image/jpeg', limit: limits.photos.maxBytes, inflate: false }),
+    async (req, res) => {
+      const name = parseOrThrow(photoName, req.params.name);
+      const jpeg = req.body;
+      if (
+        !Buffer.isBuffer(jpeg) ||
+        jpeg.length < 5 ||
+        jpeg.readUIntBE(0, 3) !== 0xffd8ff ||
+        jpeg.readUInt16BE(jpeg.length - 2) !== 0xffd9
+      ) {
+        throw new ApiError(400, 'VALIDATION_ERROR', 'Ảnh phải là JPEG hợp lệ (Content-Type: image/jpeg).');
+      }
+      const saved = await db.query(
+        `INSERT INTO photos (owner_uid, name, bytes, size_bytes) VALUES ($1, $2, $3, $4)
+         ON CONFLICT DO NOTHING`,
+        [req.uid, name, jpeg, jpeg.length],
+      );
+      res.status(saved.rowCount ? 201 : 200).json({ name, size: jpeg.length });
+    },
+  );
+
+  router.get('/photos/:name', guard(limits.photos), async (req, res) => {
+    const name = parseOrThrow(photoName, req.params.name);
+    const found = await db.query('SELECT bytes FROM photos WHERE owner_uid = $1 AND name = $2', [req.uid, name]);
+    if (!found.rowCount) throw new ApiError(404, 'PHOTO_MISSING', 'Chưa có ảnh này trên máy chủ.');
+    res.set('Cache-Control', 'private, max-age=31536000, immutable').type('image/jpeg').send(found.rows[0].bytes);
+  });
+
+  return router;
+}
+
+module.exports = { syncRoutes };

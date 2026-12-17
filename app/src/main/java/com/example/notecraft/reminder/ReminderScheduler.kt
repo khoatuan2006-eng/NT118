@@ -54,6 +54,16 @@ class ReminderScheduler(private val context: Context, private val dao: NoteDao, 
         workManager.enqueue(request)
     }
 
+    /**
+     * Đặt lại nhắc ôn theo giờ vừa đồng bộ về từ máy khác (không ghi lại DB, không đánh dấu dirty).
+     * Chỉ biết mốc gần nhất; các mốc sau do máy đã đặt lịch tiếp tục gửi lên khi tới giờ.
+     */
+    fun restore(uid: String, noteId: String, at: Long?) {
+        if (uid != auth.uid) return
+        clear(uid, noteId)
+        if (at != null && at > System.currentTimeMillis()) enqueue(uid, noteId, at, null)
+    }
+
     suspend fun cancel(noteId: String) {
         val uid = auth.uid
         clear(uid, noteId)
