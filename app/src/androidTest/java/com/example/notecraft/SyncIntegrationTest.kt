@@ -43,9 +43,12 @@ class SyncIntegrationTest {
             check(uid.isNotBlank()) { "Cần đăng nhập trước khi kiểm thử" }
             val session = app.container.client.connect(uid)
             assertEquals(uid, session.data { api, token -> api.profile(token) }.uid)
-            val page = session.data { api, token -> api.notes(token, limit = 5) }
-            assertTrue(page.items.size <= 5)
-            assertTrue(page.items.all { it.id.isNotBlank() })
+            // Chỉ kéo về (không gửi thay đổi nào), tối đa 5 bản ghi.
+            val page = session.data { api, token ->
+                api.sync(token, com.example.notecraft.data.remote.SyncRequest(0, emptyList(), 5))
+            }
+            assertTrue(page.pulled.size <= 5)
+            assertTrue(page.pulled.all { it.id.isNotBlank() && it.serverSeq > 0 })
         }
     }
 }

@@ -2,6 +2,9 @@ package com.example.notecraft.data.remote
 
 import com.google.gson.Gson
 import com.example.notecraft.data.auth.AuthRepository
+import com.example.notecraft.data.auth.SessionTokens
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.net.InetAddress
 import kotlinx.coroutines.CancellationException
@@ -68,30 +71,43 @@ class ServerClient(private val config: ServerConfig, private val auth: AuthRepos
         return Session(uid, api(url))
     }
 
+    /** Đổi Google ID token lấy phiên đăng nhập NoteCraft (chưa cần token). */
+    suspend fun login(idToken: String, deviceName: String?): LoginResponse {
+        val url = discover() ?: throw AiException("Chưa kết nối được máy chủ NoteCraft. Kiểm tra server và mạng Wi-Fi.")
+        return call { api(url).loginGoogle(GoogleLogin(idToken, deviceName)) }
+    }
+
+    /** Chỉ một lần làm mới token tại một thời điểm: refresh token xoay vòng nên dùng 2 lần sẽ bị thu hồi. */
+    private val refreshLock = Mutex()
+
+    private suspend fun refreshed(api: BackendApi, uid: String, stale: SessionTokens): SessionTokens = refreshLock.withLock {
+        val current = auth.tokens(uid) ?: throw AiException("Vui lòng đăng nhập lại.")
+        if (current.refreshToken != stale.refreshToken) return@withLock current // lần khác vừa làm mới xong
+        val fresh = try {
+            api.refresh(RefreshRequest(current.refreshToken))
+        } catch (e: HttpException) {
+            if (e.code() == 401) throw AiException("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.", e)
+            throw e
+        }
+        SessionTokens(fresh.accessToken, fresh.accessExpiresAt, fresh.refreshToken).also { auth.saveTokens(uid, it) }
+    }
+
     inner class Session internal constructor(private val uid: String, private val endpoint: BackendApi) {
         suspend fun <T> data(request: suspend (BackendApi, String) -> T): T = send { api, token ->
             request(api, token ?: throw AiException("Vui lòng đăng nhập lại."))
         }
 
+        /** Gửi kèm access token; sắp hết hạn hoặc bị 401 thì làm mới một lần rồi gửi lại. */
         internal suspend fun <T> send(request: suspend (BackendApi, String?) -> T): T = call {
-            suspend fun bearer(refresh: Boolean): String? {
-                if (uid != auth.uid) throw AiException("Tài khoản đã thay đổi.")
-                if (uid.isEmpty()) return null
-                val token = try {
-                    auth.idToken(refresh, uid)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    throw AiException("Không xác thực được tài khoản. Kiểm tra mạng và đăng nhập lại.")
-                }
-                if (token.isNullOrBlank() || uid != auth.uid) throw AiException("Vui lòng đăng nhập lại.")
-                return "Bearer $token"
-            }
+            if (uid != auth.uid) throw AiException("Tài khoản đã thay đổi.")
+            if (uid.isEmpty()) return@call request(endpoint, null)
+            var tokens = auth.tokens(uid) ?: throw AiException("Vui lòng đăng nhập lại.")
+            if (tokens.accessExpiresAt - 60_000 < System.currentTimeMillis()) tokens = refreshed(endpoint, uid, tokens)
             val result = try {
-                request(endpoint, bearer(false))
+                request(endpoint, "Bearer ${tokens.accessToken}")
             } catch (e: HttpException) {
-                if (e.code() != 401 || uid.isEmpty()) throw e
-                request(endpoint, bearer(true))
+                if (e.code() != 401) throw e
+                request(endpoint, "Bearer ${refreshed(endpoint, uid, tokens).accessToken}")
             }
             if (auth.uid != uid) throw AiException("Tài khoản đã thay đổi.")
             result

@@ -1,5 +1,6 @@
 module.exports = Object.freeze({
   ai: { perIp: 60, perUidPerMinute: 12, bodyLimit: '256kb' },
-  auth: { perIp: 120, perUidPerMinute: 60, bodyLimit: '16kb' },
-  legacyData: { perIp: 480, perUidPerMinute: 240, bodyLimit: '2mb', imageBytes: 800 * 1024 },
+  auth: { perIp: 60, perUidPerMinute: 60, bodyLimit: '16kb' },
+  sync: { perIp: 480, perUidPerMinute: 120, bodyLimit: '8mb' },
+  photos: { perIp: 480, perUidPerMinute: 240, maxBytes: 800 * 1024 },
 });

@@ -62,3 +62,15 @@ internal fun cloudPhoto(source: File): ByteArray {
         image.recycle()
     }
 }
+
+/** Chuyển ảnh của các tài khoản [owners] sang thư mục ảnh của [to] (dùng khi nâng cấp DB v4). */
+internal fun movePhotos(context: Context, owners: List<String>, to: String) {
+    val target = photoDirectory(context, to)
+    for (owner in owners) {
+        val source = photoDirectory(context, owner)
+        for (file in source.listFiles().orEmpty()) {
+            val dest = target.resolve(file.name)
+            if (dest.length() == 0L) runCatching { dest.savePhoto(file.readBytes()) }
+        }
+    }
+}

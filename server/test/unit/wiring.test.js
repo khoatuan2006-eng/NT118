@@ -2,16 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildAppOptions } = require('../../src/index');
 
-test('Postgres chỉ vào pgPool, Firestore chỉ vào db', () => {
+test('Chỉ truyền Postgres, dịch vụ token và bộ kiểm tra Google vào app', () => {
   const pool = { query() {} };
-  const firestore = { collection() {} };
-  const opts = buildAppOptions({
-    env: { trustProxy: false },
-    pool,
-    fbAuth: { verify() {} },
-    legacy: { db: firestore, ready() {} },
-  });
+  const tokens = { verifyAccess() {} };
+  const verifyGoogle = async () => ({});
+  const opts = buildAppOptions({ env: { trustProxy: false }, pool, tokens, verifyGoogle });
+  assert.deepEqual(Object.keys(opts).sort(), ['pgPool', 'tokens', 'trustProxy', 'verifyGoogle']);
   assert.equal(opts.pgPool, pool);
-  assert.equal(opts.db, firestore);
-  assert.notEqual(opts.db, pool);
 });

@@ -2,7 +2,7 @@ const express = require('express');
 const { randomUUID } = require('node:crypto');
 const helmet = require('helmet');
 const { aiRoutes } = require('./routes/ai.routes');
-const { dataRoutes } = require('./routes/legacyData.routes');
+const { syncRoutes } = require('./routes/sync.routes');
 const { authRoutes } = require('./routes/auth.routes');
 const { ApiError } = require('./errors');
 const { handleError } = require('./middleware/errors');
@@ -65,21 +65,13 @@ function createApp(gemini, options = {}) {
   });
   app.get('/api/ping', (req, res) => res.json({ ok: true, name: 'NoteCraft' }));
 
-  // Nhóm API v1 mới (PostgreSQL)
-  app.use(
-    '/api/v1',
-    authRoutes({
-      db: pgDb,
-      verify: options.verify,
-      revokeRefreshTokens: options.revokeRefreshTokens,
-      perIp: options.authPerIp,
-      perMinute: options.authPerMinute,
-    }),
-  );
+  // API v1 (PostgreSQL + phiên đăng nhập riêng của NoteCraft)
+  const v1 = { db: pgDb, tokens: options.tokens, verifyGoogle: options.verifyGoogle };
+  app.use('/api/v1', authRoutes({ ...v1, perIp: options.authPerIp, perMinute: options.authPerMinute }));
+  app.use('/api/v1', syncRoutes(v1));
 
-  // Giữ nguyên nhóm API /api hiện hữu của nhóm (AI + Data)
+  // AI (Gemini) giữ đường dẫn /api/* cũ
   app.use('/api', aiRoutes(gemini, options));
-  app.use('/api', dataRoutes(options));
 
   app.use((req, res, next) => next(new ApiError(404, 'NOT_FOUND', 'Không tìm thấy API')));
   app.use(handleError);
