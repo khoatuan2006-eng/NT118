@@ -15,7 +15,12 @@ function syncRoutes({ db, tokens } = {}) {
     next();
   };
   const auth = requireUser(tokens?.verifyAccess);
-  const guard = (cfg) => [limitRequests(cfg.perIp), ready, auth, limitRequests(cfg.perUidPerMinute, (req) => req.uid)];
+  const guard = (cfg) => [
+    limitRequests(cfg.perIp),
+    ready,
+    auth,
+    limitRequests(cfg.perUidPerMinute, (req) => req.uid),
+  ];
 
   router.post(
     '/sync',
@@ -54,9 +59,15 @@ function syncRoutes({ db, tokens } = {}) {
 
   router.get('/photos/:name', guard(limits.photos), async (req, res) => {
     const name = parseOrThrow(photoName, req.params.name);
-    const found = await db.query('SELECT bytes FROM photos WHERE owner_uid = $1 AND name = $2', [req.uid, name]);
+    const found = await db.query('SELECT bytes FROM photos WHERE owner_uid = $1 AND name = $2', [
+      req.uid,
+      name,
+    ]);
     if (!found.rowCount) throw new ApiError(404, 'PHOTO_MISSING', 'Chưa có ảnh này trên máy chủ.');
-    res.set('Cache-Control', 'private, max-age=31536000, immutable').type('image/jpeg').send(found.rows[0].bytes);
+    res
+      .set('Cache-Control', 'private, max-age=31536000, immutable')
+      .type('image/jpeg')
+      .send(found.rows[0].bytes);
   });
 
   return router;

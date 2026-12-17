@@ -1,4 +1,7 @@
-async function upsertUser(db, { uid, provider = 'google', email = null, displayName = null, photoUrl = null }) {
+async function upsertUser(
+  db,
+  { uid, provider = 'google', email = null, displayName = null, photoUrl = null },
+) {
   const res = await db.query(
     `INSERT INTO users (uid, provider, email, display_name, photo_url, last_login_at)
      VALUES ($1, $5, $2, $3, $4, NOW())

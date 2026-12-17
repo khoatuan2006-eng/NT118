@@ -60,14 +60,17 @@ async function applyFolder(client, uid, { id, deleted, data }) {
 
   if (!row) {
     if (deleted) return ok('folder', id, null); // tạo rồi xóa ngay trên máy: không cần lưu
-    const saved = await withUniqueName(client, data.name, async (name) =>
-      (
-        await client.query(
-          `INSERT INTO folders (id, owner_uid, name, color_hex, created_at, updated_at)
+    const saved = await withUniqueName(
+      client,
+      data.name,
+      async (name) =>
+        (
+          await client.query(
+            `INSERT INTO folders (id, owner_uid, name, color_hex, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $5, $6) RETURNING version`,
-          [id, uid, name, data.colorHex, ts(data.createdAt), ts(data.updatedAt)],
-        )
-      ).rows[0],
+            [id, uid, name, data.colorHex, ts(data.createdAt), ts(data.updatedAt)],
+          )
+        ).rows[0],
     );
     return ok('folder', id, saved);
   }
@@ -75,16 +78,19 @@ async function applyFolder(client, uid, { id, deleted, data }) {
   const same = row.name === data.name && row.color_hex === data.colorHex && row.is_deleted === deleted;
   if (same) return ok('folder', id, row);
 
-  const saved = await withUniqueName(client, data.name, async (name) =>
-    (
-      await client.query(
-        `UPDATE folders SET name = $2, color_hex = $3, is_deleted = $4,
+  const saved = await withUniqueName(
+    client,
+    data.name,
+    async (name) =>
+      (
+        await client.query(
+          `UPDATE folders SET name = $2, color_hex = $3, is_deleted = $4,
                 deleted_at = CASE WHEN $4 THEN COALESCE(deleted_at, NOW()) END,
                 updated_at = $5, version = version + 1, server_seq = nextval('sync_seq_global')
           WHERE id = $1 RETURNING version`,
-        [id, name, data.colorHex, deleted, ts(data.updatedAt)],
-      )
-    ).rows[0],
+          [id, name, data.colorHex, deleted, ts(data.updatedAt)],
+        )
+      ).rows[0],
   );
   if (deleted) {
     // Xóa thư mục: ghi chú bên trong chuyển về "không thư mục" để máy khác cũng thấy.
@@ -99,10 +105,10 @@ async function applyFolder(client, uid, { id, deleted, data }) {
 
 async function validFolder(client, uid, folderId) {
   if (!folderId) return null;
-  const res = await client.query('SELECT 1 FROM folders WHERE id = $1 AND owner_uid = $2 AND is_deleted = FALSE', [
-    folderId,
-    uid,
-  ]);
+  const res = await client.query(
+    'SELECT 1 FROM folders WHERE id = $1 AND owner_uid = $2 AND is_deleted = FALSE',
+    [folderId, uid],
+  );
   return res.rowCount ? folderId : null;
 }
 
@@ -183,7 +189,17 @@ async function applyNote(client, uid, { id, baseVersion, deleted, purged, data }
     `INSERT INTO notes (id, owner_uid, title, content, content_hash, folder_id, is_pinned, reminder_at,
                         is_conflict_copy, conflict_of_id, created_at, updated_at)
      VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7, TRUE, $8, $9, $9)`,
-    [copyId, uid, title, data.content, contentHash(title, data.content), folderId, ts(data.reminderAt), id, ts(data.updatedAt)],
+    [
+      copyId,
+      uid,
+      title,
+      data.content,
+      contentHash(title, data.content),
+      folderId,
+      ts(data.reminderAt),
+      id,
+      ts(data.updatedAt),
+    ],
   );
   return { kind: 'note', id, status: 'conflict', version: Number(row.version), copyId };
 }
@@ -233,7 +249,9 @@ async function pull(client, uid, since, limit) {
       args,
     ),
   ]);
-  const all = [...folders.rows.map(folderOut), ...notes.rows.map(noteOut)].sort((a, b) => a.serverSeq - b.serverSeq);
+  const all = [...folders.rows.map(folderOut), ...notes.rows.map(noteOut)].sort(
+    (a, b) => a.serverSeq - b.serverSeq,
+  );
   const pulled = all.slice(0, limit);
   return {
     pulled,

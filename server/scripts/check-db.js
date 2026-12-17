@@ -9,8 +9,13 @@ async function main() {
   try {
     const status = await pingDb(pool);
     if (!status.ok) throw new Error(status.message);
-    const applied = await pool.query('SELECT version FROM schema_migrations ORDER BY version').catch(() => ({ rows: [] }));
-    console.log('[OK] PostgreSQL. Migration đã chạy:', applied.rows.map((r) => r.version).join(', ') || '(chưa có, chạy npm run db:migrate)');
+    const applied = await pool
+      .query('SELECT version FROM schema_migrations ORDER BY version')
+      .catch(() => ({ rows: [] }));
+    console.log(
+      '[OK] PostgreSQL. Migration đã chạy:',
+      applied.rows.map((r) => r.version).join(', ') || '(chưa có, chạy npm run db:migrate)',
+    );
   } finally {
     await pool.end();
   }

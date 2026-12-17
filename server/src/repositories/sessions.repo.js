@@ -38,22 +38,24 @@ async function rotateSession(client, { oldHash, newHash, newExpiresAt }) {
     refreshExpiresAt: newExpiresAt,
     deviceName: row.device_name,
   });
-  await client.query('UPDATE sessions SET revoked_at = NOW(), replaced_by = $2, last_used_at = NOW() WHERE id = $1', [
-    row.id,
-    sessionId,
-  ]);
+  await client.query(
+    'UPDATE sessions SET revoked_at = NOW(), replaced_by = $2, last_used_at = NOW() WHERE id = $1',
+    [row.id, sessionId],
+  );
   return { uid: row.owner_uid, sessionId };
 }
 
 /** Đăng xuất một phiên (sid lấy từ access token) hoặc mọi phiên của tài khoản. */
 async function revokeSessions(db, { uid, sessionId = null, all = false }) {
   if (all) {
-    await db.query('UPDATE sessions SET revoked_at = NOW() WHERE owner_uid = $1 AND revoked_at IS NULL', [uid]);
-  } else if (sessionId) {
-    await db.query('UPDATE sessions SET revoked_at = NOW() WHERE id = $1 AND owner_uid = $2 AND revoked_at IS NULL', [
-      sessionId,
+    await db.query('UPDATE sessions SET revoked_at = NOW() WHERE owner_uid = $1 AND revoked_at IS NULL', [
       uid,
     ]);
+  } else if (sessionId) {
+    await db.query(
+      'UPDATE sessions SET revoked_at = NOW() WHERE id = $1 AND owner_uid = $2 AND revoked_at IS NULL',
+      [sessionId, uid],
+    );
   }
 }
 
