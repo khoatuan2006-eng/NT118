@@ -7,6 +7,7 @@ import com.example.notecraft.data.sync.conflictCopy
 import com.example.notecraft.data.local.NoteEntity
 import com.example.notecraft.reminder.ReminderScheduler
 import com.example.notecraft.util.NoteText
+import com.example.notecraft.util.TrashPolicy
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -79,22 +80,38 @@ class NoteRepository(
     }
 
     /** Xóa vĩnh viễn từ thùng rác: xóa nội dung, giữ "bia mộ" đến khi máy chủ xác nhận. */
-    suspend fun purge(note: NoteEntity): Boolean {
-        if (note.userId != auth.uid) return false
-        val done = db.withTransaction {
-            val current = dao.getById(note.userId, note.id) ?: return@withTransaction false
-            if (!current.isDeleted || current.isPurged) return@withTransaction false
-            if (current.version == 0L) {
-                // Chưa từng lên máy chủ: chỉ cần xóa trên máy.
-                dao.upsert(current.copy(isPurged = true, dirty = false))
-                dao.dropPurged(note.userId)
-            } else {
-                dao.upsert(current.copy(isPurged = true, title = "", content = "", reminderAt = null, dirty = true))
+    suspend fun purge(note: NoteEntity): Boolean = purge(listOf(note)) == 1
+
+    /** Xóa vĩnh viễn nhiều ghi chú trong một transaction; trả về số ghi chú đã xóa. */
+    suspend fun purge(notes: List<NoteEntity>): Int {
+        val uid = auth.uid
+        val count = db.withTransaction {
+            var done = 0
+            var dropLocal = false
+            for (note in notes) {
+                if (note.userId != uid) continue
+                val current = dao.getById(uid, note.id) ?: continue
+                if (!current.isDeleted || current.isPurged) continue
+                if (current.version == 0L) {
+                    // Chưa từng lên máy chủ: chỉ cần xóa trên máy.
+                    dao.upsert(current.copy(isPurged = true, dirty = false))
+                    dropLocal = true
+                } else {
+                    dao.upsert(current.copy(isPurged = true, title = "", content = "", reminderAt = null, dirty = true))
+                }
+                done++
             }
-            true
+            if (dropLocal) dao.dropPurged(uid)
+            done
         }
-        if (done) onChanged()
-        return done
+        if (count > 0) onChanged()
+        return count
+    }
+
+    /** Xóa vĩnh viễn ghi chú nằm trong thùng rác quá [TrashPolicy.DAYS] ngày (cả khi không có tài khoản/offline). */
+    suspend fun purgeExpired(now: Long = System.currentTimeMillis()): Int {
+        val expired = dao.expiredTrash(auth.uid, TrashPolicy.cutoff(now))
+        return if (expired.isEmpty()) 0 else purge(expired)
     }
 
     /** Chuyển mọi ghi chú trong thư mục [from] sang thư mục [to] (null = không thư mục). */
