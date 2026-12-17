@@ -4,7 +4,8 @@ const https = require('node:https');
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadEnv } = require('./config/env');
-const { createPool, pingDb } = require('./config/db');
+const { createPool, pingDb, withTransaction } = require('./config/db');
+const { purgeExpiredTrash, TRASH_DAYS } = require('./services/notes.service');
 const { createGoogleVerifier } = require('./auth/google');
 const { createTokenService } = require('./auth/tokens');
 const { createApp } = require('./app');
@@ -62,6 +63,16 @@ function createServer(env = loadEnv()) {
   return { app, server, gemini, pool, env, tokens, verifyGoogle };
 }
 
+/** Dọn Thùng rác quá 30 ngày: lúc khởi động rồi mỗi 6 giờ. Lỗi chỉ ghi log, không làm sập server. */
+function scheduleTrashPurge(pool) {
+  const run = () =>
+    purgeExpiredTrash(pool, withTransaction)
+      .then((n) => n && console.log(`[Thùng rác] Đã xóa vĩnh viễn ${n} ghi chú quá ${TRASH_DAYS} ngày`))
+      .catch((err) => console.error('[Thùng rác] Lỗi dọn tự động:', err.message));
+  run();
+  setInterval(run, 6 * 60 * 60 * 1000).unref();
+}
+
 function buildAppOptions({ env, pool, tokens, verifyGoogle }) {
   return { trustProxy: env.trustProxy, pgPool: pool, tokens, verifyGoogle };
 }
@@ -97,6 +108,7 @@ function main() {
     if (pool) {
       const dbStatus = await pingDb(pool);
       console.log(dbStatus.ok ? '[OK] Đã kết nối PostgreSQL' : `[!] Lỗi PostgreSQL: ${dbStatus.message}`);
+      scheduleTrashPurge(pool);
     } else {
       console.log('[!] Chưa cấu hình DATABASE_URL (các API ghi chú/đồng bộ sẽ trả 503)');
     }

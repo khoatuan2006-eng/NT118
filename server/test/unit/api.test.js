@@ -109,3 +109,18 @@ test('Body sai JSON và API không tồn tại', async () => {
   const res = await fetch(`${base}/api/khong-co`);
   assert.equal(res.status, 404);
 });
+
+test('AI ở /api/v1/ai/* giống /api/*, tóm tắt có các kiểu', async () => {
+  const chat = await post('/api/v1/ai/chat', { message: 'Xin chào' });
+  assert.equal(chat.status, 200);
+  assert.ok(chat.body.reply);
+
+  const guide = await post('/api/v1/ai/summarize', { content: 'Nội dung', style: 'study_guide' });
+  assert.equal(guide.status, 200);
+  assert.match(calls.at(-1).prompt, /đề cương ôn tập/);
+  await post('/api/v1/ai/summarize', { content: 'Nội dung', style: 'brief' });
+  assert.match(calls.at(-1).prompt, /2–3 câu/);
+  await post('/api/summarize', { content: 'Nội dung' });
+  assert.match(calls.at(-1).prompt, /gạch đầu dòng/, 'mặc định như cũ cho app bản hiện tại');
+  assert.equal((await post('/api/v1/ai/summarize', { content: 'x', style: 'dai' })).status, 400);
+});
