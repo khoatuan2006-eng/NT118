@@ -1,43 +1,68 @@
 package com.example.notecraft.data.sync
 
+import com.example.notecraft.data.local.FolderEntity
 import com.example.notecraft.data.local.NoteEntity
-import java.nio.ByteBuffer
-import java.security.MessageDigest
+import com.example.notecraft.data.remote.FolderData
+import com.example.notecraft.data.remote.NoteData
+import com.example.notecraft.data.remote.Pulled
+import com.example.notecraft.data.remote.SyncChange
 import java.util.UUID
 
-// So sánh được cả tài liệu Firestore cũ chưa có trường phiên bản.
-internal fun NoteEntity.fingerprint(): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    for (text in listOf(title, content, category)) {
-        val bytes = text.toByteArray(Charsets.UTF_8)
-        digest.update(ByteBuffer.allocate(4).putInt(bytes.size).array())
-        digest.update(bytes)
-    }
-    digest.update(ByteBuffer.allocate(18).putLong(createdAt).putLong(updatedAt)
-        .put(if (pinned) 1 else 0).put(if (isDeleted) 1 else 0).array())
-    return digest.digest().joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
-}
+/*
+ * Quy tắc đồng bộ phía app (không phụ thuộc Android để test được bằng JUnit).
+ * Máy chủ quyết định xung đột theo version (xem server/src/services/sync.service.js);
+ * app chỉ gửi bản mới nhất của các dòng dirty và nhận lại mọi thay đổi sau cursor.
+ */
 
-internal enum class PushAction { WRITE, ADOPT, KEEP_BOTH }
+internal fun NoteEntity.toChange() = SyncChange(
+    kind = "note", id = id, baseVersion = version, deleted = isDeleted, purged = isPurged,
+    data = NoteData(title, content, folderId, pinned, reminderAt, createdAt, updatedAt),
+)
 
-internal fun decidePush(local: NoteEntity, remote: NoteEntity?): PushAction {
-    if (remote == null) return PushAction.WRITE
-    require(local.id == remote.id && local.userId == remote.userId)
-    val revision = remote.fingerprint()
+internal fun FolderEntity.toChange() = SyncChange(
+    kind = "folder", id = id, baseVersion = version, deleted = isDeleted,
+    data = FolderData(name, colorHex, createdAt, updatedAt),
+)
+
+internal fun Pulled.toNote(uid: String) = NoteEntity(
+    id = id, userId = uid, title = title.orEmpty(), content = content.orEmpty(), folderId = folderId,
+    pinned = pinned == true, createdAt = createdAt ?: 0, updatedAt = updatedAt ?: 0,
+    isDeleted = deleted == true, isPurged = purged == true, dirty = false, version = version,
+    reminderAt = reminderAt,
+)
+
+internal fun Pulled.toFolder(uid: String) = FolderEntity(
+    id = id, userId = uid, name = name.orEmpty(), colorHex = colorHex, createdAt = createdAt ?: 0,
+    updatedAt = updatedAt ?: 0, isDeleted = deleted == true, dirty = false, version = version,
+)
+
+/**
+ * Kết quả của máy chủ cho một dòng đã gửi.
+ * - [current] = dòng trên máy lúc nhận kết quả. Nếu khác [sent] thì người dùng vừa sửa tiếp
+ *   trong lúc gửi: giữ dirty để lần sau gửi tiếp, chỉ cập nhật version máy chủ đã nhận.
+ * - "conflict"/"kept": máy chủ giữ bản của nó (sẽ có trong pulled), bản trên máy thôi chờ gửi.
+ * - "gone": ghi chú đã bị xóa vĩnh viễn ở máy khác, xóa luôn trên máy (trả về null).
+ */
+internal fun NoteEntity.afterPush(current: NoteEntity?, status: String, version: Long?): NoteEntity? {
+    current ?: return null
+    if (status == "gone") return null
+    val confirmed = version ?: current.version
     return when {
-        revision == local.fingerprint() -> PushAction.ADOPT
-        revision == local.baseHash -> PushAction.WRITE
-        local.isDeleted -> PushAction.ADOPT // Không xóa bản người khác vừa sửa.
-        else -> PushAction.KEEP_BOTH
+        current != this -> if (status == "applied") current.copy(version = confirmed) else current
+        status == "rejected" -> current.copy(dirty = false)
+        else -> current.copy(dirty = false, version = confirmed)
     }
 }
 
+internal fun FolderEntity.afterPush(current: FolderEntity?, version: Long?): FolderEntity? {
+    current ?: return null
+    val confirmed = version ?: current.version
+    return if (current != this) current.copy(version = confirmed) else current.copy(dirty = false, version = confirmed)
+}
+
+/** Bản sao khi trình soạn thảo lưu đè lên nội dung vừa được đồng bộ về từ máy khác. */
 internal fun NoteEntity.conflictCopy() = copy(
     id = UUID.randomUUID().toString(),
     title = "Bản sao xung đột · " + title.ifBlank { "Không tiêu đề" },
-    baseHash = "", dirty = true, reminderAt = null,
-)
-
-internal fun NoteEntity.acceptRemote(previous: NoteEntity?) = copy(
-    baseHash = fingerprint(), dirty = false, reminderAt = if (isDeleted) null else previous?.reminderAt,
+    version = 0, dirty = true, reminderAt = null, isDeleted = false, isPurged = false,
 )

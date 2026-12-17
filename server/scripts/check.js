@@ -10,7 +10,7 @@ async function check() {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   function send(path, token) {
-    const read = ['/api/health', '/api/ping', '/api/notes'].includes(path);
+    const read = ['/api/health', '/api/ping', '/api/v1/users/me'].includes(path);
     return new Promise((resolve, reject) => {
       const req = request(
         {
@@ -34,7 +34,7 @@ async function check() {
   }
   try {
     assert.equal((await send('/api/ping')).body.name, 'NoteCraft');
-    assert.ok([401, 503].includes((await send('/api/notes')).status));
+    assert.ok([401, 503].includes((await send('/api/v1/users/me')).status));
     const health = await send('/api/health');
     assert.equal(health.status, 200);
     assert.equal(health.body.authRequired, !gemini.mock);

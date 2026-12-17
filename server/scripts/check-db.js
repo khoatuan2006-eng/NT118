@@ -1,28 +1,26 @@
-const { randomUUID } = require('node:crypto');
-const { configuredFirebase } = require('../src/index');
+// Kiểm tra kết nối PostgreSQL và phiên bản schema: npm run check:db
+const { loadEnv } = require('../src/config/env');
+const { createPool, pingDb } = require('../src/config/db');
 
-async function check() {
-  const { db, ready } = configuredFirebase();
-  if (!db) throw Error('project');
+async function main() {
+  const env = loadEnv();
+  if (!env.databaseUrl) throw new Error('Thiếu DATABASE_URL trong .env');
+  const pool = createPool(env.databaseUrl, { ssl: env.dbSsl });
   try {
-    // Verify access without reading any existing notes or writing test data.
-    await ready();
-    await db.collection('users').doc(randomUUID()).get();
+    const status = await pingDb(pool);
+    if (!status.ok) throw new Error(status.message);
+    const applied = await pool
+      .query('SELECT version FROM schema_migrations ORDER BY version')
+      .catch(() => ({ rows: [] }));
     console.log(
-      'OK: Node.js đọc được Firestore (' +
-        (process.env.FIRESTORE_EMULATOR_HOST ? 'emulator' : 'cloud') +
-        ').',
+      '[OK] PostgreSQL. Migration đã chạy:',
+      applied.rows.map((r) => r.version).join(', ') || '(chưa có, chạy npm run db:migrate)',
     );
   } finally {
-    await db.terminate();
+    await pool.end();
   }
 }
-
-check().catch((err) => {
-  console.error(
-    err.message === 'project'
-      ? 'Thiếu FIREBASE_PROJECT_ID.'
-      : 'Chưa đọc được Firestore. Kiểm tra GOOGLE_APPLICATION_CREDENTIALS, project và quyền IAM.',
-  );
+main().catch((err) => {
+  console.error('[!]', err.message);
   process.exitCode = 1;
 });

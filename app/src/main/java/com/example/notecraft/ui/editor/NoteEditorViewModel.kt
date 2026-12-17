@@ -52,7 +52,7 @@ class NoteEditorViewModel(
     var content by mutableStateOf(TextFieldValue(""))
         private set
     // Ghi chú mới tạo từ trong một thư mục thì nằm sẵn trong thư mục đó.
-    var category by mutableStateOf(if (noteId == null) handle.get<String>("folder").orEmpty() else "")
+    var folderId by mutableStateOf(if (noteId == null) handle.get<String>("folder")?.takeIf(String::isNotBlank) else null)
         private set
     var pinned by mutableStateOf(false)
         private set
@@ -76,7 +76,7 @@ class NoteEditorViewModel(
                 saved = it
                 title = it.title
                 content = TextFieldValue(it.content)
-                category = it.category
+                folderId = it.folderId
                 pinned = it.pinned
                 reminderAt = it.reminderAt
                 observeReminder(it.id)
@@ -103,7 +103,7 @@ class NoteEditorViewModel(
         title = value
         scheduleSave()
     }
-    fun onCategoryChange(value: String) { category = value; scheduleSave() }
+    fun onFolderChange(value: String?) { folderId = value; scheduleSave() }
     fun togglePin() { pinned = !pinned; scheduleSave() }
 
     fun onContentChange(value: TextFieldValue) {
@@ -172,13 +172,13 @@ class NoteEditorViewModel(
         val text = content.text
         if (base == null && title.isBlank() && text.isBlank()) return null
         if (base != null && base.title == title.trim() && base.content == text &&
-            base.category == category.trim() && base.pinned == pinned
+            base.folderId == folderId && base.pinned == pinned
         ) return base
 
         val note = (base ?: NoteEntity(userId = owner)).copy(
             title = title.trim(),
             content = text,
-            category = category.trim(),
+            folderId = folderId,
             pinned = pinned,
         )
         container.notes.save(note).also { saved = it }
