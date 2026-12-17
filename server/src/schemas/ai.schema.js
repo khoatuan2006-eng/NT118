@@ -18,7 +18,11 @@ const aiSchemas = {
     history,
     note: z.strictObject({ title, content: z.string().max(20000).optional() }).nullish(),
   }),
-  summarize: z.strictObject({ title, content: text(20000) }),
+  summarize: z.strictObject({
+    title,
+    content: text(20000),
+    style: z.enum(['bullet_points', 'brief', 'study_guide']).default('bullet_points'),
+  }),
   explain: z.strictObject({ latex: text(4000), context: z.string().max(200).trim().nullish() }),
 };
 

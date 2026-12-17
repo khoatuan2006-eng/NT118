@@ -4,6 +4,7 @@ const helmet = require('helmet');
 const { aiRoutes } = require('./routes/ai.routes');
 const { syncRoutes } = require('./routes/sync.routes');
 const { authRoutes } = require('./routes/auth.routes');
+const { notesRoutes } = require('./routes/notes.routes');
 const { ApiError } = require('./errors');
 const { handleError } = require('./middleware/errors');
 const { pingDb } = require('./config/db');
@@ -69,9 +70,12 @@ function createApp(gemini, options = {}) {
   const v1 = { db: pgDb, tokens: options.tokens, verifyGoogle: options.verifyGoogle };
   app.use('/api/v1', authRoutes({ ...v1, perIp: options.authPerIp, perMinute: options.authPerMinute }));
   app.use('/api/v1', syncRoutes(v1));
+  app.use('/api/v1', notesRoutes(v1));
 
-  // AI (Gemini) giữ đường dẫn /api/* cũ
-  app.use('/api', aiRoutes(gemini, options));
+  // AI (Gemini): /api/v1/ai/* là đường dẫn chính, /api/* giữ cho app bản cũ. Một router nên chung giới hạn tần suất.
+  const ai = aiRoutes(gemini, options);
+  app.use('/api/v1/ai', ai);
+  app.use('/api', ai);
 
   app.use((req, res, next) => next(new ApiError(404, 'NOT_FOUND', 'Không tìm thấy API')));
   app.use(handleError);
