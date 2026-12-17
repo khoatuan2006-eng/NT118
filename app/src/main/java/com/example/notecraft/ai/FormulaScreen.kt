@@ -125,11 +125,11 @@ private val SNIPPETS = listOf(
  * Nhập công thức bằng viết tay (LiteRT, offline) hoặc chụp ảnh (CameraX + LiteRT, offline);
  * ô LaTeX luôn gõ/sửa được, kèm hàng mẫu chèn nhanh tại con trỏ.
  * Sau khi nhận dạng: tô vàng ký hiệu mô hình không chắc, cho sửa tay, xem trước,
- * nhờ Gemini kiểm tra hoặc giải thích (cần máy chủ), rồi chèn vào ghi chú.
+ * nhờ AI sửa lỗi nhận dạng hoặc giải thích công thức (Gemini qua máy chủ của nhóm), rồi chèn vào ghi chú.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
+fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit, noteTitle: String? = null) {
     val vm: FormulaViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -289,7 +289,31 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
 
             if (state.recognizing) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
 
-            state.result?.takeIf { it.tokens.isNotEmpty() }?.let { RecognizedCard(it) }
+            // Sửa lỗi bằng AI nằm ngay trong thẻ kết quả, cạnh các ký hiệu tô vàng mà nó dựa vào.
+            state.result?.takeIf { it.tokens.isNotEmpty() }?.let { res ->
+                RecognizedCard(
+                    res,
+                    fixing = state.checking,
+                    canFix = state.latex.isNotBlank() && !state.checking,
+                    onFix = vm::checkWithGemini,
+                )
+            }
+
+            state.suggestion?.let { s ->
+                WhiteCard(border = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) {
+                    Text("AI đề xuất sửa thành", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Spacer(Modifier.height(6.dp))
+                    SelectionContainer { Text(s, fontFamily = FontFamily.Monospace) }
+                    MarkdownText("$$\n$s\n$$", Modifier.fillMaxWidth())
+                    Text("AI chỉ thấy chuỗi LaTeX, không thấy ảnh: hãy so với công thức bạn viết trước khi dùng.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow {
+                        TextButton(onClick = vm::acceptSuggestion) { Text("Dùng bản này") }
+                        TextButton(onClick = vm::dismissSuggestion) { Text("Giữ bản của tôi") }
+                    }
+                }
+            }
+
 
             if (BuildConfig.DEBUG && showModelView) state.modelView?.let { bmp ->
                 Column {
@@ -339,37 +363,19 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
                 else Text("Công thức hiển thị ở đây", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            // Gemini (cần máy chủ của nhóm)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                OutlinedButton(onClick = vm::checkWithGemini, enabled = state.latex.isNotBlank() && !state.checking) {
-                    if (state.checking) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-                    Text("Gemini kiểm tra")
-                }
-                OutlinedButton(onClick = vm::explain, enabled = state.latex.isNotBlank() && !state.explaining) {
-                    if (state.explaining) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-                    Text("Giải thích")
-                }
-            }
-
-            state.suggestion?.let { s ->
-                WhiteCard(border = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) {
-                    Text("Gemini đề xuất sửa thành", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Spacer(Modifier.height(6.dp))
-                    SelectionContainer { Text(s, fontFamily = FontFamily.Monospace) }
-                    MarkdownText("$$\n$s\n$$", Modifier.fillMaxWidth())
-                    Text("Gemini chỉ thấy chuỗi LaTeX, không thấy ảnh: hãy so với công thức bạn viết trước khi dùng.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow {
-                        TextButton(onClick = vm::acceptSuggestion) { Text("Dùng bản này") }
-                        TextButton(onClick = vm::dismissSuggestion) { Text("Giữ bản của tôi") }
-                    }
-                }
+            // Học/hiểu công thức: nút phụ, cần mạng (Gemini qua máy chủ của nhóm). Gửi kèm tiêu đề ghi chú làm ngữ cảnh.
+            OutlinedButton(
+                onClick = { vm.explain(noteTitle) },
+                enabled = state.latex.isNotBlank() && !state.explaining,
+            ) {
+                if (state.explaining) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
+                Text("Giải thích công thức bằng AI")
             }
 
             state.explanation?.let { text ->
                 WhiteCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Giải thích (Gemini)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("AI giải thích", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = vm::dismissExplanation) { Icon(Icons.Filled.Close, contentDescription = "Đóng") }
                     }
@@ -398,7 +404,12 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit) {
 
 /** Kết quả mô hình, tô vàng các ký hiệu có xác suất thấp để người dùng kiểm tra đúng chỗ. */
 @Composable
-private fun RecognizedCard(res: FormulaRecognizer.Result) {
+private fun RecognizedCard(
+    res: FormulaRecognizer.Result,
+    fixing: Boolean = false,
+    canFix: Boolean = true,
+    onFix: () -> Unit = {},
+) {
     val low = FormulaRecognizer.Result.LOW_CONFIDENCE
     val nLow = res.confidences.count { it < low }
     WhiteCard {
@@ -421,9 +432,17 @@ private fun RecognizedCard(res: FormulaRecognizer.Result) {
         Spacer(Modifier.height(6.dp))
         Text(
             if (nLow == 0) "Mô hình khá chắc chắn với mọi ký hiệu."
-            else "$nLow ký hiệu tô vàng: mô hình không chắc, hãy kiểm tra hoặc nhờ Gemini kiểm tra.",
+            else "$nLow ký hiệu tô vàng: mô hình không chắc. Sửa tay trong ô LaTeX hoặc nhờ AI sửa.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(Spacing.sm))
+        // Có ký hiệu không chắc: AI là bước nên làm tiếp (nút nổi bật). Không có: chỉ là lựa chọn kiểm tra lại.
+        val label: @Composable () -> Unit = {
+            if (fixing) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
+            Text(if (nLow > 0) "Sửa lỗi bằng AI" else "Nhờ AI kiểm tra lại")
+        }
+        if (nLow > 0) FilledTonalButton(onClick = onFix, enabled = canFix) { label() }
+        else TextButton(onClick = onFix, enabled = canFix) { label() }
     }
 }
 
