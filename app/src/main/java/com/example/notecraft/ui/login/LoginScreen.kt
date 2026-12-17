@@ -1,5 +1,17 @@
 package com.example.notecraft.ui.login
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.example.notecraft.ui.theme.Spacing
 import android.app.Activity
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -123,86 +135,122 @@ fun LoginScreen(onDone: () -> Unit) {
 
     LaunchedEffect(vm.done) { if (vm.done) onDone() }
 
-    Box(
+    // Nền gradient tối: đổi icon thanh trạng thái/điều hướng sang màu sáng khi ở màn này,
+    // trả lại icon tối (theo theme sáng của app) khi rời đi.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = view.context.findActivity()?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        bars?.isAppearanceLightStatusBars = false
+        bars?.isAppearanceLightNavigationBars = false
+        onDispose {
+            bars?.isAppearanceLightStatusBars = true
+            bars?.isAppearanceLightNavigationBars = true
+        }
+    }
+
+    val colors = MaterialTheme.colorScheme
+    // Nền gradient thương hiệu; chữ trắng trên nền này đạt ≥5:1 ở mọi điểm của gradient.
+    // Column cuộn được + Spacer(weight) thay cho hai khối định vị độc lập, để màn thấp,
+    // xoay ngang hoặc cỡ chữ lớn không làm nội dung chồng lên nút đăng nhập.
+    Column(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Indigo600, Violet600, Indigo900)))
+            .background(Brush.verticalGradient(listOf(colors.primary, colors.secondary, colors.onPrimaryContainer)))
             .systemBarsPadding()
-            .padding(24.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Spacing.xl, vertical = Spacing.lg),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            Modifier
-                .align(Alignment.Center)
-                .padding(bottom = 80.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Spacer(Modifier.weight(1f))
+        Surface(
+            color = PureWhite.copy(alpha = 0.16f),
+            shape = CircleShape,
+            border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.28f)),
         ) {
-            Surface(
-                color = PureWhite.copy(alpha = 0.16f),
-                shape = CircleShape,
-                border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.28f)),
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_logo),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(CircleShape)
-                        .padding(20.dp),
-                )
-            }
-            Spacer(Modifier.height(22.dp))
-            Text(
-                "NoteCraft",
-                style = MaterialTheme.typography.headlineLarge,
-                color = PureWhite,
-                fontWeight = FontWeight.Bold,
+            Image(
+                painter = painterResource(R.drawable.ic_logo),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(96.dp)
+                    .clip(CircleShape)
+                    .padding(20.dp),
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Không gian ghi chú thông minh với Markdown, công thức toán và trợ lý AI",
-                style = MaterialTheme.typography.bodyLarge,
-                color = PureWhite.copy(alpha = 0.86f),
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(20.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FeaturePill("Markdown & LaTeX")
-                FeaturePill("AI Công thức")
-                FeaturePill("Đồng bộ Cloud")
-            }
         }
-
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Spacer(Modifier.height(Spacing.xl))
+        Text(
+            "NoteCraft",
+            style = MaterialTheme.typography.headlineLarge,
+            color = PureWhite,
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        Text(
+            "Không gian ghi chú thông minh với Markdown, công thức toán và trợ lý AI",
+            style = MaterialTheme.typography.bodyLarge,
+            color = PureWhite.copy(alpha = 0.9f),
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(Spacing.lg))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            vm.error?.let {
-                Text(it, color = Color(0xFFFFCDD2), textAlign = TextAlign.Center)
-            }
-            Button(
-                onClick = { context.findActivity()?.let(vm::signInWithGoogle) },
-                enabled = !vm.loading,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = Indigo900),
+            FeaturePill("Markdown & LaTeX")
+            FeaturePill("AI Công thức")
+            FeaturePill("Đồng bộ Cloud")
+        }
+        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(Spacing.xxl))
+
+        vm.error?.let {
+            // Thẻ lỗi nền sáng: đọc rõ trên mọi vị trí của gradient, TalkBack tự đọc khi xuất hiện.
+            Surface(
+                color = colors.errorContainer,
+                contentColor = colors.onErrorContainer,
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
+                    .padding(bottom = Spacing.md)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
             ) {
-                if (vm.loading) {
-                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Indigo600)
-                } else {
-                    Text("Đăng nhập với Google", fontWeight = FontWeight.SemiBold)
-                }
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                )
             }
-            TextButton(onClick = vm::continueAsGuest, enabled = !vm.loading) {
-                Text("Dùng không cần tài khoản", color = PureWhite.copy(alpha = 0.92f))
+        }
+        Button(
+            onClick = { context.findActivity()?.let(vm::signInWithGoogle) },
+            enabled = !vm.loading,
+            shape = MaterialTheme.shapes.medium,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = PureWhite,
+                contentColor = colors.onPrimaryContainer,
+                disabledContainerColor = PureWhite.copy(alpha = 0.7f),
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp),
+        ) {
+            if (vm.loading) {
+                CircularProgressIndicator(
+                    Modifier.size(22.dp).semantics { contentDescription = "Đang đăng nhập" },
+                    strokeWidth = 2.dp,
+                    color = colors.primary,
+                )
+            } else {
+                Text("Đăng nhập với Google", style = MaterialTheme.typography.titleSmall)
             }
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        TextButton(
+            onClick = vm::continueAsGuest,
+            enabled = !vm.loading,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text("Dùng không cần tài khoản", color = PureWhite)
         }
     }
 }
@@ -211,14 +259,14 @@ fun LoginScreen(onDone: () -> Unit) {
 private fun FeaturePill(label: String) {
     Surface(
         color = PureWhite.copy(alpha = 0.14f),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.large,
         border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.22f)),
     ) {
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
             color = PureWhite,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = Spacing.md, vertical = 6.dp),
         )
     }
 }

@@ -35,13 +35,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.notecraft.R
-import com.example.notecraft.ui.theme.Indigo600
-import com.example.notecraft.ui.theme.Violet600
+import androidx.compose.material3.MaterialTheme
 import kotlinx.coroutines.delay
 
 private enum class AssistantFrame(val label: String, val durationMs: Long) {
     Icon("", 4400), Question("Việc gì khó", 1550), Answer("Có tôi lo", 2100)
 }
+
+private const val INTRO_LOOPS = 2
 
 @Composable
 fun AssistantButton(onClick: () -> Unit) {
@@ -54,12 +55,15 @@ fun AssistantButton(onClick: () -> Unit) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             frame = AssistantFrame.Icon
             if (!iconOnly && ValueAnimator.areAnimatorsEnabled()) {
-                while (true) {
+                // Chạy giới thiệu 2 vòng rồi dừng ở biểu tượng: chuyển động tự chạy liên tục
+                // làm phân tán chú ý (WCAG 2.2.2, Nielsen #8). Mở lại màn hình sẽ chạy lại.
+                repeat(INTRO_LOOPS) {
                     for (step in AssistantFrame.entries) {
                         frame = step
                         delay(step.durationMs)
                     }
                 }
+                frame = AssistantFrame.Icon
             }
         }
     }
@@ -82,7 +86,7 @@ fun AssistantButton(onClick: () -> Unit) {
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(vertical = 6.dp)
                 .clip(CircleShape)
-                .background(Brush.horizontalGradient(listOf(Indigo600, Violet600)))
+                .background(Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)))
                 .clearAndSetSemantics { contentDescription = "Mở trợ lý AI" },
             contentAlignment = Alignment.Center,
         ) {

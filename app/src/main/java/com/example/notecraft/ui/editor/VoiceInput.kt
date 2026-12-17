@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.TextFieldValue
 import com.example.notecraft.R
+import androidx.compose.material3.MaterialTheme
 import com.example.notecraft.util.insert
 
 internal fun TextFieldValue.insertSpeech(result: String): TextFieldValue {
@@ -57,7 +58,7 @@ internal fun VoiceInput(enabled: Boolean, onInsert: (String) -> Unit) {
             message("Hãy kiểm tra quyền micro của dịch vụ nhận dạng giọng nói.")
         }
     }) {
-        Icon(painterResource(R.drawable.ic_note_mic), "Nhập bằng giọng nói", tint = com.example.notecraft.ui.theme.Indigo600)
+        Icon(painterResource(R.drawable.ic_note_mic), "Nhập bằng giọng nói", tint = MaterialTheme.colorScheme.primary)
     }
 
     transcript?.let { phrase ->

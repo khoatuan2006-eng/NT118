@@ -58,32 +58,32 @@ fun ReminderDialog(
 
     when (step) {
         CHOOSE -> ModalBottomSheet(
-            onDismissRequest = onDismiss, containerColor = Color.White,
+            onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
                 Text("Nhắc ôn tập", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text(reminderAt?.let { "Lần tới · ${NoteText.formatTime(it)}" } ?: "Chọn thời điểm ôn lại ghi chú này",
-                    color = Color(0xff64748b), modifier = Modifier.padding(vertical = 8.dp))
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((minutes, label) in listOf(1 to "1 phút", 15 to "15 phút", 60 to "1 giờ")) {
                         AssistChip(onClick = { onPick(listOf(System.currentTimeMillis() + minutes * 60_000L)) },
                             label = { Text(label) })
                     }
                 }
-                androidx.compose.material3.Surface(onClick = { step = SPACED }, color = Color(0xffefedff),
+                androidx.compose.material3.Surface(onClick = { step = SPACED }, color = MaterialTheme.colorScheme.primaryContainer,
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Ôn tập ngắt quãng", fontWeight = FontWeight.SemiBold, color = Color(0xff4338ca))
-                        Text("Sau 1, 3 và 7 ngày · Chọn giờ ôn", style = MaterialTheme.typography.bodyMedium, color = Color(0xff514a86))
+                        Text("Ôn tập ngắt quãng", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("Sau 1, 3 và 7 ngày · Chọn giờ ôn", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
                 Option("Tối mai lúc 20:00") { onPick(listOf(ReminderScheduler.daysFromNow(1))) }
                 Option("Chọn ngày và giờ…") { step = DATE }
                 if (reminderAt != null) TextButton(onClick = onCancelReminder) { Text("Tắt lịch nhắc", color = MaterialTheme.colorScheme.error) }
                 Text("Lịch lưu trên thiết bị này. Chế độ tiết kiệm pin có thể làm thông báo đến muộn.",
-                    style = MaterialTheme.typography.bodySmall, color = Color(0xff64748b))
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 

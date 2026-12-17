@@ -1,5 +1,14 @@
 package com.example.notecraft.ui.notes
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.graphics.Color
+import com.example.notecraft.ui.components.EmptyState
+import com.example.notecraft.ui.theme.Spacing
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -67,13 +76,6 @@ import com.example.notecraft.R
 import com.example.notecraft.data.Folder
 import com.example.notecraft.data.FolderRepository
 import com.example.notecraft.ui.theme.FolderPalette
-import com.example.notecraft.ui.theme.Indigo600
-import com.example.notecraft.ui.theme.PureWhite
-import com.example.notecraft.ui.theme.Slate100
-import com.example.notecraft.ui.theme.Slate200
-import com.example.notecraft.ui.theme.Slate50
-import com.example.notecraft.ui.theme.Slate500
-import com.example.notecraft.ui.theme.Slate900
 import com.example.notecraft.ui.theme.folderTone
 import kotlinx.coroutines.launch
 
@@ -83,7 +85,7 @@ internal fun FolderIcon(color: Int?, modifier: Modifier = Modifier.size(22.dp)) 
     Icon(
         painterResource(if (color == null) R.drawable.ic_folder_open else R.drawable.ic_folder),
         contentDescription = null,
-        tint = if (color == null) Slate500 else folderTone(color).content,
+        tint = if (color == null) MaterialTheme.colorScheme.onSurfaceVariant else folderTone(color).content,
         modifier = modifier,
     )
 }
@@ -94,7 +96,7 @@ internal fun FolderTag(name: String, color: Int, onClick: (() -> Unit)? = null) 
     val tone = folderTone(color)
     Surface(
         color = tone.container,
-        shape = RoundedCornerShape(8.dp),
+        shape = MaterialTheme.shapes.extraSmall,
         onClick = onClick ?: {},
         enabled = onClick != null,
     ) {
@@ -126,6 +128,7 @@ internal fun folderError(result: FolderRepository.Result): String? = when (resul
  * Hộp thoại tạo/sửa thư mục: tên + chọn màu, có xem trước.
  * [onSave] trả về lỗi để hiện ngay dưới ô nhập (null = đã lưu, đóng hộp thoại).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FolderDialog(
     initial: Folder?,
@@ -147,7 +150,7 @@ internal fun FolderDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         icon = { FolderIcon(color, Modifier.size(32.dp)) },
         title = { Text(if (initial == null) "Thư mục mới" else "Sửa thư mục") },
         text = {
@@ -163,22 +166,31 @@ internal fun FolderDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
-                Text("Màu", style = MaterialTheme.typography.labelLarge, color = Slate500)
+                Text("Màu", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Vùng chạm 48dp (M3) dù chấm màu chỉ 36dp; xuống dòng khi dialog hẹp hoặc chữ to.
+                FlowRow(Modifier.selectableGroup()) {
                     FolderPalette.forEachIndexed { index, tone ->
                         val picked = index == color
                         Box(
                             Modifier
-                                .size(30.dp)
+                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
-                                .background(tone.content)
-                                .border(if (picked) 3.dp else 0.dp, if (picked) Slate900.copy(alpha = 0.25f) else tone.content, CircleShape)
-                                .clickable(role = Role.RadioButton) { color = index }
-                                .semantics { contentDescription = tone.name; selected = picked },
+                                .selectable(selected = picked, role = Role.RadioButton) { color = index }
+                                .semantics { contentDescription = tone.name },
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (picked) Icon(Icons.Filled.Check, null, tint = PureWhite, modifier = Modifier.size(18.dp))
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .border(if (picked) 2.dp else 0.dp, if (picked) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape)
+                                    .padding(if (picked) 3.dp else 0.dp)
+                                    .clip(CircleShape)
+                                    .background(tone.content),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (picked) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
@@ -210,7 +222,7 @@ internal fun FolderPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = PureWhite,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
     ) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
             Text(
@@ -226,18 +238,18 @@ internal fun FolderPickerSheet(
                     PickerRow(folder.color, folder.name, folder.count, folder.id == current) { onPick(folder.id) }
                 }
                 item {
-                    HorizontalDivider(Modifier.padding(vertical = 6.dp, horizontal = 12.dp), color = Slate200)
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp, horizontal = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(MaterialTheme.shapes.medium)
                             .clickable { creating = true }
                             .padding(horizontal = 12.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(painterResource(R.drawable.ic_folder_add), null, tint = Indigo600, modifier = Modifier.size(22.dp))
+                        Icon(painterResource(R.drawable.ic_folder_add), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(16.dp))
-                        Text("Thư mục mới", color = Indigo600, fontWeight = FontWeight.Medium)
+                        Text("Thư mục mới", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -261,8 +273,8 @@ private fun PickerRow(color: Int?, name: String, count: Int?, selected: Boolean,
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) Slate100 else PureWhite)
+            .clip(MaterialTheme.shapes.medium)
+            .background(if (selected) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLowest)
             .clickable(onClick = onClick)
             .semantics { this.selected = selected }
             .padding(horizontal = 12.dp, vertical = 14.dp),
@@ -272,10 +284,10 @@ private fun PickerRow(color: Int?, name: String, count: Int?, selected: Boolean,
         Spacer(Modifier.width(16.dp))
         Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-        if (count != null) Text("$count", style = MaterialTheme.typography.labelMedium, color = Slate500)
+        if (count != null) Text("$count", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (selected) {
             Spacer(Modifier.width(8.dp))
-            Icon(Icons.Filled.Check, "Đang chọn", tint = Indigo600, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.Check, "Đang chọn", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -297,10 +309,10 @@ internal fun FoldersScreen(
     var deleting by remember { mutableStateOf<Folder?>(null) }
 
     Scaffold(
-        containerColor = Slate50,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Slate50),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Quay lại") }
                 },
@@ -315,45 +327,34 @@ internal fun FoldersScreen(
         floatingActionButton = {
             if (folders.isNotEmpty()) ExtendedFloatingActionButton(
                 onClick = { creating = true },
-                containerColor = Indigo600,
-                contentColor = PureWhite,
-                shape = RoundedCornerShape(16.dp),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 icon = { Icon(painterResource(R.drawable.ic_folder_add), null) },
                 text = { Text("Thư mục mới", fontWeight = FontWeight.SemiBold) },
             )
         },
     ) { padding ->
         if (folders.isEmpty()) {
-            Column(
-                Modifier.padding(padding).fillMaxSize().padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Surface(color = folderTone(5).container, shape = RoundedCornerShape(24.dp)) {
-                    FolderIcon(5, Modifier.padding(18.dp).size(36.dp))
-                }
-                Spacer(Modifier.height(16.dp))
-                Text("Sắp xếp ghi chú theo môn học", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Tạo thư mục như Giải tích, Tiếng Anh… rồi chuyển ghi chú vào bằng cách nhấn giữ ghi chú.",
-                    style = MaterialTheme.typography.bodyMedium, color = Slate500, textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(20.dp))
-                androidx.compose.material3.Button(
-                    onClick = { creating = true },
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Indigo600),
-                ) {
-                    Icon(painterResource(R.drawable.ic_folder_add), null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Tạo thư mục đầu tiên")
-                }
-            }
+            EmptyState(
+                icon = painterResource(R.drawable.ic_folder),
+                title = "Sắp xếp ghi chú theo môn học",
+                body = "Tạo thư mục như Giải tích, Tiếng Anh… rồi chuyển ghi chú vào bằng cách nhấn giữ ghi chú.",
+                container = folderTone(5).container,
+                tint = folderTone(5).content,
+                modifier = Modifier.padding(padding),
+                action = {
+                    androidx.compose.material3.Button(onClick = { creating = true }) {
+                        Icon(painterResource(R.drawable.ic_folder_add), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(Spacing.sm))
+                        Text("Tạo thư mục đầu tiên")
+                    }
+                },
+            )
         } else {
             LazyColumn(
                 Modifier.padding(padding).fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.xs, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 items(folders, key = { it.id }) { folder ->
                     FolderCard(folder, onOpen = { onOpen(folder.id) },
@@ -380,7 +381,7 @@ internal fun FoldersScreen(
     deleting?.let { folder ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            containerColor = PureWhite,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             title = { Text("Xóa thư mục \"${folder.name}\"?") },
             text = {
                 Text(
@@ -389,7 +390,10 @@ internal fun FoldersScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { onDelete(folder); deleting = null }) { Text("Xóa thư mục") }
+                TextButton(
+                    onClick = { onDelete(folder); deleting = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Xóa thư mục") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Hủy") } },
         )
@@ -403,12 +407,12 @@ private fun FolderCard(folder: Folder, onOpen: () -> Unit, onEdit: () -> Unit, o
     Surface(
         onClick = onOpen,
         color = tone.container,
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.large,
         border = BorderStroke(1.dp, tone.content.copy(alpha = 0.08f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(color = PureWhite.copy(alpha = 0.7f), shape = RoundedCornerShape(12.dp)) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.7f), shape = MaterialTheme.shapes.small) {
                 FolderIcon(folder.color, Modifier.padding(9.dp).size(26.dp))
             }
             Spacer(Modifier.width(14.dp))
@@ -416,15 +420,18 @@ private fun FolderCard(folder: Folder, onOpen: () -> Unit, onEdit: () -> Unit, o
                 Text(folder.name, style = MaterialTheme.typography.titleMedium, color = tone.content,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (folder.count == 0) "Trống" else "${folder.count} ghi chú",
-                    style = MaterialTheme.typography.bodySmall, color = tone.content.copy(alpha = 0.75f))
+                    style = MaterialTheme.typography.bodySmall, color = tone.content)
             }
             Box {
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Filled.MoreVert, "Tùy chọn thư mục ${folder.name}", tint = tone.content)
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = PureWhite) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
                     DropdownMenuItem(text = { Text("Đổi tên và màu") }, onClick = { menu = false; onEdit() })
-                    DropdownMenuItem(text = { Text("Xóa thư mục") }, onClick = { menu = false; onDelete() })
+                    DropdownMenuItem(
+                        text = { Text("Xóa thư mục", color = MaterialTheme.colorScheme.error) },
+                        onClick = { menu = false; onDelete() },
+                    )
                 }
             }
         }

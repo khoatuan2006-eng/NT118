@@ -1,5 +1,19 @@
 package com.example.notecraft.ui.chat
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.notecraft.ui.theme.Spacing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,8 +82,10 @@ fun ChatScreen(onBack: () -> Unit, onInsert: ((String) -> Unit)?) {
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
@@ -82,6 +98,8 @@ fun ChatScreen(onBack: () -> Unit, onInsert: ((String) -> Unit)?) {
                             vm.note?.let { "Về ghi chú: ${NoteText.displayTitle(it.title)}" } ?: "Hỏi đáp chung",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
@@ -107,8 +125,8 @@ fun ChatScreen(onBack: () -> Unit, onInsert: ((String) -> Unit)?) {
                 } else {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(Spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.md),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(vm.messages, key = { it.id }) { message ->
@@ -116,10 +134,14 @@ fun ChatScreen(onBack: () -> Unit, onInsert: ((String) -> Unit)?) {
                         }
                         if (vm.loading) {
                             item(key = "loading") {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(Spacing.sm))
                                     Text(
-                                        "  Gemini đang trả lời…",
+                                        "Gemini đang trả lời…",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -133,22 +155,25 @@ fun ChatScreen(onBack: () -> Unit, onInsert: ((String) -> Unit)?) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Bottom,
+                    .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
                     value = vm.input,
                     onValueChange = { vm.input = it },
                     placeholder = { Text("Hỏi về công thức, khái niệm…") },
                     maxLines = 4,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { vm.send() }),
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(
+                Spacer(Modifier.width(Spacing.sm))
+                // Hành động chính của màn hình: nút đặc màu primary, 48dp.
+                FilledIconButton(
                     onClick = { vm.send() },
                     enabled = vm.input.isNotBlank() && !vm.loading,
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Gửi")
                 }
@@ -166,13 +191,15 @@ private fun Welcome(vm: ChatViewModel) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AssistantIcon(Modifier.padding(bottom = 12.dp).size(48.dp))
-        Text("Xin chào! Mình là trợ lý học tập.", style = MaterialTheme.typography.titleMedium)
+        AssistantIcon(Modifier.padding(bottom = Spacing.md).size(48.dp))
+        Text("Xin chào! Mình là trợ lý học tập.", style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() })
         Text(
             if (vm.hasNote) "Mình đọc được ghi chú này, cứ hỏi về nội dung trong đó."
             else "Hỏi mình về công thức, khái niệm hoặc bài tập bạn đang học.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.lg),
         )
         if (vm.hasNote) {
             AssistChip(onClick = vm::summarize, label = { Text("Tóm tắt ghi chú") })
@@ -201,27 +228,32 @@ private fun Bubble(message: ChatMessage, onInsert: ((String) -> Unit)?) {
         message.fromUser -> MaterialTheme.colorScheme.primaryContainer
         else -> MaterialTheme.colorScheme.surfaceContainerLow
     }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val maxBubble = maxWidth * 0.85f
     Column(Modifier.fillMaxWidth(), horizontalAlignment = alignment) {
+        // Bong bóng người dùng co theo nội dung (tối đa 85%), câu trả lời AI dùng hết chiều ngang để đọc công thức.
         Surface(
             color = color,
-            shape = RoundedCornerShape(16.dp),
-            tonalElevation = if (message.fromUser || message.isError) 0.dp else 1.dp,
-            modifier = Modifier.fillMaxWidth(if (message.fromUser) 0.85f else 1f),
+            shape = MaterialTheme.shapes.medium,
+            border = if (message.fromUser || message.isError) null
+                else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = if (message.fromUser) Modifier.widthIn(max = maxBubble) else Modifier.fillMaxWidth(),
         ) {
             if (message.fromUser || message.isError) {
                 Text(
                     message.text,
                     color = if (message.isError) MaterialTheme.colorScheme.onErrorContainer
                     else MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(Spacing.md),
                 )
             } else {
                 // Câu trả lời của Gemini là Markdown + LaTeX nên hiển thị bằng MarkdownText
-                MarkdownText(message.text, Modifier.padding(12.dp))
+                MarkdownText(message.text, Modifier.padding(Spacing.md))
             }
         }
         if (!message.fromUser && !message.isError && onInsert != null) {
             TextButton(onClick = { onInsert(message.text) }) { Text("Chèn vào ghi chú") }
         }
+    }
     }
 }

@@ -1,5 +1,10 @@
 package com.example.notecraft.ui.notes
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import com.example.notecraft.ui.components.EmptyState
+import com.example.notecraft.ui.theme.Spacing
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -14,8 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.notecraft.ui.theme.Slate50
 import com.example.notecraft.util.NoteText
+import androidx.compose.material3.MaterialTheme
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -26,10 +31,11 @@ internal fun TrashScreen(vm: NoteListViewModel, uid: String, onBack: () -> Unit)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     Scaffold(
-        containerColor = Slate50,
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = { Text("Thùng rác (${notes.size})") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -40,26 +46,44 @@ internal fun TrashScreen(vm: NoteListViewModel, uid: String, onBack: () -> Unit)
         },
     ) { padding ->
         if (notes.isEmpty()) {
-            Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Thùng rác trống", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            EmptyState(
+                icon = rememberVectorPainter(Icons.Filled.Delete),
+                title = "Thùng rác trống",
+                body = "Ghi chú bạn xóa sẽ nằm ở đây để có thể khôi phục.",
+                modifier = Modifier.padding(padding),
+            )
         } else LazyColumn(
             Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            item { Text("Ghi chú khôi phục sẽ trở về danh sách chính. Bạn cần đặt lại lời nhắc nếu có.",
-                style = MaterialTheme.typography.bodyMedium) }
+            item {
+                Text(
+                    "Ghi chú khôi phục sẽ trở về danh sách chính. Bạn cần đặt lại lời nhắc nếu có.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             items(notes, key = { it.id }) { note ->
-                Surface(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.lg, bottom = Spacing.xs)) {
                         Text(NoteText.displayTitle(note.title), style = MaterialTheme.typography.titleMedium,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (note.content.isNotBlank()) Text(note.content.take(200),
-                            maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = Spacing.sm))
+                        // Trích đoạn giống danh sách chính (bỏ cú pháp Markdown/LaTeX thô).
+                        val snippet = NoteText.snippet(note.content, max = 160)
+                        if (snippet.isNotEmpty()) Text(snippet,
+                            maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = Spacing.xs, end = Spacing.sm))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(DateFormat.format("dd/MM/yyyy · HH:mm", note.updatedAt).toString(),
-                                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             TextButton(onClick = {
                                 scope.launch {
                                     val ok = vm.restore(note)
