@@ -67,7 +67,9 @@ function loadEnv(source = process.env) {
     trustProxy: parseTrustProxy(data.TRUST_PROXY, data.TLS_MODE),
     databaseUrl: data.DATABASE_URL || null,
     dbSsl: data.DB_SSL,
-    googleClientIds: data.GOOGLE_CLIENT_IDS.split(',').map((id) => id.trim()).filter(Boolean),
+    googleClientIds: data.GOOGLE_CLIENT_IDS.split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
     jwtSecret: data.JWT_SECRET || null,
     accessTtlSeconds: data.ACCESS_TOKEN_TTL_SECONDS,
     refreshTtlDays: data.REFRESH_TOKEN_TTL_DAYS,

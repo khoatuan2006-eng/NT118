@@ -47,7 +47,11 @@ async function setup(t) {
     return { status: res.status, data };
   };
   const login = async (deviceName) =>
-    (await call('/api/v1/auth/google', { body: { idToken: 'google-token-' + sub.padEnd(20, '0'), deviceName } })).data;
+    (
+      await call('/api/v1/auth/google', {
+        body: { idToken: 'google-token-' + sub.padEnd(20, '0'), deviceName },
+      })
+    ).data;
   return { call, login, uid, pool };
 }
 
@@ -56,13 +60,24 @@ const note = (id, baseVersion, data = {}, extra = {}) => ({
   kind: 'note',
   id,
   baseVersion,
-  data: { title: 'Giải tích', content: 'Tích phân $$\\int x dx$$', folderId: null, pinned: false, createdAt: now, updatedAt: now, ...data },
+  data: {
+    title: 'Giải tích',
+    content: 'Tích phân $$\\int x dx$$',
+    folderId: null,
+    pinned: false,
+    createdAt: now,
+    updatedAt: now,
+    ...data,
+  },
   ...extra,
 });
 
 test('Đăng nhập Google, xoay vòng refresh token và phát hiện dùng lại', { skip: !DB_URL }, async (t) => {
   const { call, login } = await setup(t);
-  assert.equal((await call('/api/v1/auth/google', { body: { idToken: 'google-token-sai-hoan-toan' } })).status, 401);
+  assert.equal(
+    (await call('/api/v1/auth/google', { body: { idToken: 'google-token-sai-hoan-toan' } })).status,
+    401,
+  );
 
   const first = await login('A13');
   assert.ok(first.accessToken && first.refreshToken);
@@ -73,7 +88,11 @@ test('Đăng nhập Google, xoay vòng refresh token và phát hiện dùng lạ
   assert.equal(me.status, 200);
   assert.deepEqual(me.data.stats, { activeNotes: 0, trashedNotes: 0, folders: 0 });
 
-  const renamed = await call('/api/v1/users/me', { method: 'PATCH', token: first.accessToken, body: { displayName: 'Khoa' } });
+  const renamed = await call('/api/v1/users/me', {
+    method: 'PATCH',
+    token: first.accessToken,
+    body: { displayName: 'Khoa' },
+  });
   assert.equal(renamed.data.displayName, 'Khoa');
   assert.equal((await login('A13')).user.displayName, 'Khoa', 'đăng nhập lại không ghi đè tên đã đặt');
 
@@ -85,93 +104,142 @@ test('Đăng nhập Google, xoay vòng refresh token và phát hiện dùng lạ
   const reused = await call('/api/v1/auth/refresh', { body: { refreshToken: first.refreshToken } });
   assert.equal(reused.status, 401);
   assert.equal(reused.data.code, 'REFRESH_REUSED');
-  assert.equal((await call('/api/v1/auth/refresh', { body: { refreshToken: rotated.data.refreshToken } })).status, 401);
+  assert.equal(
+    (await call('/api/v1/auth/refresh', { body: { refreshToken: rotated.data.refreshToken } })).status,
+    401,
+  );
 
   const again = await login('A13');
   assert.equal((await call('/api/v1/auth/logout', { token: again.accessToken, body: {} })).status, 204);
-  assert.equal((await call('/api/v1/auth/refresh', { body: { refreshToken: again.refreshToken } })).status, 401);
+  assert.equal(
+    (await call('/api/v1/auth/refresh', { body: { refreshToken: again.refreshToken } })).status,
+    401,
+  );
 });
 
-test('Đồng bộ hai máy: tạo, kéo về, xung đột, xóa thư mục, thùng rác, xóa vĩnh viễn', { skip: !DB_URL }, async (t) => {
-  const { call, login } = await setup(t);
-  const a = (await login('Máy A')).accessToken;
-  const b = (await login('Máy B')).accessToken;
-  const sync = async (token, since, changes = [], limit) =>
-    (await call('/api/v1/sync', { token, body: { since, changes, ...(limit && { limit }) } })).data;
+test(
+  'Đồng bộ hai máy: tạo, kéo về, xung đột, xóa thư mục, thùng rác, xóa vĩnh viễn',
+  { skip: !DB_URL },
+  async (t) => {
+    const { call, login } = await setup(t);
+    const a = (await login('Máy A')).accessToken;
+    const b = (await login('Máy B')).accessToken;
+    const sync = async (token, since, changes = [], limit) =>
+      (await call('/api/v1/sync', { token, body: { since, changes, ...(limit && { limit }) } })).data;
 
-  // Máy A tạo thư mục + ghi chú trong thư mục
-  const folderId = randomUUID();
-  const noteId = randomUUID();
-  const r1 = await sync(a, 0, [
-    note(noteId, 0, { folderId, reminderAt: now + 3600_000 }),
-    { kind: 'folder', id: folderId, baseVersion: 0, data: { name: 'Toán', colorHex: '#4F46E5', createdAt: now, updatedAt: now } },
-  ]);
-  assert.deepEqual(r1.results.map((r) => [r.kind, r.status, r.version]), [
-    ['folder', 'applied', 1],
-    ['note', 'applied', 1],
-  ]);
-  assert.equal(r1.pulled.length, 2);
-  const pulledNote = r1.pulled.find((p) => p.kind === 'note');
-  assert.equal(pulledNote.folderId, folderId, 'thư mục được tạo trước nên ghi chú giữ được folderId');
-  assert.equal(pulledNote.reminderAt, now + 3600_000);
+    // Máy A tạo thư mục + ghi chú trong thư mục
+    const folderId = randomUUID();
+    const noteId = randomUUID();
+    const r1 = await sync(a, 0, [
+      note(noteId, 0, { folderId, reminderAt: now + 3600_000 }),
+      {
+        kind: 'folder',
+        id: folderId,
+        baseVersion: 0,
+        data: { name: 'Toán', colorHex: '#4F46E5', createdAt: now, updatedAt: now },
+      },
+    ]);
+    assert.deepEqual(
+      r1.results.map((r) => [r.kind, r.status, r.version]),
+      [
+        ['folder', 'applied', 1],
+        ['note', 'applied', 1],
+      ],
+    );
+    assert.equal(r1.pulled.length, 2);
+    const pulledNote = r1.pulled.find((p) => p.kind === 'note');
+    assert.equal(pulledNote.folderId, folderId, 'thư mục được tạo trước nên ghi chú giữ được folderId');
+    assert.equal(pulledNote.reminderAt, now + 3600_000);
 
-  // Gửi lại y hệt (mạng rớt): không tạo bản sao, không tăng version
-  const retry = await sync(a, r1.cursor, [note(noteId, 0, { folderId, reminderAt: now + 3600_000 })]);
-  assert.equal(retry.results[0].status, 'applied');
-  assert.equal(retry.results[0].version, 1);
-  assert.equal(retry.pulled.length, 0);
+    // Gửi lại y hệt (mạng rớt): không tạo bản sao, không tăng version
+    const retry = await sync(a, r1.cursor, [note(noteId, 0, { folderId, reminderAt: now + 3600_000 })]);
+    assert.equal(retry.results[0].status, 'applied');
+    assert.equal(retry.results[0].version, 1);
+    assert.equal(retry.pulled.length, 0);
 
-  // Máy B lấy toàn bộ theo trang 1 bản ghi
-  const p1 = await sync(b, 0, [], 1);
-  assert.equal(p1.pulled.length, 1);
-  assert.equal(p1.hasMore, true);
-  const p2 = await sync(b, p1.cursor, [], 1);
-  assert.equal(p2.pulled[0].id, noteId);
-  const bCursor = p2.cursor;
+    // Máy B lấy toàn bộ theo trang 1 bản ghi
+    const p1 = await sync(b, 0, [], 1);
+    assert.equal(p1.pulled.length, 1);
+    assert.equal(p1.hasMore, true);
+    const p2 = await sync(b, p1.cursor, [], 1);
+    assert.equal(p2.pulled[0].id, noteId);
+    const bCursor = p2.cursor;
 
-  // A sửa (version 1 → 2), B sửa từ version 1 → xung đột: giữ bản A, bản B thành ghi chú mới
-  const r2 = await sync(a, r1.cursor, [note(noteId, 1, { folderId, content: 'Bản của máy A' })]);
-  assert.equal(r2.results[0].version, 2);
-  const r3 = await sync(b, bCursor, [note(noteId, 1, { folderId, content: 'Bản của máy B' })]);
-  assert.equal(r3.results[0].status, 'conflict');
-  const copy = r3.pulled.find((p) => p.id === r3.results[0].copyId);
-  assert.equal(copy.content, 'Bản của máy B');
-  assert.equal(copy.conflictOf, noteId);
-  assert.match(copy.title, /bản xung đột/);
-  assert.equal(r3.pulled.find((p) => p.id === noteId).content, 'Bản của máy A');
+    // A sửa (version 1 → 2), B sửa từ version 1 → xung đột: giữ bản A, bản B thành ghi chú mới
+    const r2 = await sync(a, r1.cursor, [note(noteId, 1, { folderId, content: 'Bản của máy A' })]);
+    assert.equal(r2.results[0].version, 2);
+    const r3 = await sync(b, bCursor, [note(noteId, 1, { folderId, content: 'Bản của máy B' })]);
+    assert.equal(r3.results[0].status, 'conflict');
+    const copy = r3.pulled.find((p) => p.id === r3.results[0].copyId);
+    assert.equal(copy.content, 'Bản của máy B');
+    assert.equal(copy.conflictOf, noteId);
+    assert.match(copy.title, /bản xung đột/);
+    assert.equal(r3.pulled.find((p) => p.id === noteId).content, 'Bản của máy A');
 
-  // B chỉ đổi ghim từ bản cũ nhưng nội dung giống server: gộp, không tạo bản sao
-  const r4 = await sync(b, r3.cursor, [note(noteId, 1, { folderId, content: 'Bản của máy A', pinned: true })]);
-  assert.equal(r4.results[0].status, 'applied');
-  assert.equal(r4.pulled.find((p) => p.id === noteId).pinned, true);
+    // B chỉ đổi ghim từ bản cũ nhưng nội dung giống server: gộp, không tạo bản sao
+    const r4 = await sync(b, r3.cursor, [
+      note(noteId, 1, { folderId, content: 'Bản của máy A', pinned: true }),
+    ]);
+    assert.equal(r4.results[0].status, 'applied');
+    assert.equal(r4.pulled.find((p) => p.id === noteId).pinned, true);
 
-  // A xóa thư mục: ghi chú trong thư mục chuyển về "không thư mục"
-  const r5 = await sync(a, r2.cursor, [
-    { kind: 'folder', id: folderId, baseVersion: 1, deleted: true, data: { name: 'Toán', colorHex: '#4F46E5', createdAt: now, updatedAt: now + 1 } },
-  ]);
-  const movedNotes = r5.pulled.filter((p) => p.kind === 'note' && p.folderId === null);
-  assert.ok(movedNotes.some((p) => p.id === noteId) && movedNotes.some((p) => p.id === copy.id));
+    // A xóa thư mục: ghi chú trong thư mục chuyển về "không thư mục"
+    const r5 = await sync(a, r2.cursor, [
+      {
+        kind: 'folder',
+        id: folderId,
+        baseVersion: 1,
+        deleted: true,
+        data: { name: 'Toán', colorHex: '#4F46E5', createdAt: now, updatedAt: now + 1 },
+      },
+    ]);
+    const movedNotes = r5.pulled.filter((p) => p.kind === 'note' && p.folderId === null);
+    assert.ok(movedNotes.some((p) => p.id === noteId) && movedNotes.some((p) => p.id === copy.id));
 
-  // Tên thư mục trùng (không phân biệt hoa thường) được đổi thành "Tên (2)"
-  const r6 = await sync(a, r5.cursor, [
-    { kind: 'folder', id: randomUUID(), baseVersion: 0, data: { name: 'Lý', colorHex: null, createdAt: now, updatedAt: now } },
-    { kind: 'folder', id: randomUUID(), baseVersion: 0, data: { name: 'lý', colorHex: null, createdAt: now, updatedAt: now } },
-  ]);
-  assert.deepEqual(r6.pulled.filter((p) => p.kind === 'folder').map((p) => p.name).sort(), ['Lý', 'lý (2)']);
+    // Tên thư mục trùng (không phân biệt hoa thường) được đổi thành "Tên (2)"
+    const r6 = await sync(a, r5.cursor, [
+      {
+        kind: 'folder',
+        id: randomUUID(),
+        baseVersion: 0,
+        data: { name: 'Lý', colorHex: null, createdAt: now, updatedAt: now },
+      },
+      {
+        kind: 'folder',
+        id: randomUUID(),
+        baseVersion: 0,
+        data: { name: 'lý', colorHex: null, createdAt: now, updatedAt: now },
+      },
+    ]);
+    assert.deepEqual(
+      r6.pulled
+        .filter((p) => p.kind === 'folder')
+        .map((p) => p.name)
+        .sort(),
+      ['Lý', 'lý (2)'],
+    );
 
-  // Thùng rác rồi xóa vĩnh viễn: còn "bia mộ" để máy khác xóa theo, nội dung đã bị xóa sạch
-  const current = r5.pulled.find((p) => p.id === noteId);
-  const r7 = await sync(a, r6.cursor, [note(noteId, current.version, { content: current.content, pinned: true }, { deleted: true })]);
-  assert.equal(r7.pulled[0].deleted, true);
-  const r8 = await sync(a, r7.cursor, [note(noteId, r7.results[0].version, {}, { deleted: true, purged: true })]);
-  assert.equal(r8.pulled[0].purged, true);
-  assert.equal(r8.pulled[0].content, '');
-  // Máy cũ sửa ghi chú đã xóa vĩnh viễn: báo "gone"
-  assert.equal((await sync(b, r4.cursor, [note(noteId, 3, { content: 'muộn' })])).results[0].status, 'gone');
+    // Thùng rác rồi xóa vĩnh viễn: còn "bia mộ" để máy khác xóa theo, nội dung đã bị xóa sạch
+    const current = r5.pulled.find((p) => p.id === noteId);
+    const r7 = await sync(a, r6.cursor, [
+      note(noteId, current.version, { content: current.content, pinned: true }, { deleted: true }),
+    ]);
+    assert.equal(r7.pulled[0].deleted, true);
+    const r8 = await sync(a, r7.cursor, [
+      note(noteId, r7.results[0].version, {}, { deleted: true, purged: true }),
+    ]);
+    assert.equal(r8.pulled[0].purged, true);
+    assert.equal(r8.pulled[0].content, '');
+    // Máy cũ sửa ghi chú đã xóa vĩnh viễn: báo "gone"
+    assert.equal(
+      (await sync(b, r4.cursor, [note(noteId, 3, { content: 'muộn' })])).results[0].status,
+      'gone',
+    );
 
-  const me = await call('/api/v1/users/me', { token: a });
-  assert.deepEqual(me.data.stats, { activeNotes: 1, trashedNotes: 0, folders: 2 });
-});
+    const me = await call('/api/v1/users/me', { token: a });
+    assert.deepEqual(me.data.stats, { activeNotes: 1, trashedNotes: 0, folders: 2 });
+  },
+);
 
 test('Ảnh: lưu theo tên file, chỉ chủ sở hữu đọc được', { skip: !DB_URL }, async (t) => {
   const { call, login } = await setup(t);
@@ -181,7 +249,12 @@ test('Ảnh: lưu theo tên file, chỉ chủ sở hữu đọc được', { ski
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]);
   const name = randomUUID() + '.jpg';
   const put = (n, body = jpeg, tk = token) =>
-    call('/api/v1/photos/' + n, { method: 'PUT', token: tk, body, headers: { 'Content-Type': 'image/jpeg' } });
+    call('/api/v1/photos/' + n, {
+      method: 'PUT',
+      token: tk,
+      body,
+      headers: { 'Content-Type': 'image/jpeg' },
+    });
 
   assert.equal((await put(name)).status, 201);
   assert.equal((await put(name)).status, 200, 'tải lại cùng ảnh không lỗi');
@@ -191,6 +264,10 @@ test('Ảnh: lưu theo tên file, chỉ chủ sở hữu đọc được', { ski
 
   const res = await call('/api/v1/photos/' + name, { token });
   assert.equal(res.status, 200);
-  assert.equal((await call('/api/v1/photos/' + name, { token: otherToken })).status, 404, 'người khác không đọc được');
+  assert.equal(
+    (await call('/api/v1/photos/' + name, { token: otherToken })).status,
+    404,
+    'người khác không đọc được',
+  );
   assert.equal((await call('/api/v1/photos/' + randomUUID() + '.jpg', { token })).status, 404);
 });

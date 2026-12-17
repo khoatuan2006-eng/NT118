@@ -53,7 +53,11 @@ function createTokenService({ secret, accessTtlSeconds = 900, refreshTtlDays = 3
 
   function newRefreshToken() {
     const token = randomBytes(32).toString('base64url');
-    return { refreshToken: token, refreshHash: sha256(token), refreshExpiresAt: now() + refreshTtlDays * 86400_000 };
+    return {
+      refreshToken: token,
+      refreshHash: sha256(token),
+      refreshExpiresAt: now() + refreshTtlDays * 86400_000,
+    };
   }
 
   return { signAccess, verifyAccess, newRefreshToken, hashRefresh: sha256 };
