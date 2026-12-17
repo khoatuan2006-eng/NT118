@@ -1,5 +1,11 @@
 package com.example.notecraft.ai
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
 import android.graphics.PointF
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -27,10 +33,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
-import com.example.notecraft.ui.theme.PureWhite
-import com.example.notecraft.ui.theme.Slate200
-import com.example.notecraft.ui.theme.Slate500
-import com.example.notecraft.ui.theme.Slate900
 
 /** Các nét đã vẽ, mỗi nét là danh sách điểm (giống ink của MathWriting). */
 class InkState {
@@ -50,13 +52,16 @@ class InkState {
 @Composable
 fun HandwritingPad(ink: InkState, onStrokeEnd: () -> Unit, modifier: Modifier = Modifier) {
     val current = remember { mutableStateListOf<Offset>() }
-    val shape = RoundedCornerShape(16.dp)
+    val shape = MaterialTheme.shapes.medium
+    val colors = MaterialTheme.colorScheme
+    val inkColor = colors.onSurface
+    val guideColor = colors.outlineVariant
 
     Box(
         modifier
             .clipToBounds()
-            .background(PureWhite, shape)
-            .border(1.dp, Slate200, shape)
+            .background(colors.surfaceContainerLowest, shape)
+            .border(1.dp, colors.outline, shape)
             .pointerInput(ink) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -80,7 +85,7 @@ fun HandwritingPad(ink: InkState, onStrokeEnd: () -> Unit, modifier: Modifier = 
             Text(
                 "Viết công thức vào đây",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Slate500.copy(alpha = 0.6f),
+                color = colors.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.Center),
             )
         }
@@ -88,18 +93,31 @@ fun HandwritingPad(ink: InkState, onStrokeEnd: () -> Unit, modifier: Modifier = 
             val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
             fun draw(points: List<Offset>) {
                 if (points.isEmpty()) return
-                if (points.size == 1) { drawCircle(Slate900, radius = 1.5.dp.toPx(), center = points[0]); return }
+                if (points.size == 1) { drawCircle(inkColor, radius = 1.5.dp.toPx(), center = points[0]); return }
                 val path = Path().apply {
                     moveTo(points[0].x, points[0].y)
                     for (i in 1 until points.size) lineTo(points[i].x, points[i].y)
                 }
-                drawPath(path, Slate900, style = stroke)
+                drawPath(path, inkColor, style = stroke)
             }
             ink.strokes.forEach { draw(it) }
             draw(current)
             // đường kẻ mờ gợi ý viết trên một hàng
-            drawLine(Color(0x11000000), Offset(16.dp.toPx(), size.height * 0.72f),
+            drawLine(guideColor, Offset(16.dp.toPx(), size.height * 0.72f),
                 Offset(size.width - 16.dp.toPx(), size.height * 0.72f), strokeWidth = 1.dp.toPx())
         }
     }
+}
+
+// ---------- Preview ----------
+@Preview(name = "Bảng viết tay", showBackground = true, widthDp = 360)
+@Composable
+private fun HandwritingPadPreview() = PreviewSurface {
+    val ink = remember {
+        InkState().apply {
+            strokes.add(List(20) { Offset(60f + it * 12f, 160f - (it % 5) * 14f) })
+            strokes.add(listOf(Offset(330f, 120f), Offset(380f, 200f)))
+        }
+    }
+    HandwritingPad(ink, onStrokeEnd = {}, modifier = Modifier.fillMaxWidth().height(220.dp))
 }

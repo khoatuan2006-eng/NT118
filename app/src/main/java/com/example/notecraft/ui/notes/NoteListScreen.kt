@@ -1,5 +1,16 @@
 package com.example.notecraft.ui.notes
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import com.example.notecraft.ui.components.EmptyState
+import com.example.notecraft.ui.components.LoadingState
+import com.example.notecraft.ui.theme.Spacing
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -105,19 +116,10 @@ import com.example.notecraft.data.FolderRepository
 import com.example.notecraft.data.local.NoteEntity
 import com.example.notecraft.ui.appContainer
 import com.example.notecraft.ui.components.AssistantButton
-import com.example.notecraft.ui.theme.Amber
-import com.example.notecraft.ui.theme.Indigo50
-import com.example.notecraft.ui.theme.Indigo600
-import com.example.notecraft.ui.theme.Indigo900
-import com.example.notecraft.ui.theme.PureWhite
-import com.example.notecraft.ui.theme.Slate100
-import com.example.notecraft.ui.theme.Slate200
-import com.example.notecraft.ui.theme.Slate50
-import com.example.notecraft.ui.theme.Slate500
-import com.example.notecraft.ui.theme.Slate900
 import com.example.notecraft.ui.theme.folderTone
 import com.example.notecraft.util.NoteText
 import kotlinx.coroutines.CoroutineScope
+import com.example.notecraft.ui.theme.PinnedTint
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -190,7 +192,7 @@ fun NoteListScreen(
         drawerContent = {
             // Ngăn kéo hẹp (~3/4 màn hình) để vẫn thấy danh sách phía sau.
             ModalDrawerSheet(
-                drawerContainerColor = Slate50,
+                drawerContainerColor = MaterialTheme.colorScheme.background,
                 drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
                 modifier = Modifier.width(280.dp),
             ) {
@@ -211,11 +213,11 @@ fun NoteListScreen(
         },
     ) {
         Scaffold(
-            containerColor = Slate50,
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 Column {
                     TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = Slate50),
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                         navigationIcon = {
                             IconButton(onClick = { scope.launch { drawer.open() } }) {
                                 Icon(Icons.Filled.Menu, contentDescription = "Mở thư mục và menu")
@@ -238,7 +240,7 @@ fun NoteListScreen(
                                 Text(
                                     (if (loadedNotes == null) "" else "${notes.size} ghi chú · ") + (user?.email ?: "Lưu trên máy"),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Slate500,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -250,14 +252,14 @@ fun NoteListScreen(
                                 Icon(
                                     painterResource(if (isGrid) R.drawable.ic_view_list else R.drawable.ic_view_grid),
                                     contentDescription = if (isGrid) "Xem dạng danh sách" else "Xem dạng lưới",
-                                    tint = Slate500,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Box {
                                 IconButton(onClick = { menuOpen = true }) {
                                     Icon(Icons.Filled.MoreVert, contentDescription = "Thêm")
                                 }
-                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = PureWhite) {
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
                                     DropdownMenuItem(
                                         text = { Text("Nhập file .md") },
                                         leadingIcon = { Icon(painterResource(R.drawable.ic_upload_file), null) },
@@ -286,9 +288,8 @@ fun NoteListScreen(
             floatingActionButton = {
                 ExtendedFloatingActionButton(
                     onClick = { onNewNote(category) },
-                    shape = RoundedCornerShape(16.dp),
-                    containerColor = Indigo600,
-                    contentColor = PureWhite,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                     text = { Text("Ghi chú mới", fontWeight = FontWeight.SemiBold) },
                 )
@@ -315,25 +316,26 @@ fun NoteListScreen(
                 }
 
                 when {
-                    loadedNotes == null -> Unit
-                    notes.isEmpty() -> EmptyState(
+                    loadedNotes == null -> LoadingState("Đang tải ghi chú")
+                    notes.isEmpty() -> NotesEmptyState(
                         searching = query.isNotBlank(),
                         folder = current?.name,
                         onNew = { onNewNote(category) },
                     )
+                    // Cột tự thích ứng (tối thiểu 150dp): 2 cột trên điện thoại từ 360dp, 3–5 cột trên máy tính bảng/màn ngang.
                     isGrid -> LazyVerticalStaggeredGrid(
-                        columns = StaggeredGridCells.Fixed(2),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalItemSpacing = 10.dp,
+                        columns = StaggeredGridCells.Adaptive(150.dp),
+                        contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm, bottom = 96.dp),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                        verticalItemSpacing = Spacing.md,
                     ) {
                         items(notes, key = { it.id }) { note ->
                             NoteCardItem(note, compact = true, folderOf, vm, snackbar, onOpenNote, scope) { moving = note }
                         }
                     }
                     else -> LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.md),
                     ) {
                         items(notes, key = { it.id }) { note ->
                             NoteCardItem(note, compact = false, folderOf, vm, snackbar, onOpenNote, scope) { moving = note }
@@ -371,25 +373,25 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
     TextField(
         value = query,
         onValueChange = onChange,
-        placeholder = { Text("Tìm ghi chú, công thức…", color = Slate500) },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Slate500) },
+        placeholder = { Text("Tìm ghi chú, công thức…", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         trailingIcon = {
             if (query.isNotEmpty()) {
                 IconButton(onClick = { onChange("") }) {
-                    Icon(Icons.Filled.Clear, contentDescription = "Xóa tìm kiếm", tint = Slate500)
+                    Icon(Icons.Filled.Clear, contentDescription = "Xóa tìm kiếm", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },
         singleLine = true,
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = Slate100,
-            unfocusedContainerColor = Slate100,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
             disabledIndicatorColor = Color.Transparent,
         ),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = 6.dp),
     )
 }
 
@@ -403,14 +405,14 @@ private fun FolderFilterChip(label: String, color: Int?, selected: Boolean, onCl
         leadingIcon = if (tone != null) {
             { Box(Modifier.size(10.dp).clip(CircleShape).background(tone.content)) }
         } else null,
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.small,
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = PureWhite,
-            selectedContainerColor = tone?.container ?: Indigo50,
-            selectedLabelColor = tone?.content ?: Indigo900,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            selectedContainerColor = tone?.container ?: MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = tone?.content ?: MaterialTheme.colorScheme.onPrimaryContainer,
         ),
         border = FilterChipDefaults.filterChipBorder(
-            enabled = true, selected = selected, borderColor = Slate200, selectedBorderColor = Color.Transparent,
+            enabled = true, selected = selected, borderColor = MaterialTheme.colorScheme.outlineVariant, selectedBorderColor = Color.Transparent,
         ),
     )
 }
@@ -433,9 +435,9 @@ private fun DrawerContent(
     var expanded by rememberSaveable { mutableStateOf(true) }
     val arrow by animateFloatAsState(if (expanded) 0f else -90f, label = "folders-arrow")
     val itemColors = NavigationDrawerItemDefaults.colors(
-        selectedContainerColor = Indigo50,
-        selectedTextColor = Indigo900,
-        selectedIconColor = Indigo600,
+        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        selectedIconColor = MaterialTheme.colorScheme.primary,
         unselectedContainerColor = Color.Transparent,
     )
     val itemPadding = Modifier.padding(horizontal = 12.dp)
@@ -443,13 +445,13 @@ private fun DrawerContent(
     Column(Modifier.fillMaxSize()) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Row(Modifier.padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(color = Indigo600, shape = RoundedCornerShape(12.dp)) {
-                Icon(painterResource(R.drawable.ic_notification), null, tint = PureWhite, modifier = Modifier.padding(8.dp).size(22.dp))
+            Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(12.dp)) {
+                Icon(painterResource(R.drawable.ic_notification), null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(8.dp).size(22.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column {
-                Text("NoteCraft", style = MaterialTheme.typography.titleLarge, color = Slate900)
-                Text(email ?: "Chưa đăng nhập · lưu trên máy", style = MaterialTheme.typography.bodySmall, color = Slate500,
+                Text("NoteCraft", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(email ?: "Chưa đăng nhập · lưu trên máy", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -472,7 +474,7 @@ private fun DrawerContent(
             modifier = itemPadding,
         )
 
-        HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp), color = Slate200)
+        HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
         Row(
             Modifier
@@ -483,12 +485,12 @@ private fun DrawerContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Filled.KeyboardArrowDown, if (expanded) "Thu gọn thư mục" else "Mở rộng thư mục",
-                tint = Slate500, modifier = Modifier.rotate(arrow))
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.rotate(arrow))
             Spacer(Modifier.width(12.dp))
-            Text("Thư mục", style = MaterialTheme.typography.titleSmall, color = Slate500, modifier = Modifier.weight(1f))
-            Text("${folders.size}", style = MaterialTheme.typography.labelMedium, color = Slate500)
+            Text("Thư mục", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text("${folders.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             IconButton(onClick = onNewFolder) {
-                Icon(painterResource(R.drawable.ic_folder_add), "Thư mục mới", tint = Indigo600, modifier = Modifier.size(20.dp))
+                Icon(painterResource(R.drawable.ic_folder_add), "Thư mục mới", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             }
         }
         AnimatedVisibility(expanded) {
@@ -497,7 +499,7 @@ private fun DrawerContent(
                     Text(
                         "Chưa có thư mục. Bấm + để tạo thư mục cho từng môn học.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Slate500,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
                     )
                 }
@@ -524,7 +526,7 @@ private fun DrawerContent(
 
     }
         // Dòng tài khoản ghim ở đáy: chưa đăng nhập thì mời đăng nhập, đã đăng nhập thì chào theo tên.
-        HorizontalDivider(color = Slate200)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
             Modifier
                 .fillMaxWidth()
@@ -532,17 +534,17 @@ private fun DrawerContent(
                 .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.AccountCircle, null, tint = if (name == null) Slate500 else Indigo600, modifier = Modifier.size(32.dp))
+            Icon(Icons.Filled.AccountCircle, null, tint = if (name == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     if (name == null) "Đăng nhập" else "Xin chào, $name",
                     style = MaterialTheme.typography.titleMedium,
-                    color = Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    if (name == null) "Để đồng bộ ghi chú giữa các máy" else "Tài khoản và đồng bộ",
-                    style = MaterialTheme.typography.bodySmall, color = Slate500, maxLines = 1,
+                    if (name == null) "Để đồng bộ ghi chú giữa các máy" else "Tài khoản",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                 )
             }
         }
@@ -601,17 +603,31 @@ private fun NoteCard(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val hasMath = note.content.contains("$$")
+    val pinLabel = if (note.pinned) "Bỏ ghim" else "Ghim lên đầu"
     Box {
         Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = PureWhite),
-            border = BorderStroke(1.dp, Slate200),
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true }),
+                .combinedClickable(
+                    onClickLabel = "Mở ghi chú",
+                    onLongClickLabel = "Tùy chọn ghi chú",
+                    onClick = onClick,
+                    onLongClick = { menuOpen = true },
+                )
+                // Nhấn giữ khó khám phá và TalkBack không biết: cung cấp các thao tác thay thế.
+                .semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction(pinLabel) { onTogglePin(); true },
+                        CustomAccessibilityAction("Chuyển vào thư mục") { onMove(); true },
+                        CustomAccessibilityAction("Chuyển vào thùng rác") { onDelete(); true },
+                    )
+                },
         ) {
-            Column(Modifier.padding(14.dp)) {
+            Column(Modifier.padding(Spacing.lg)) {
                 Row(verticalAlignment = Alignment.Top) {
                     Text(
                         NoteText.displayTitle(note.title),
@@ -623,7 +639,7 @@ private fun NoteCard(
                     )
                     if (note.pinned) {
                         Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Filled.Star, contentDescription = "Đã ghim", tint = Amber, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Star, contentDescription = "Đã ghim", tint = PinnedTint, modifier = Modifier.size(18.dp))
                     }
                 }
                 val snippet = NoteText.snippet(note.content, max = if (compact) 120 else 160)
@@ -632,7 +648,7 @@ private fun NoteCard(
                     Text(
                         snippet,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Slate500,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = if (compact) 4 else 3,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -641,35 +657,36 @@ private fun NoteCard(
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (folder != null) FolderTag(folder.name, folder.color)
                     if (hasMath) {
-                        Surface(color = Indigo50, shape = RoundedCornerShape(8.dp)) {
+                        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.extraSmall) {
                             Text(
                                 "∑ LaTeX",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Indigo900,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                             )
                         }
                     }
                     note.reminderAt?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Notifications, contentDescription = "Có nhắc ôn tập", tint = Indigo600,
-                                modifier = Modifier.size(13.dp))
+                            Icon(Icons.Filled.Notifications, contentDescription = "Có nhắc ôn tập", tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(2.dp))
-                            Text(NoteText.reviewLabel(it), style = MaterialTheme.typography.labelSmall, color = Indigo600)
+                            Text(NoteText.reviewLabel(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(NoteText.formatTime(note.updatedAt), style = MaterialTheme.typography.labelSmall, color = Slate500)
+                Text(NoteText.formatTime(note.updatedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = PureWhite) {
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
             DropdownMenuItem(
-                text = { Text(if (note.pinned) "Bỏ ghim" else "Ghim lên đầu") },
+                text = { Text(pinLabel) },
                 leadingIcon = { Icon(Icons.Filled.Star, null) },
                 onClick = { menuOpen = false; onTogglePin() },
             )
@@ -688,51 +705,98 @@ private fun NoteCard(
 }
 
 @Composable
-private fun EmptyState(searching: Boolean, folder: String?, onNew: () -> Unit) {
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Surface(color = Indigo50, shape = RoundedCornerShape(24.dp)) {
-                Icon(
-                    when {
-                        searching -> rememberSearchIcon()
-                        folder != null -> painterResource(R.drawable.ic_folder_open)
-                        else -> painterResource(R.drawable.ic_notes_all)
-                    },
-                    contentDescription = null,
-                    tint = Indigo600,
-                    modifier = Modifier.padding(18.dp).size(32.dp),
-                )
-            }
-            Text(
-                when {
-                    searching -> "Không tìm thấy ghi chú phù hợp"
-                    folder != null -> "Thư mục \"$folder\" đang trống"
-                    else -> "Bắt đầu ghi chú đầu tiên"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                when {
-                    searching -> "Thử từ khóa khác hoặc chọn \"Tất cả\"."
-                    folder != null -> "Ghi chú mới tạo ở đây sẽ nằm sẵn trong thư mục này."
-                    else -> "Viết Markdown, chèn công thức toán, chụp ảnh bảng và đặt lịch ôn tập."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = Slate500,
-                textAlign = TextAlign.Center,
-            )
-            if (!searching) {
-                Spacer(Modifier.height(4.dp))
-                TextButton(onClick = onNew) {
+private fun NotesEmptyState(searching: Boolean, folder: String?, onNew: () -> Unit) {
+    EmptyState(
+        icon = when {
+            searching -> rememberSearchIcon()
+            folder != null -> painterResource(R.drawable.ic_folder_open)
+            else -> painterResource(R.drawable.ic_notes_all)
+        },
+        title = when {
+            searching -> "Không tìm thấy ghi chú phù hợp"
+            folder != null -> "Thư mục \"$folder\" đang trống"
+            else -> "Bắt đầu ghi chú đầu tiên"
+        },
+        body = when {
+            searching -> "Thử từ khóa khác hoặc chọn \"Tất cả\"."
+            folder != null -> "Ghi chú mới tạo ở đây sẽ nằm sẵn trong thư mục này."
+            else -> "Viết Markdown, chèn công thức toán, chụp ảnh bảng và đặt lịch ôn tập. " +
+                "Nhấn giữ một ghi chú để ghim, chuyển thư mục hoặc xóa."
+        },
+        action = if (searching) null else {
+            {
+                FilledTonalButton(onClick = onNew) {
                     Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(Spacing.sm))
                     Text("Tạo ghi chú")
                 }
+            }
+        },
+    )
+}
+
+@Composable
+private fun rememberSearchIcon() = androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Filled.Search)
+
+// ---------- Preview ----------
+@ThemePreviews
+@Composable
+private fun NoteCardGridPreview() = PreviewSurface {
+    val folders = PreviewData.folders.associateBy { it.id }
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        PreviewData.notes.take(2).forEach { note ->
+            Box(Modifier.weight(1f)) {
+                NoteCard(note, compact = true, folder = note.folderId?.let(folders::get),
+                    onClick = {}, onTogglePin = {}, onMove = {}, onDelete = {})
             }
         }
     }
 }
 
+@ThemePreviews
 @Composable
-private fun rememberSearchIcon() = androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Filled.Search)
+private fun NoteCardListPreview() = PreviewSurface {
+    val folders = PreviewData.folders.associateBy { it.id }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        PreviewData.notes.forEach { note ->
+            NoteCard(note, compact = false, folder = note.folderId?.let(folders::get),
+                onClick = {}, onTogglePin = {}, onMove = {}, onDelete = {})
+        }
+    }
+}
+
+@Preview(name = "Tìm kiếm + lọc thư mục", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 412)
+@Composable
+private fun SearchAndFiltersPreview() = PreviewSurface(padding = 0.dp) {
+    Column {
+        SearchField(query = "", onChange = {})
+        SearchField(query = "tích phân", onChange = {})
+        Row(Modifier.padding(horizontal = Spacing.lg), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            FolderFilterChip("Tất cả", null, selected = false) {}
+            FolderFilterChip(PreviewData.folders[0].name, PreviewData.folders[0].color, selected = true) {}
+            FolderFilterChip(PreviewData.folders[1].name, PreviewData.folders[1].color, selected = false) {}
+        }
+    }
+}
+
+@Preview(name = "Ngăn kéo", showBackground = true, widthDp = 280, heightDp = 720)
+@Composable
+private fun DrawerPreview() = PreviewSurface(padding = 0.dp) {
+    DrawerContent(
+        email = PreviewData.user.email, name = PreviewData.user.name, total = 16,
+        folders = PreviewData.folders, selected = "f1",
+        onAll = {}, onFolder = {}, onNewFolder = {}, onManage = {}, onTrash = {}, onAccount = {},
+    )
+}
+
+@Preview(name = "Danh sách trống", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360, heightDp = 480)
+@Composable
+private fun NotesEmptyPreview() = PreviewSurface(padding = 0.dp) {
+    NotesEmptyState(searching = false, folder = null, onNew = {})
+}
+
+@Preview(name = "Không tìm thấy", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360, heightDp = 400)
+@Composable
+private fun NotesSearchEmptyPreview() = PreviewSurface(padding = 0.dp) {
+    NotesEmptyState(searching = true, folder = null, onNew = {})
+}

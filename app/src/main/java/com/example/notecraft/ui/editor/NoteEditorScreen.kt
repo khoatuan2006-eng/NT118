@@ -1,5 +1,21 @@
 package com.example.notecraft.ui.editor
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewData
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.example.notecraft.ui.components.LoadingState
+import com.example.notecraft.ui.theme.Spacing
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -37,7 +53,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -79,14 +94,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.notecraft.ui.appContainer
 import androidx.compose.ui.res.painterResource
 import com.example.notecraft.R
-import com.example.notecraft.ui.theme.Amber
-import com.example.notecraft.ui.theme.Indigo600
-import com.example.notecraft.ui.theme.PureWhite
-import com.example.notecraft.ui.theme.Slate100
-import com.example.notecraft.ui.theme.Slate50
-import com.example.notecraft.ui.theme.Slate200
-import com.example.notecraft.ui.theme.Slate500
-import com.example.notecraft.ui.theme.Slate900
+import com.example.notecraft.ui.theme.PinnedTint
+import com.example.notecraft.ui.theme.folderTone
 import com.example.notecraft.util.NoteText
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -158,10 +167,10 @@ fun NoteEditorScreen(
     }
 
     Scaffold(
-        containerColor = PureWhite,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = PureWhite),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
                 navigationIcon = {
                     IconButton(onClick = close) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
@@ -185,8 +194,8 @@ fun NoteEditorScreen(
                 actions = {
                     AssistantButton(onClick = { vm.saveThen(onAskAi) })
                     IconButton(onClick = vm::togglePin) {
-                        if (vm.pinned) Icon(Icons.Filled.Star, contentDescription = "Bỏ ghim", tint = Amber)
-                        else Icon(Icons.Outlined.Star, contentDescription = "Ghim", tint = Slate500)
+                        if (vm.pinned) Icon(Icons.Filled.Star, contentDescription = "Bỏ ghim", tint = PinnedTint)
+                        else Icon(Icons.Outlined.Star, contentDescription = "Ghim", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = {
                         reminderDialog = true
@@ -194,7 +203,7 @@ fun NoteEditorScreen(
                         Icon(
                             Icons.Filled.Notifications,
                             contentDescription = "Nhắc ôn tập",
-                            tint = if (vm.reminderAt != null) Indigo600 else Slate500,
+                            tint = if (vm.reminderAt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Box {
@@ -227,7 +236,10 @@ fun NoteEditorScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        if (!vm.loaded) return@Scaffold
+        if (!vm.loaded) {
+            LoadingState("Đang mở ghi chú", Modifier.padding(padding))
+            return@Scaffold
+        }
 
         Column(
             Modifier
@@ -253,7 +265,7 @@ fun NoteEditorScreen(
                     Text(
                         "Tiêu đề ghi chú",
                         style = MaterialTheme.typography.headlineSmall,
-                        color = Slate500.copy(alpha = 0.6f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 },
                 textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
@@ -282,17 +294,21 @@ fun NoteEditorScreen(
                         InputChip(
                             selected = true,
                             onClick = { reminderDialog = true },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = MaterialTheme.shapes.small,
                             label = { Text("Nhắc: ${NoteText.formatTime(at)}", style = MaterialTheme.typography.labelMedium) },
                             leadingIcon = { Icon(Icons.Filled.Notifications, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             trailingIcon = {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = "Tắt nhắc",
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clickable(onClick = vm::cancelReminder),
-                                )
+                                // Vùng chạm 32dp (≥24dp theo WCAG 2.5.8), biểu tượng vẫn 16dp.
+                                Box(
+                                    Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .clickable(onClickLabel = "Tắt nhắc", role = Role.Button, onClick = vm::cancelReminder)
+                                        .semantics { contentDescription = "Tắt nhắc" },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
                             },
                         )
                     }
@@ -306,7 +322,7 @@ fun NoteEditorScreen(
                     placeholder = {
                         Text(
                             "Viết ghi chú bằng Markdown.\nChèn công thức toán trong cặp \$\$...\$\$ hoặc bấm ∑ Công thức bên dưới.",
-                            color = Slate500.copy(alpha = 0.65f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     },
                     textStyle = MaterialTheme.typography.bodyLarge,
@@ -324,13 +340,13 @@ fun NoteEditorScreen(
                 )
             } else {
                 Surface(
-                    color = PureWhite,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
                 ) {
                     if (vm.content.text.isBlank() && vm.title.isBlank()) {
-                        Text("Chưa có nội dung", Modifier.padding(20.dp), color = Slate500)
+                        Text("Chưa có nội dung", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else androidx.compose.runtime.key(vm.title, vm.content.text, vm.owner) {
                         NoteReader(vm.title, vm.content.text, vm.owner, printRequest,
                             onPrinted = { printRequest = false }, modifier = Modifier.fillMaxSize(),
@@ -401,7 +417,10 @@ fun NoteEditorScreen(
             title = { Text("Chuyển vào thùng rác?") },
             text = { Text("Bạn có thể khôi phục ghi chú từ Thùng rác. Lời nhắc hiện tại sẽ bị hủy.") },
             confirmButton = {
-                TextButton(onClick = { confirmDelete = false; vm.delete(onBack) }) { Text("Xóa") }
+                TextButton(
+                    onClick = { confirmDelete = false; vm.delete(onBack) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Chuyển vào thùng rác") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) { Text("Hủy") }
@@ -410,29 +429,37 @@ fun NoteEditorScreen(
     }
 }
 
+/** Nút gạt Soạn / Xem trước: TalkBack đọc là thẻ (tab) kèm trạng thái đã chọn. */
 @Composable
 private fun EditorModePill(tab: Int, compact: Boolean, onSelect: (Int) -> Unit) {
     Surface(
-        color = Slate100,
-        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.large,
     ) {
-        Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.padding(3.dp).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             listOf("Soạn", if (compact) "Xem" else "Xem trước").forEachIndexed { index, label ->
                 val selected = tab == index
                 Surface(
-                    onClick = { onSelect(index) },
-                    color = if (selected) PureWhite else Color.Transparent,
-                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
+                    shape = MaterialTheme.shapes.medium,
                     shadowElevation = if (selected) 1.dp else 0.dp,
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .selectable(selected = selected, role = Role.Tab) { onSelect(index) },
                 ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) Slate900 else Slate500,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = if (compact) 4.dp else 12.dp, vertical = 6.dp),
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = if (compact) 6.dp else Spacing.md, vertical = 6.dp),
+                        )
+                    }
                 }
             }
         }
@@ -442,25 +469,29 @@ private fun EditorModePill(tab: Int, compact: Boolean, onSelect: (Int) -> Unit) 
 @Composable
 private fun EditorFolderChip(folder: String, color: Int, onClick: () -> Unit) {
     val blank = folder.isBlank()
-    val tone = com.example.notecraft.ui.theme.folderTone(color)
+    val tone = folderTone(color)
     Surface(
         onClick = onClick,
-        color = if (blank) Slate100 else tone.container,
-        shape = RoundedCornerShape(12.dp),
-        border = if (blank) BorderStroke(1.dp, Slate200) else null,
+        color = if (blank) MaterialTheme.colorScheme.surfaceContainer else tone.container,
+        shape = MaterialTheme.shapes.small,
+        border = if (blank) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
     ) {
-        Row(Modifier.padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.heightIn(min = 32.dp).padding(start = 10.dp, end = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Icon(
                 painterResource(if (blank) R.drawable.ic_folder_add else R.drawable.ic_folder),
                 contentDescription = null,
-                tint = if (blank) Slate500 else tone.content,
+                tint = if (blank) MaterialTheme.colorScheme.onSurfaceVariant else tone.content,
                 modifier = Modifier.size(16.dp),
             )
+            Spacer(Modifier.width(6.dp))
             Text(
-                if (blank) "  Chọn thư mục" else "  $folder",
+                if (blank) "Chọn thư mục" else folder,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
-                color = if (blank) Slate500 else tone.content,
+                color = if (blank) MaterialTheme.colorScheme.onSurfaceVariant else tone.content,
                 maxLines = 1,
             )
         }
@@ -479,9 +510,9 @@ private fun EditorToolbar(
     onDiagram: () -> Unit,
     onInsertFormula: () -> Unit,
 ) {
-    Surface(color = Slate50, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
         Column {
-            androidx.compose.material3.HorizontalDivider(color = Slate200)
+            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -534,14 +565,14 @@ private fun Tool(
                 onClick = onClick,
                 enabled = enabled,
                 colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = com.example.notecraft.ui.theme.Indigo50,
-                    contentColor = Indigo600,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.primary,
                 ),
             ) { Icon(painterResource(icon), label, Modifier.size(22.dp)) }
         } else {
             IconButton(onClick = onClick, enabled = enabled) {
                 Icon(painterResource(icon), label, Modifier.size(22.dp),
-                    tint = if (enabled) Slate900.copy(alpha = 0.8f) else Slate500.copy(alpha = 0.4f))
+                    tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
             }
         }
     }
@@ -549,7 +580,7 @@ private fun Tool(
 
 @Composable
 private fun ToolDivider() {
-    Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 24.dp).background(Slate200))
+    Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 24.dp).background(MaterialTheme.colorScheme.outlineVariant))
 }
 
 @Composable
@@ -559,3 +590,35 @@ private fun transparentFieldColors() = TextFieldDefaults.colors(
     focusedIndicatorColor = Color.Transparent,
     unfocusedIndicatorColor = Color.Transparent,
 )
+
+// ---------- Preview ----------
+@Preview(name = "Nút gạt Soạn / Xem", showBackground = true, backgroundColor = 0xFFFFFFFF)
+@Composable
+private fun EditorModePillPreview() = PreviewSurface {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        EditorModePill(tab = 0, compact = false) {}
+        EditorModePill(tab = 1, compact = false) {}
+        EditorModePill(tab = 0, compact = true) {}
+    }
+}
+
+@ThemePreviews
+@Composable
+private fun EditorFolderChipPreview() = PreviewSurface {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        EditorFolderChip(folder = "", color = 0) {}
+        EditorFolderChip(folder = PreviewData.folders[0].name, color = PreviewData.folders[0].color) {}
+    }
+}
+
+@Preview(name = "Nút thanh định dạng", showBackground = true, backgroundColor = 0xFFF8FAFC)
+@Composable
+private fun ToolPreview() = PreviewSurface {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Tool(R.drawable.ic_note_undo, "Hoàn tác", enabled = false) {}
+        Tool(R.drawable.ic_formula, "Công thức toán", highlight = true) {}
+        Tool(R.drawable.ic_fmt_bold, "In đậm") {}
+        ToolDivider()
+        Tool(R.drawable.ic_fmt_checklist, "Việc cần làm") {}
+    }
+}

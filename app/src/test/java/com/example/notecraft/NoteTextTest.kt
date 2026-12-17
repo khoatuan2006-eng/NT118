@@ -34,6 +34,15 @@ class NoteTextTest {
     }
 
     @Test
+    fun snippetGiuNguyenKyHieuTrongCongThuc() {
+        assertEquals(
+            "Công thức \\int_a^b f(x)\\,dx = F(b) - F(a) Định lý cơ bản",
+            NoteText.snippet("## Công thức\n\$\$\\int_a^b f(x)\\,dx = F(b) - F(a)\$\$\nĐịnh lý cơ bản"),
+        )
+        assertEquals("Chỉ số \$x_1 + a^*\$ và in nghiêng", NoteText.snippet("Chỉ số \$x_1 + a^*\$ và _in nghiêng_"))
+    }
+
+    @Test
     fun tenFileBoKyTuKhongHopLe() {
         assertEquals("a_b_c.md", NoteText.fileName("a/b:c"))
         assertEquals("ghi-chu.md", NoteText.fileName("  "))

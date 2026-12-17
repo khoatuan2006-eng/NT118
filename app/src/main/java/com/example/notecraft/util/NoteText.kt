@@ -10,20 +10,33 @@ object NoteText {
 
     private val listMarker = Regex("""^\s*([-+*]|\d+\.)\s+(\[[ xX]]\s*)?""", RegexOption.MULTILINE)
     private val symbols = Regex("[#>*_`~]")
+    // Khối $$...$$ hoặc $...$ trên một dòng: giữ nguyên bên trong (_ và * là cú pháp LaTeX, không phải Markdown).
+    private val math = Regex("""\$\$[\s\S]*?\$\$|\$[^$\n]+\$""")
     private val badFileChars = Regex("""[\\/:*?"<>|]""")
 
     fun displayTitle(title: String): String = title.ifBlank { "(Không có tiêu đề)" }
 
     /** Đoạn xem trước ở danh sách: bỏ ký hiệu Markdown, giữ nguyên LaTeX. */
     fun snippet(markdown: String, max: Int = 160): String =
-        markdown.replace("$$", "")
-            .replace(listMarker, "")
-            .replace(symbols, "")
+        stripOutsideMath(markdown.replace(listMarker, ""))
+            .replace("$$", "")
             .lines()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .joinToString(" ")
             .take(max)
+
+    /** Bỏ ký hiệu Markdown ở phần chữ thường, còn công thức giữ nguyên. */
+    private fun stripOutsideMath(text: String): String {
+        val out = StringBuilder()
+        var last = 0
+        for (m in math.findAll(text)) {
+            out.append(text.substring(last, m.range.first).replace(symbols, ""))
+            out.append(m.value)
+            last = m.range.last + 1
+        }
+        return out.append(text.substring(last).replace(symbols, "")).toString()
+    }
 
     /**
      * Nhập file .md: nếu dòng đầu là "# Tiêu đề" thì lấy làm tiêu đề,

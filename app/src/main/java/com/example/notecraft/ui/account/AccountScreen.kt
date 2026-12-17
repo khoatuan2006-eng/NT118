@@ -1,5 +1,15 @@
 package com.example.notecraft.ui.account
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.notecraft.ui.preview.PreviewSurface
+import com.example.notecraft.ui.preview.ThemePreviews
+import com.example.notecraft.ui.preview.PreviewData
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.notecraft.ui.theme.Spacing
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -61,14 +71,6 @@ import com.example.notecraft.data.remote.toAppUser
 import com.example.notecraft.data.remote.ProfileName
 import com.example.notecraft.data.sync.SyncState
 import com.example.notecraft.ui.appContainer
-import com.example.notecraft.ui.theme.Indigo50
-import com.example.notecraft.ui.theme.Indigo600
-import com.example.notecraft.ui.theme.Indigo900
-import com.example.notecraft.ui.theme.PureWhite
-import com.example.notecraft.ui.theme.Slate200
-import com.example.notecraft.ui.theme.Slate50
-import com.example.notecraft.ui.theme.Slate500
-import com.example.notecraft.ui.theme.Violet600
 import com.example.notecraft.util.NoteText
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -128,10 +130,10 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit, onSignedOut: () -> Un
     val sync by vm.syncState.collectAsStateWithLifecycle()
 
     Scaffold(
-        containerColor = Slate50,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Slate50),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = { Text("Tài khoản", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -157,11 +159,11 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit, onSignedOut: () -> Un
                 )
                 Button(
                     onClick = onLogin,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Indigo600, contentColor = PureWhite),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp),
+                        .heightIn(min = 52.dp),
                 ) {
                     Text("Đăng nhập với Google", fontWeight = FontWeight.SemiBold)
                 }
@@ -213,9 +215,9 @@ private fun SignedInContent(
     val email = profile.email
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = PureWhite),
-            border = BorderStroke(1.dp, Slate200),
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -223,25 +225,27 @@ private fun SignedInContent(
                 Box(
                     Modifier
                         .size(56.dp)
-                        .background(Brush.linearGradient(listOf(Indigo600, Violet600)), CircleShape),
+                        .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         (name ?: email ?: "?").take(1).uppercase(),
-                        color = PureWhite,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
                 }
                 Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(name ?: "Người dùng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    email?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Slate500) }
+                Column(Modifier.weight(1f)) {
+                    Text(name ?: "Người dùng", style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    email?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     profile.createdAt?.let {
-                        Text("Tham gia ${NoteText.formatTime(it)}", style = MaterialTheme.typography.bodySmall, color = Slate500)
+                        Text("Tham gia ${NoteText.formatTime(it)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     profile.lastLogin?.let {
-                        Text("Đăng nhập gần nhất ${NoteText.formatTime(it)}", style = MaterialTheme.typography.bodySmall, color = Slate500)
+                        Text("Đăng nhập gần nhất ${NoteText.formatTime(it)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     TextButton(onClick = onEditName) { Text("Đổi tên hiển thị") }
                 }
@@ -249,9 +253,9 @@ private fun SignedInContent(
         }
 
         Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = PureWhite),
-            border = BorderStroke(1.dp, Slate200),
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -274,12 +278,12 @@ private fun SignedInContent(
                 Button(
                     onClick = onSync,
                     enabled = !sync.running,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Indigo600, contentColor = PureWhite),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                 ) {
                     if (sync.running) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Indigo600)
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                     } else {
                         Icon(Icons.Filled.Refresh, contentDescription = null)
                     }
@@ -289,15 +293,40 @@ private fun SignedInContent(
             }
         }
 
+        // Đăng xuất là hành động khó hoàn tác (phải đăng nhập lại): màu error + hộp thoại xác nhận.
+        var confirm by remember { mutableStateOf(false) }
         OutlinedButton(
-            onClick = onSignOut,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, Slate200),
+            onClick = { confirm = true },
+            shape = MaterialTheme.shapes.medium,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
+                .heightIn(min = 48.dp),
         ) {
+            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(Spacing.sm))
             Text("Đăng xuất", fontWeight = FontWeight.Medium)
+        }
+        if (confirm) {
+            AlertDialog(
+                onDismissRequest = { confirm = false },
+                title = { Text("Đăng xuất khỏi NoteCraft?") },
+                text = {
+                    Text(
+                        if (pending > 0) "Còn $pending ghi chú chưa đồng bộ lên máy chủ. Chúng vẫn nằm trên máy này " +
+                            "và sẽ được đồng bộ khi bạn đăng nhập lại."
+                        else "Ghi chú đã đồng bộ. Đăng nhập lại bất cứ lúc nào để tiếp tục."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { confirm = false; onSignOut() },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Đăng xuất") }
+                },
+                dismissButton = { TextButton(onClick = { confirm = false }) { Text("Hủy") } },
+            )
         }
     }
 }
@@ -307,7 +336,8 @@ private fun SyncRow(label: String, status: String, issue: String?) {
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(label, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-            Text(status, color = Slate500, style = MaterialTheme.typography.bodyMedium)
+            Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.End, modifier = Modifier.weight(1f, fill = false))
         }
         issue?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
@@ -316,16 +346,40 @@ private fun SyncRow(label: String, status: String, issue: String?) {
 @Composable
 private fun InfoCard(title: String, body: String) {
     Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Indigo50),
-        border = BorderStroke(1.dp, Indigo600.copy(alpha = 0.15f)),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, color = Indigo900)
+            Text(title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.height(4.dp))
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = Indigo900.copy(alpha = 0.85f))
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f))
         }
     }
+}
+
+// ---------- Preview ----------
+@ThemePreviews
+@Composable
+private fun SignedInPreview() = PreviewSurface {
+    SignedInContent(PreviewData.user, pending = 2, sync = PreviewData.syncOk,
+        onSync = {}, onEditName = {}, onSignOut = {})
+}
+
+@Preview(name = "Đồng bộ lỗi", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360)
+@Composable
+private fun SignedInErrorPreview() = PreviewSurface {
+    SignedInContent(PreviewData.user, pending = 5, sync = PreviewData.syncError,
+        onSync = {}, onEditName = {}, onSignOut = {})
+}
+
+@Preview(name = "Chưa đăng nhập", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360)
+@Composable
+private fun GuestInfoPreview() = PreviewSurface {
+    InfoCard(
+        title = "Chế độ không tài khoản",
+        body = "Ghi chú chỉ lưu trên máy này. Đăng nhập để sao lưu và dùng trên nhiều máy.",
+    )
 }
