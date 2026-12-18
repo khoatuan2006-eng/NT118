@@ -4,6 +4,7 @@ import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PATCH
@@ -45,7 +46,31 @@ interface BackendApi : AiApi {
         @Path("name") name: String,
         @Body jpeg: RequestBody,
     ): UploadedPhoto
+
+    // Chia sẻ ghi chú (xem server/src/routes/shares.routes.js)
+    @GET("api/v1/notes/{id}/shares")
+    suspend fun shares(@Header("Authorization") token: String, @Path("id") noteId: String): ShareList
+
+    @PUT("api/v1/notes/{id}/shares")
+    suspend fun share(
+        @Header("Authorization") token: String,
+        @Path("id") noteId: String,
+        @Body body: ShareRequest,
+    ): NoteShare
+
+    /** [userUid] = "me": người nhận tự rời khỏi ghi chú. */
+    @DELETE("api/v1/notes/{id}/shares/{uid}")
+    suspend fun unshare(
+        @Header("Authorization") token: String,
+        @Path("id") noteId: String,
+        @Path("uid") userUid: String,
+    ): Response<Unit>
 }
+
+/** role: "view" (chỉ xem) hoặc "edit" (được sửa). */
+data class ShareRequest(val email: String, val role: String)
+data class NoteShare(val uid: String, val email: String?, val displayName: String?, val role: String)
+data class ShareList(val shares: List<NoteShare>)
 
 data class GoogleLogin(val idToken: String, val deviceName: String?)
 data class RefreshRequest(val refreshToken: String)
@@ -95,8 +120,11 @@ data class FolderData(val name: String, val colorHex: String?, val createdAt: Lo
 
 data class SyncRequest(val since: Long, val changes: List<SyncChange>, val limit: Int = 200)
 
-/** status: applied | conflict (có copyId) | kept | gone | rejected. */
-data class SyncResult(val kind: String, val id: String, val status: String, val version: Long?, val copyId: String?)
+/** status: applied | conflict (có copyId) | kept | gone | rejected (reason: NO_ACCESS, READ_ONLY…). */
+data class SyncResult(
+    val kind: String, val id: String, val status: String, val version: Long?, val copyId: String?,
+    val reason: String? = null,
+)
 
 /** Bản ghi từ máy chủ: ghi chú (kind = "note") hoặc thư mục (kind = "folder"). */
 data class Pulled(
@@ -115,6 +143,9 @@ data class Pulled(
     val reminderAt: Long?,
     val purged: Boolean?,
     val conflictOf: String?,
+    /** owner | edit | view | none (không còn quyền xem ghi chú được chia sẻ). */
+    val access: String? = null,
+    val ownerName: String? = null,
     // thư mục
     val name: String?,
     val colorHex: String?,

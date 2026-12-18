@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.notecraft.AppContainer
 import com.example.notecraft.data.local.NoteEntity
+import com.example.notecraft.data.local.SHARED_FILTER
 import com.example.notecraft.util.Files
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,7 +23,8 @@ import kotlinx.coroutines.launch
 class NoteListViewModel(private val container: AppContainer) : ViewModel() {
 
     val query = MutableStateFlow("")
-    val category = MutableStateFlow<String?>(null)   // id thư mục đang xem, null = tất cả
+    /** id thư mục đang xem; null = tất cả; [SHARED_FILTER] = ghi chú người khác chia sẻ. */
+    val category = MutableStateFlow<String?>(null)
 
     /** null = đang tải lần đầu (không hiện "chưa có ghi chú" nhầm khi mở app). */
     val notes: StateFlow<List<NoteEntity>?> =
@@ -36,6 +38,30 @@ class NoteListViewModel(private val container: AppContainer) : ViewModel() {
 
     val total: StateFlow<Int> = container.notes.userId.flatMapLatest { container.db.noteDao().countNotes(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val sharedCount: StateFlow<Int> = container.notes.userId.flatMapLatest { container.db.noteDao().countShared(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** Đang cập nhật do người dùng kéo xuống ở mục "Được chia sẻ với tôi". */
+    val refreshing = MutableStateFlow(false)
+
+    /** Nhận ngay ghi chú người khác vừa chia sẻ, đổi quyền hoặc vừa sửa (không chờ lần đồng bộ định kỳ). */
+    fun refreshShared() = viewModelScope.launch {
+        if (container.auth.uid.isEmpty()) return@launch
+        if (refreshing.value) return@launch
+        refreshing.value = true
+        try {
+            container.sync.sync()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Lỗi đã được ghi vào syncState.
+        } finally {
+            refreshing.value = false
+        }
+        val error = container.sync.state.value.error
+        _messages.tryEmit(if (error == null) "Đã cập nhật ghi chú được chia sẻ" else "Chưa cập nhật được: $error")
+    }
 
     val user = container.auth.user
     val syncState = container.sync.state
@@ -53,6 +79,18 @@ class NoteListViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     suspend fun delete(note: NoteEntity) = container.notes.delete(note)
+
+    /** Rời khỏi ghi chú người khác chia sẻ (cần mạng, không hoàn tác được). */
+    fun leave(note: NoteEntity) = viewModelScope.launch {
+        try {
+            container.shares.leave(note)
+            _messages.tryEmit("Đã rời khỏi \"${com.example.notecraft.util.NoteText.displayTitle(note.title)}\"")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _messages.tryEmit(e.message ?: "Không rời được ghi chú. Hãy thử lại.")
+        }
+    }
 
     fun trash(uid: String) = container.notes.observeTrash(uid)
 

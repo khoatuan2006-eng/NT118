@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import com.example.notecraft.ui.components.EmptyState
+import com.example.notecraft.data.local.SHARED_FILTER
 import com.example.notecraft.ui.components.LoadingState
 import com.example.notecraft.ui.theme.Spacing
 import androidx.activity.compose.BackHandler
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
@@ -136,10 +138,12 @@ fun NoteListScreen(
     val notes = loadedNotes.orEmpty()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val total by vm.total.collectAsStateWithLifecycle()
+    val sharedCount by vm.sharedCount.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
     val category by vm.category.collectAsStateWithLifecycle()
     val user by vm.user.collectAsStateWithLifecycle()
     val sync by vm.syncState.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
@@ -160,8 +164,11 @@ fun NoteListScreen(
     // Thư mục đang xem bị xóa/đổi tên ở máy khác thì quay về "Tất cả ghi chú".
     LaunchedEffect(folders) {
         val current = category
-        if (current != null && folders.none { it.id == current }) vm.category.value = null
+        if (current != null && current != SHARED_FILTER && folders.none { it.id == current }) vm.category.value = null
     }
+    val showingShared = category == SHARED_FILTER
+    // Ghi chú mới tạo khi đang xem "Được chia sẻ" thì không thuộc thư mục nào.
+    val newNoteFolder = category.takeUnless { showingShared }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = !drawer.isOpen && category != null && query.isEmpty()) { vm.category.value = null }
 
@@ -200,9 +207,11 @@ fun NoteListScreen(
                     email = user?.email,
                     name = user?.let { it.name?.takeIf(String::isNotBlank) ?: it.email?.substringBefore('@') },
                     total = total,
+                    sharedCount = sharedCount,
                     folders = folders,
                     selected = category,
                     onAll = { closeThen { vm.category.value = null } },
+                    onShared = { closeThen { vm.category.value = SHARED_FILTER } },
                     onFolder = { id -> closeThen { vm.category.value = id } },
                     onNewFolder = { closeThen { creatingFolder = true } },
                     onManage = { closeThen { showFolders = true } },
@@ -231,7 +240,7 @@ fun NoteListScreen(
                                         Spacer(Modifier.width(6.dp))
                                     }
                                     Text(
-                                        current?.name ?: "Tất cả ghi chú",
+                                        current?.name ?: if (showingShared) "Được chia sẻ với tôi" else "Tất cả ghi chú",
                                         style = MaterialTheme.typography.titleLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -282,12 +291,12 @@ fun NoteListScreen(
                             }
                         },
                     )
-                    if (sync.running) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (sync.running && !refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             },
             floatingActionButton = {
                 ExtendedFloatingActionButton(
-                    onClick = { onNewNote(category) },
+                    onClick = { onNewNote(newNoteFolder) },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Filled.Add, contentDescription = null) },
@@ -315,12 +324,23 @@ fun NoteListScreen(
                     }
                 }
 
+                val list: @Composable () -> Unit = {
                 when {
                     loadedNotes == null -> LoadingState("Đang tải ghi chú")
+                    notes.isEmpty() && showingShared && query.isBlank() -> PullableEmpty {
+                        EmptyState(
+                            icon = painterResource(R.drawable.ic_people),
+                            title = "Chưa có ghi chú nào được chia sẻ",
+                            body = "Khi ai đó chia sẻ ghi chú cho email của bạn, kéo xuống để cập nhật.",
+                        )
+                    }
+                    notes.isEmpty() && showingShared -> PullableEmpty {
+                        NotesEmptyState(searching = true, folder = null, onNew = {})
+                    }
                     notes.isEmpty() -> NotesEmptyState(
                         searching = query.isNotBlank(),
                         folder = current?.name,
-                        onNew = { onNewNote(category) },
+                        onNew = { onNewNote(newNoteFolder) },
                     )
                     // Cột tự thích ứng (tối thiểu 150dp): 2 cột trên điện thoại từ 360dp, 3–5 cột trên máy tính bảng/màn ngang.
                     isGrid -> LazyVerticalStaggeredGrid(
@@ -341,6 +361,17 @@ fun NoteListScreen(
                             NoteCardItem(note, compact = false, folderOf, vm, snackbar, onOpenNote, scope) { moving = note }
                         }
                     }
+                }
+                }
+                // Chỉ mục "Được chia sẻ với tôi" kéo xuống để cập nhật; các mục khác đồng bộ nền như cũ.
+                if (showingShared) {
+                    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+                        isRefreshing = refreshing,
+                        onRefresh = vm::refreshShared,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    ) { list() }
+                } else {
+                    Box(Modifier.weight(1f).fillMaxWidth()) { list() }
                 }
             }
         }
@@ -366,6 +397,12 @@ fun NoteListScreen(
             onCreate = { name, color -> vm.createFolder(name, color) },
         )
     }
+}
+
+/** Trạng thái trống vẫn kéo xuống được để cập nhật (PullToRefreshBox cần nội dung cuộn được). */
+@Composable
+private fun PullableEmpty(content: @Composable () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize()) { item { Box(Modifier.fillParentMaxSize()) { content() } } }
 }
 
 @Composable
@@ -423,9 +460,11 @@ private fun DrawerContent(
     email: String?,
     name: String?,
     total: Int,
+    sharedCount: Int,
     folders: List<Folder>,
     selected: String?,
     onAll: () -> Unit,
+    onShared: () -> Unit,
     onFolder: (String) -> Unit,
     onNewFolder: () -> Unit,
     onManage: () -> Unit,
@@ -462,6 +501,15 @@ private fun DrawerContent(
             badge = { Text("$total", style = MaterialTheme.typography.labelMedium) },
             selected = selected == null,
             onClick = onAll,
+            colors = itemColors,
+            modifier = itemPadding,
+        )
+        if (sharedCount > 0 || selected == SHARED_FILTER) NavigationDrawerItem(
+            label = { Text("Được chia sẻ với tôi") },
+            icon = { Icon(painterResource(R.drawable.ic_people), null) },
+            badge = { Text("$sharedCount", style = MaterialTheme.typography.labelMedium) },
+            selected = selected == SHARED_FILTER,
+            onClick = onShared,
             colors = itemColors,
             modifier = itemPadding,
         )
@@ -569,7 +617,9 @@ private fun NoteCardItem(
         onClick = { onOpenNote(note.id) },
         onTogglePin = { vm.setPinned(note, !note.pinned) },
         onMove = onMove,
-        onDelete = {
+        onDelete = if (note.isShared) {
+            { vm.leave(note) }
+        } else { {
             scope.launch {
                 val deleted = vm.delete(note)
                 if (deleted == null) {
@@ -586,7 +636,7 @@ private fun NoteCardItem(
                     snackbar.showSnackbar("Ghi chú đã thay đổi. Hãy kiểm tra thùng rác.")
                 }
             }
-        },
+        } },
     )
 }
 
@@ -602,8 +652,11 @@ private fun NoteCard(
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
     val hasMath = note.content.contains("$$")
     val pinLabel = if (note.pinned) "Bỏ ghim" else "Ghim lên đầu"
+    val deleteLabel = if (note.isShared) "Rời khỏi ghi chú" else "Chuyển vào thùng rác"
+    val requestDelete = { if (note.isShared) confirmLeave = true else onDelete() }
     Box {
         Card(
             shape = MaterialTheme.shapes.medium,
@@ -623,7 +676,7 @@ private fun NoteCard(
                     customActions = listOf(
                         CustomAccessibilityAction(pinLabel) { onTogglePin(); true },
                         CustomAccessibilityAction("Chuyển vào thư mục") { onMove(); true },
-                        CustomAccessibilityAction("Chuyển vào thùng rác") { onDelete(); true },
+                        CustomAccessibilityAction(deleteLabel) { requestDelete(); true },
                     )
                 },
         ) {
@@ -660,6 +713,19 @@ private fun NoteCard(
                     itemVerticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    if (note.isShared) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(painterResource(R.drawable.ic_people), contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                (note.sharedBy ?: "Được chia sẻ") + if (note.readOnly) " · chỉ xem" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     if (folder != null) FolderTag(folder.name, folder.color)
                     if (hasMath) {
                         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.extraSmall) {
@@ -696,11 +762,24 @@ private fun NoteCard(
                 onClick = { menuOpen = false; onMove() },
             )
             DropdownMenuItem(
-                text = { Text("Chuyển vào thùng rác") },
-                leadingIcon = { Icon(Icons.Filled.Delete, null) },
-                onClick = { menuOpen = false; onDelete() },
+                text = { Text(deleteLabel) },
+                leadingIcon = { Icon(if (note.isShared) Icons.Filled.Close else Icons.Filled.Delete, null) },
+                onClick = { menuOpen = false; requestDelete() },
             )
         }
+    }
+    if (confirmLeave) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("Rời khỏi ghi chú?") },
+            text = { Text("\"${NoteText.displayTitle(note.title)}\" sẽ biến mất khỏi danh sách của bạn. Muốn xem lại, hãy nhờ ${note.sharedBy ?: "người chia sẻ"} mời lại.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmLeave = false; onDelete() }) { Text("Rời khỏi") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmLeave = false }) { Text("Hủy") }
+            },
+        )
     }
 }
 
@@ -783,9 +862,9 @@ private fun SearchAndFiltersPreview() = PreviewSurface(padding = 0.dp) {
 @Composable
 private fun DrawerPreview() = PreviewSurface(padding = 0.dp) {
     DrawerContent(
-        email = PreviewData.user.email, name = PreviewData.user.name, total = 16,
+        email = PreviewData.user.email, name = PreviewData.user.name, total = 16, sharedCount = 2,
         folders = PreviewData.folders, selected = "f1",
-        onAll = {}, onFolder = {}, onNewFolder = {}, onManage = {}, onTrash = {}, onAccount = {},
+        onAll = {}, onShared = {}, onFolder = {}, onNewFolder = {}, onManage = {}, onTrash = {}, onAccount = {},
     )
 }
 

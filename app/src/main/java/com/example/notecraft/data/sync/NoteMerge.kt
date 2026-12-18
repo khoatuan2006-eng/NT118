@@ -28,7 +28,27 @@ internal fun Pulled.toNote(uid: String) = NoteEntity(
     id = id, userId = uid, title = title.orEmpty(), content = content.orEmpty(), folderId = folderId,
     pinned = pinned == true, createdAt = createdAt ?: 0, updatedAt = updatedAt ?: 0,
     isDeleted = deleted == true, isPurged = purged == true, dirty = false, version = version,
-    reminderAt = reminderAt,
+    reminderAt = reminderAt, access = access ?: NoteEntity.ACCESS_OWNER,
+    sharedBy = ownerName.takeIf { access != null && access != NoteEntity.ACCESS_OWNER },
+)
+
+/**
+ * Ghi chú được chia sẻ nhận từ máy chủ. Thư mục, ghim, nhắc ôn của người nhận chỉ nằm trên máy
+ * (máy chủ không lưu), nên giữ lại giá trị đang có trên máy.
+ */
+internal fun NoteEntity.keepPersonal(local: NoteEntity?) =
+    if (!isShared || local == null) this
+    else copy(folderId = local.folderId, pinned = local.pinned, reminderAt = local.reminderAt)
+
+/**
+ * Mất quyền với ghi chú được chia sẻ trong khi trên máy còn phần sửa chưa gửi được:
+ * giữ phần sửa thành ghi chú riêng của mình (gửi lên như ghi chú mới).
+ */
+internal fun NoteEntity.keepAsOwnCopy() = copy(
+    id = UUID.randomUUID().toString(),
+    title = title.ifBlank { "Không tiêu đề" } + " (bản của tôi)",
+    access = NoteEntity.ACCESS_OWNER, sharedBy = null, version = 0, dirty = true,
+    isDeleted = false, isPurged = false,
 )
 
 internal fun Pulled.toFolder(uid: String) = FolderEntity(
@@ -65,4 +85,5 @@ internal fun NoteEntity.conflictCopy() = copy(
     id = UUID.randomUUID().toString(),
     title = "Bản sao xung đột · " + title.ifBlank { "Không tiêu đề" },
     version = 0, dirty = true, reminderAt = null, isDeleted = false, isPurged = false,
+    access = NoteEntity.ACCESS_OWNER, sharedBy = null,
 )

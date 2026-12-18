@@ -61,6 +61,26 @@ class NoteEditorViewModel(
     var loaded by mutableStateOf(noteId == null)
         private set
 
+    /** owner | edit | view. Ghi chú người khác chia sẻ thì có thêm tên người chia sẻ. */
+    var access by mutableStateOf(NoteEntity.ACCESS_OWNER)
+        private set
+    var sharedBy by mutableStateOf<String?>(null)
+        private set
+    val isShared get() = access != NoteEntity.ACCESS_OWNER
+    val readOnly get() = access == NoteEntity.ACCESS_VIEW
+
+    /** Chỉ chủ ghi chú (đã đăng nhập) mới chia sẻ được. */
+    val canShare get() = owner.isNotEmpty() && !isShared
+    val shareUi = ShareUiState()
+
+    /** Ghi chú có người cùng xem/sửa: hiện dải chia sẻ kèm nút Cập nhật. */
+    val sharedWithOthers get() = isShared || !shareUi.shares.isNullOrEmpty()
+    var refreshing by mutableStateOf(false)
+        private set
+    /** Không còn quyền xem ghi chú (sau khi cập nhật): màn hình tự đóng. */
+    var gone by mutableStateOf(false)
+        private set
+
     val isNew get() = saved == null
     val folders: StateFlow<List<com.example.notecraft.data.Folder>> = container.folders.observe(owner)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -79,9 +99,68 @@ class NoteEditorViewModel(
                 folderId = it.folderId
                 pinned = it.pinned
                 reminderAt = it.reminderAt
+                access = it.access
+                sharedBy = it.sharedBy
                 observeReminder(it.id)
+                // Ghi chú của mình đã lên máy chủ: hỏi xem đang chia sẻ cho ai (lỗi mạng thì bỏ qua).
+                if (canShare && it.version > 0) launch {
+                    runCatching { shareUi.shares = container.shares.list(it.id) }
+                }
             }
             loaded = true
+        }
+    }
+
+    /**
+     * Cập nhật ghi chú đang chia sẻ: gửi phần mình vừa sửa, nhận bản mới nhất của những người cùng
+     * xem/sửa rồi hiện lên trình soạn thảo. Dùng chung lượt đồng bộ của app (chỉ gửi/nhận phần thay đổi).
+     */
+    fun refreshShared() {
+        if (refreshing) return
+        saveJob?.cancel()
+        viewModelScope.launch {
+            refreshing = true
+            try {
+                val id = (saveNow() ?: saved)?.id ?: return@launch
+                val before = title to content.text
+                try {
+                    container.sync.sync()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Lỗi đã được ghi vào syncState.
+                }
+                container.sync.state.value.error?.let {
+                    _messages.tryEmit("Chưa cập nhật được: $it")
+                    return@launch
+                }
+                val latest = container.notes.get(id)
+                if (latest == null || latest.isDeleted) {
+                    deleted = true
+                    gone = true
+                    return@launch
+                }
+                if ((title to content.text) != before) {
+                    // Người dùng gõ tiếp trong lúc cập nhật: không ghi đè phần đang gõ.
+                    _messages.tryEmit("Đã gửi thay đổi. Bấm Cập nhật lần nữa để nhận bản mới nhất")
+                    scheduleSave()
+                    return@launch
+                }
+                val changed = latest.title != title.trim() || latest.content != content.text
+                if (changed) {
+                    history.record(draft())
+                    title = latest.title
+                    val end = content.selection.end.coerceAtMost(latest.content.length)
+                    content = TextFieldValue(latest.content, androidx.compose.ui.text.TextRange(end))
+                }
+                saved = latest
+                access = latest.access
+                sharedBy = latest.sharedBy
+                if (!latest.isShared) runCatching { shareUi.shares = container.shares.list(id) }
+                _messages.tryEmit(if (changed) "Đã cập nhật nội dung mới" else "Ghi chú đã là bản mới nhất")
+            } finally {
+                refreshing = false
+            }
         }
     }
 
@@ -98,7 +177,7 @@ class NoteEditorViewModel(
     }
 
     fun onTitleChange(value: String) {
-        if (value == title) return
+        if (value == title || readOnly) return
         history.record(draft(), "title")
         title = value
         scheduleSave()
@@ -108,6 +187,7 @@ class NoteEditorViewModel(
 
     fun onContentChange(value: TextFieldValue) {
         val textChanged = value.text != content.text
+        if (textChanged && readOnly) return
         if (textChanged) {
             val typing = when {
                 !content.selection.collapsed -> null
@@ -150,6 +230,10 @@ class NoteEditorViewModel(
     }
 
     private fun edit(transform: (TextFieldValue) -> TextFieldValue) {
+        if (readOnly) {
+            _messages.tryEmit("Bạn chỉ được xem ghi chú này")
+            return
+        }
         val next = transform(content)
         if (next.text == content.text) return
         history.record(draft())
@@ -202,6 +286,76 @@ class NoteEditorViewModel(
             }
             deleted = true
             onDone()
+        }
+    }
+
+    // ----- Chia sẻ -----
+
+    /** Mở hộp thoại chia sẻ: lưu ghi chú rồi tải danh sách người được chia sẻ. */
+    fun openSharing() {
+        saveJob?.cancel()
+        shareUi.open = true
+        shareUi.error = null
+        viewModelScope.launch {
+            val note = saveNow()
+            if (note == null) {
+                shareUi.open = false
+                _messages.tryEmit("Hãy viết gì đó trước khi chia sẻ")
+                return@launch
+            }
+            shareUi.run {
+                if (note.version == 0L) shares = emptyList()
+                else call { shares = container.shares.list(note.id) }
+            }
+        }
+    }
+
+    fun invite(email: String, edit: Boolean) = viewModelScope.launch {
+        val note = saveNow() ?: return@launch
+        shareUi.run {
+            call {
+                val share = container.shares.invite(note, email, edit)
+                shares = shares.orEmpty().filter { it.uid != share.uid } + share
+                _messages.tryEmit("Đã chia sẻ cho ${share.displayName ?: share.email ?: email}")
+            }
+        }
+    }
+
+    fun changeRole(share: com.example.notecraft.data.remote.NoteShare, edit: Boolean) = viewModelScope.launch {
+        val note = saved ?: return@launch
+        val email = share.email ?: return@launch
+        shareUi.run {
+            call {
+                val updated = container.shares.invite(note, email, edit)
+                shares = shares.orEmpty().map { if (it.uid == updated.uid) updated else it }
+            }
+        }
+    }
+
+    fun unshare(share: com.example.notecraft.data.remote.NoteShare) = viewModelScope.launch {
+        val note = saved ?: return@launch
+        shareUi.run {
+            call {
+                container.shares.remove(note.id, share.uid)
+                shares = shares.orEmpty().filter { it.uid != share.uid }
+            }
+        }
+    }
+
+    /** Người nhận rời khỏi ghi chú được chia sẻ (cần mạng). */
+    fun leave(onDone: () -> Unit) {
+        saveJob?.cancel()
+        viewModelScope.launch {
+            val note = saveNow() ?: saved ?: return@launch
+            try {
+                container.shares.leave(note)
+                deleted = true
+                onDone()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _messages.tryEmit(e.message ?: "Không rời được ghi chú. Hãy thử lại.")
+            }
         }
     }
 
