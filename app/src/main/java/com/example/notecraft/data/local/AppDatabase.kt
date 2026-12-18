@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [NoteEntity::class, FolderEntity::class], version = 4, exportSchema = true)
+@Database(entities = [NoteEntity::class, FolderEntity::class], version = 5, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun folderDao(): FolderDao
@@ -107,12 +107,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v5: chia sẻ ghi chú. Ghi chú cũ đều là của chính mình (access = owner). */
+        private val migration4To5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN access TEXT NOT NULL DEFAULT 'owner'")
+                db.execSQL("ALTER TABLE notes ADD COLUMN sharedBy TEXT")
+            }
+        }
+
         /** Màu chữ của bảng màu thư mục (khớp FolderPalette), dùng làm colorHex khi gửi lên server. */
         val FOLDER_COLORS = listOf("#2E6B34", "#AD1F55", "#B93E0C", "#8A5F00", "#0F6E66", "#1D4FC4", "#6A2BCB", "#475569")
 
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "notecraft.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4(context.applicationContext))
+                .addMigrations(migration1To2, migration2To3, migration3To4(context.applicationContext), migration4To5)
                 .build()
     }
 }

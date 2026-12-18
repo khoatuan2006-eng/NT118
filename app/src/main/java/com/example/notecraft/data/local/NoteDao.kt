@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.Flow
 /** Một trang của widget ôn tập. [upcoming] = tổng số ghi chú đang có lịch ôn của tài khoản. */
 data class StudyItem(val id: String, val title: String, val reminderAt: Long?, val upcoming: Int = 0)
 
+/** Giá trị bộ lọc thư mục để xem các ghi chú người khác chia sẻ (không phải id thư mục). */
+const val SHARED_FILTER = "@shared"
+
 @Dao
 interface NoteDao {
     @Query("""SELECT id, title, reminderAt,
@@ -25,12 +28,15 @@ interface NoteDao {
     @Query("SELECT reminderAt FROM notes WHERE userId = :uid AND id = :id AND isDeleted = 0")
     fun reminder(uid: String, id: String): Flow<Long?>
 
-    /** Danh sách ghi chú: lọc theo từ khóa (tiêu đề + nội dung) và thư mục (id), ghim lên đầu. */
+    /**
+     * Danh sách ghi chú: lọc theo từ khóa (tiêu đề + nội dung) và thư mục (id), ghim lên đầu.
+     * [folderId] = [SHARED_FILTER]: chỉ ghi chú người khác chia sẻ.
+     */
     @Query(
         """
         SELECT * FROM notes
         WHERE userId = :userId AND isDeleted = 0
-          AND (:folderId IS NULL OR folderId = :folderId)
+          AND (:folderId IS NULL OR folderId = :folderId OR (:folderId = '$SHARED_FILTER' AND access != 'owner'))
           AND (:query = '' OR title LIKE '%' || :query || '%' OR content LIKE '%' || :query || '%')
         ORDER BY pinned DESC, updatedAt DESC
         """
@@ -49,6 +55,13 @@ interface NoteDao {
 
     @Query("SELECT COUNT(*) FROM notes WHERE userId = :userId AND isDeleted = 0")
     fun countNotes(userId: String): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM notes WHERE userId = :userId AND isDeleted = 0 AND access != 'owner'")
+    fun countShared(userId: String): Flow<Int>
+
+    /** Bỏ hẳn một ghi chú khỏi máy (ghi chú được chia sẻ mà mình không còn quyền xem). */
+    @Query("DELETE FROM notes WHERE userId = :userId AND id = :id")
+    suspend fun remove(userId: String, id: String)
 
     @Query("SELECT * FROM notes WHERE userId = :userId AND folderId = :folderId")
     suspend fun inFolder(userId: String, folderId: String): List<NoteEntity>

@@ -1,5 +1,6 @@
 package com.example.notecraft.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import java.util.UUID
@@ -13,6 +14,9 @@ import java.util.UUID
  * - [dirty]: có thay đổi chưa gửi lên server.
  * - [version]: version server đã xác nhận lần gần nhất (0 = chưa từng lên server).
  * - [reminderAt]: lần nhắc ôn tập sắp tới, đồng bộ giữa các máy.
+ * - [access]: "owner" = ghi chú của mình; "edit"/"view" = người khác chia sẻ, được sửa/chỉ xem.
+ *   Với ghi chú được chia sẻ, thư mục, ghim và nhắc ôn chỉ lưu trên máy này.
+ * - [sharedBy]: tên người chia sẻ (chỉ có khi [access] khác "owner").
  */
 @Entity(
     tableName = "notes",
@@ -33,4 +37,19 @@ data class NoteEntity(
     val dirty: Boolean = true,
     val version: Long = 0,
     val reminderAt: Long? = null,
-)
+    @ColumnInfo(defaultValue = ACCESS_OWNER) val access: String = ACCESS_OWNER,
+    val sharedBy: String? = null,
+) {
+    /** Ghi chú người khác chia sẻ cho mình. */
+    val isShared get() = access != ACCESS_OWNER
+
+    /** Chỉ được xem: không sửa tiêu đề, nội dung. */
+    val readOnly get() = access == ACCESS_VIEW
+
+    companion object {
+        const val ACCESS_OWNER = "owner"
+        const val ACCESS_EDIT = "edit"
+        const val ACCESS_VIEW = "view"
+        const val ACCESS_NONE = "none"
+    }
+}

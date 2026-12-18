@@ -57,12 +57,23 @@ function syncRoutes({ db, tokens } = {}) {
     },
   );
 
+  // Ảnh của chính mình, hoặc ảnh nằm trong một ghi chú mình thấy được (được chia sẻ, hay người
+  // được chia sẻ quyền sửa chèn vào ghi chú của mình). Chủ ảnh phải là chủ hoặc người nhận của ghi chú đó.
   router.get('/photos/:name', guard(limits.photos), async (req, res) => {
     const name = parseOrThrow(photoName, req.params.name);
-    const found = await db.query('SELECT bytes FROM photos WHERE owner_uid = $1 AND name = $2', [
-      req.uid,
-      name,
-    ]);
+    const found = await db.query(
+      `SELECT p.bytes FROM photos p
+        WHERE p.name = $2 AND (p.owner_uid = $1 OR EXISTS (
+          SELECT 1 FROM notes n
+           WHERE n.is_deleted = FALSE AND strpos(n.content, $2) > 0
+             AND (n.owner_uid = $1 OR EXISTS (SELECT 1 FROM note_shares s
+                    WHERE s.note_id = n.id AND s.user_uid = $1 AND s.revoked_at IS NULL))
+             AND (p.owner_uid = n.owner_uid OR EXISTS (SELECT 1 FROM note_shares s
+                    WHERE s.note_id = n.id AND s.user_uid = p.owner_uid AND s.revoked_at IS NULL))))
+        ORDER BY p.owner_uid = $1 DESC
+        LIMIT 1`,
+      [req.uid, name],
+    );
     if (!found.rowCount) throw new ApiError(404, 'PHOTO_MISSING', 'Chưa có ảnh này trên máy chủ.');
     res
       .set('Cache-Control', 'private, max-age=31536000, immutable')

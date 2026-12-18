@@ -50,6 +50,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
@@ -133,8 +134,18 @@ fun NoteEditorScreen(
     var reminderDialog by remember { mutableStateOf(false) }
     var categoryDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    // Ghi chú chỉ được xem: luôn ở chế độ Xem.
+    LaunchedEffect(vm.loaded, vm.readOnly) { if (vm.readOnly) tab = 1 }
+    // Bị thu hồi quyền, đã rời, hoặc chủ đã xóa ghi chú: báo rồi đóng.
+    LaunchedEffect(vm.gone) {
+        if (vm.gone) {
+            android.widget.Toast.makeText(context, "Ghi chú không còn được chia sẻ với bạn", android.widget.Toast.LENGTH_LONG).show()
+            onBack()
+        }
+    }
 
     // Nhận LaTeX từ màn hình công thức
     LaunchedEffect(formulaResult) {
@@ -180,7 +191,9 @@ fun NoteEditorScreen(
                 title = {
                     BoxWithConstraints {
                         val scale = LocalDensity.current.fontScale
-                        if (maxWidth < (85 * scale).dp) {
+                        if (vm.readOnly) {
+                            Text("Chỉ xem", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        } else if (maxWidth < (85 * scale).dp) {
                             TextButton(
                                 onClick = { tab = 1 - tab },
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
@@ -212,6 +225,12 @@ fun NoteEditorScreen(
                             Icon(Icons.Filled.MoreVert, contentDescription = "Thêm")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            if (vm.canShare) DropdownMenuItem(
+                                text = { Text("Chia sẻ") },
+                                leadingIcon = { Icon(painterResource(R.drawable.ic_people), null) },
+                                enabled = vm.loaded,
+                                onClick = { menuOpen = false; vm.openSharing() },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Mục lục") },
                                 enabled = vm.content.text.isNotBlank(),
@@ -226,7 +245,10 @@ fun NoteEditorScreen(
                                 text = { Text("Xuất file .md") },
                                 onClick = { menuOpen = false; exportLauncher.launch(vm.exportName()) },
                             )
-                            DropdownMenuItem(
+                            if (vm.isShared) DropdownMenuItem(
+                                text = { Text("Rời khỏi ghi chú") },
+                                onClick = { menuOpen = false; confirmLeave = true },
+                            ) else DropdownMenuItem(
                                 text = { Text("Chuyển vào thùng rác") },
                                 onClick = { menuOpen = false; confirmDelete = true },
                             )
@@ -271,10 +293,21 @@ fun NoteEditorScreen(
                 },
                 textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                 singleLine = true,
+                readOnly = vm.readOnly,
                 colors = transparentFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp),
+            )
+
+            if (vm.sharedWithOthers) SharedBanner(
+                text = if (vm.isShared) {
+                    "Được chia sẻ bởi ${vm.sharedBy ?: "người khác"} · " + if (vm.readOnly) "chỉ xem" else "bạn được sửa"
+                } else {
+                    "Đang chia sẻ với ${vm.shareUi.shares.orEmpty().size} người"
+                },
+                refreshing = vm.refreshing,
+                onRefresh = vm::refreshShared,
             )
 
             LazyRow(
@@ -412,6 +445,31 @@ fun NoteEditorScreen(
         )
     }
 
+    if (vm.shareUi.open) {
+        ShareDialog(
+            state = vm.shareUi,
+            onInvite = vm::invite,
+            onChangeRole = { share, edit -> vm.changeRole(share, edit) },
+            onRemove = vm::unshare,
+            onDismiss = { vm.shareUi.open = false },
+        )
+    }
+
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("Rời khỏi ghi chú?") },
+            text = { Text("Ghi chú sẽ biến mất khỏi danh sách của bạn. Muốn xem lại, hãy nhờ ${vm.sharedBy ?: "người chia sẻ"} mời lại.") },
+            confirmButton = {
+                TextButton(
+                    onClick = { confirmLeave = false; vm.leave(onBack) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Rời khỏi") }
+            },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Hủy") } },
+        )
+    }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -427,6 +485,41 @@ fun NoteEditorScreen(
                 TextButton(onClick = { confirmDelete = false }) { Text("Hủy") }
             },
         )
+    }
+}
+
+/** Dải chia sẻ: ai chia sẻ / đang chia sẻ cho bao nhiêu người, kèm nút nhận bản mới nhất. */
+@Composable
+private fun SharedBanner(text: String, refreshing: Boolean, onRefresh: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_people), null, tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 2,
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+            )
+            if (refreshing) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    Modifier.padding(horizontal = 14.dp).size(18.dp), strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            } else {
+                TextButton(onClick = onRefresh) {
+                    Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Cập nhật")
+                }
+            }
+        }
     }
 }
 

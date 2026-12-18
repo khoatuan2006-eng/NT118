@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import androidx.room.withTransaction
 import com.example.notecraft.data.auth.AuthRepository
 import com.example.notecraft.data.local.AppDatabase
+import com.example.notecraft.data.local.NoteEntity
 import com.example.notecraft.data.remote.ServerClient
 import com.example.notecraft.data.remote.SyncRequest
 import com.example.notecraft.data.remote.SyncResponse
@@ -105,7 +106,12 @@ class SyncManager(
                 sent.afterPush(folderDao.get(uid, result.id), result.version)?.let { folderDao.upsert(it) }
             } else {
                 val sent = sentNotes[result.id] ?: continue
-                val next = sent.afterPush(noteDao.getById(uid, result.id), result.status, result.version)
+                val current = noteDao.getById(uid, result.id)
+                // Bị thu hồi quyền trong lúc còn sửa dở: giữ phần sửa thành ghi chú của mình.
+                if (result.reason == "NO_ACCESS" && current?.access == NoteEntity.ACCESS_EDIT) {
+                    noteDao.upsert(current.keepAsOwnCopy())
+                }
+                val next = sent.afterPush(current, result.status, result.version)
                 if (next == null) noteDao.upsert(sent.copy(isPurged = true, dirty = false)) else noteDao.upsert(next)
             }
         }
@@ -117,8 +123,16 @@ class SyncManager(
                 folderDao.upsert(item.toFolder(uid))
             } else {
                 val local = noteDao.getById(uid, item.id)
+                if (item.access == NoteEntity.ACCESS_NONE) {
+                    // Không còn được xem ghi chú này (bị thu hồi, đã rời đi, hoặc chủ đã xóa).
+                    if (local == null || !local.isShared) continue
+                    if (local.dirty && local.access == NoteEntity.ACCESS_EDIT) noteDao.upsert(local.keepAsOwnCopy())
+                    noteDao.remove(uid, item.id)
+                    if (local.reminderAt != null) reminderChanges[item.id] = null
+                    continue
+                }
                 if (local?.dirty == true) continue
-                val remote = item.toNote(uid)
+                val remote = item.toNote(uid).keepPersonal(local)
                 noteDao.upsert(remote)
                 if (local?.reminderAt != remote.reminderAt || (remote.isDeleted && local?.reminderAt != null)) {
                     reminderChanges[remote.id] = remote.reminderAt.takeIf { !remote.isDeleted }

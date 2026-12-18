@@ -41,11 +41,22 @@ class NoteRepository(
         if (note.userId != auth.uid) return note
         val saved = db.withTransaction {
             val current = dao.getById(note.userId, note.id)
+            // Ghi chú được chia sẻ mà chỉ đổi thư mục/ghim (của riêng mình), hoặc chỉ được xem:
+            // lưu trên máy, không gửi lên máy chủ, không giữ tiêu đề/nội dung khác.
+            if (current != null && current.isShared &&
+                (current.readOnly || (current.title == note.title && current.content == note.content))
+            ) {
+                val personal = current.copy(folderId = note.folderId, pinned = note.pinned)
+                dao.upsert(personal)
+                return@withTransaction personal
+            }
             val edited = note.copy(
                 createdAt = current?.createdAt ?: note.createdAt,
                 updatedAt = maxOf(System.currentTimeMillis(), (current?.updatedAt ?: 0) + 1),
                 reminderAt = current?.reminderAt,
                 version = current?.version ?: note.version,
+                access = current?.access ?: note.access,
+                sharedBy = current?.sharedBy ?: note.sharedBy,
                 dirty = true,
             )
             // Một lần đồng bộ có thể đã thay nội dung (bản từ máy khác) trong khi trình soạn thảo đang mở.
@@ -66,6 +77,8 @@ class NoteRepository(
         if (note.userId != auth.uid) return null
         val changed = db.withTransaction {
             val current = dao.getById(note.userId, note.id) ?: return@withTransaction null
+            // Ghi chú người khác chia sẻ không vào thùng rác của mình: dùng "Rời khỏi ghi chú".
+            if (current.isShared) return@withTransaction null
             if (current.isDeleted == trashed || current.isPurged || current.updatedAt != note.updatedAt) {
                 return@withTransaction null
             }
