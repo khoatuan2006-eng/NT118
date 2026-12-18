@@ -1,11 +1,13 @@
 const { randomUUID } = require('node:crypto');
 const { ApiError } = require('../errors');
 const { contentHash } = require('./sync.service');
+const { lockAccount } = require('./locks');
 
 /**
  * Thao tác REST trên thư mục, ghi chú, thùng rác.
  *
- * Mọi hàm ghi nhận `client` đang ở trong transaction và gọi lockUser trước: cùng khóa với /sync,
+ * Mọi hàm ghi nhận `client` đang ở trong transaction và gọi lockUser trước: cùng khóa với /sync
+ * (xem locks.js),
  * nên server_seq vẫn tăng đúng thứ tự commit và điện thoại nhận được thay đổi REST qua /sync.
  * Mỗi lần ghi tăng `version` (ETag) và cấp `server_seq` mới.
  */
@@ -13,7 +15,7 @@ const { contentHash } = require('./sync.service');
 const TRASH_DAYS = 30;
 const DAY_MS = 86_400_000;
 
-const lockUser = (client, uid) => client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [uid]);
+const lockUser = lockAccount;
 const ms = (date) => (date ? date.getTime() : null);
 const ts = (value) => (value === null || value === undefined ? null : new Date(value));
 const bump = `version = version + 1, server_seq = nextval('sync_seq_global')`;
