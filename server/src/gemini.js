@@ -76,27 +76,9 @@ function createGemini({
   }
 
   /**
-   * @param {string} prompt câu hỏi/yêu cầu hiện tại
-   * @param {{role: 'user'|'model', text: string}[]} history các lượt trước
+   * Gửi một body generateContent, tự đổi model dự phòng và tôn trọng hạn mức. Trả JSON thô của Gemini.
    */
-  async function generate(prompt, history = []) {
-    if (mock) {
-      return `**[Chế độ thử: máy chủ chưa có GEMINI_API_KEY]**\n\nMáy chủ đã nhận yêu cầu:\n\n> ${prompt.slice(0, 300).replace(/\n/g, '\n> ')}\n\nVí dụ công thức: $$E = mc^2$$`;
-    }
-
-    const contents = [
-      ...history.map((h) => ({
-        role: h.role === 'model' ? 'model' : 'user',
-        parts: [{ text: String(h.text) }],
-      })),
-      { role: 'user', parts: [{ text: prompt }] },
-    ];
-
-    const body = JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents,
-      generationConfig: { temperature: 0.4, maxOutputTokens: 3072 },
-    });
+  async function send(body) {
     const total = AbortSignal.timeout(90000);
     let previous;
     let failed;
@@ -128,7 +110,7 @@ function createGemini({
         if (total.aborted) throw failed;
         continue;
       }
-      if (res.ok) return readText(data);
+      if (res.ok) return data;
       if (res.status === 429) {
         const violations = data?.error?.details?.flatMap((d) => d.violations || []) || [];
         const scoped =
@@ -146,6 +128,65 @@ function createGemini({
       }
     }
     throw failed;
+  }
+
+  /**
+   * @param {string} prompt câu hỏi/yêu cầu hiện tại
+   * @param {{role: 'user'|'model', text: string}[]} history các lượt trước
+   */
+  async function generate(prompt, history = []) {
+    if (mock) {
+      return `**[Chế độ thử: máy chủ chưa có GEMINI_API_KEY]**\n\nMáy chủ đã nhận yêu cầu:\n\n> ${prompt.slice(0, 300).replace(/\n/g, '\n> ')}\n\nVí dụ công thức: $$E = mc^2$$`;
+    }
+
+    const contents = [
+      ...history.map((h) => ({
+        role: h.role === 'model' ? 'model' : 'user',
+        parts: [{ text: String(h.text) }],
+      })),
+      { role: 'user', parts: [{ text: prompt }] },
+    ];
+
+    const body = JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents,
+      generationConfig: { temperature: 0.4, maxOutputTokens: 3072 },
+    });
+    return readText(await send(body));
+  }
+
+  /**
+   * Một lượt trong vòng lặp gọi công cụ (function calling) của agent.
+   * `contents` là toàn bộ lịch sử Gemini: người gọi phải đẩy lại nguyên `content` trả về
+   * (kể cả thoughtSignature), nếu không lượt sau Gemini 3 trả 400.
+   * @param {{system: string, contents: object[], tools: {name: string, description: string, parameters: object}[]}} input
+   * @returns {Promise<{content: object, calls: {id?: string, name: string, args: object}[], text: string}>}
+   */
+  async function generateWithTools({ system, contents, tools }) {
+    if (mock) {
+      const text = '**[Chế độ thử: máy chủ chưa có GEMINI_API_KEY]** Agent chưa gọi được Gemini.';
+      return { content: { role: 'model', parts: [{ text }] }, calls: [], text };
+    }
+    const body = JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents,
+      tools: [{ functionDeclarations: tools }],
+      toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
+      generationConfig: { temperature: 0.3, maxOutputTokens: 4096 },
+    });
+    const data = await send(body);
+    const content = data.candidates?.[0]?.content;
+    const parts = content?.parts || [];
+    const calls = parts
+      .filter((p) => p.functionCall)
+      .map((p) => ({ id: p.functionCall.id, name: p.functionCall.name, args: p.functionCall.args || {} }));
+    const text = parts
+      .filter((p) => p.text && !p.thought)
+      .map((p) => p.text)
+      .join('')
+      .trim();
+    if (!calls.length && !text) readText(data); // ném lỗi kèm lý do Gemini không trả lời
+    return { content: { role: 'model', parts }, calls, text };
   }
 
   function readText(data) {
@@ -173,7 +214,7 @@ function createGemini({
     }
   }
 
-  return { generate, check, mock, model };
+  return { generate, generateWithTools, check, mock, model };
 }
 
 module.exports = { createGemini, GeminiError };
