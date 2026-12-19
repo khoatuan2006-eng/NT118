@@ -32,6 +32,15 @@ class ReminderScheduler(private val context: Context, private val dao: NoteDao, 
         }
     }
 
+    /** Các mốc nhắc sắp tới của ghi chú (đọc từ WorkManager), gồm cả mốc gần nhất đã lưu trong DB. */
+    suspend fun upcoming(noteId: String, current: Long?): List<Long> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val infos = workManager.getWorkInfosByTag(tag(auth.uid, noteId)).get()
+        val fromWork = infos.filter { it.state == androidx.work.WorkInfo.State.ENQUEUED }
+            .flatMap { it.tags }.mapNotNull { t -> t.removePrefix(AT_TAG).takeIf { t.startsWith(AT_TAG) }?.toLongOrNull() }
+        (fromWork + listOfNotNull(current)).filter { it > now }.distinct().sorted()
+    }
+
     suspend fun snooze(uid: String, noteId: String, next: Long?) {
         val at = System.currentTimeMillis() + 15 * 60_000L
         if (uid != auth.uid || (next != null && at >= next)) return
@@ -50,6 +59,7 @@ class ReminderScheduler(private val context: Context, private val dao: NoteDao, 
                     )
                 )
                 .addTag(tag(uid, noteId))
+                .addTag("$AT_TAG$at") // để đọc lại lịch (WorkInfo không trả input data)
                 .build()
         workManager.enqueue(request)
     }
@@ -78,6 +88,8 @@ class ReminderScheduler(private val context: Context, private val dao: NoteDao, 
     private fun tag(uid: String, noteId: String) = "reminder_${uid}_$noteId"
 
     companion object {
+        private const val AT_TAG = "reminder_at_"
+
         /** Mốc [days] ngày nữa lúc [hour] giờ. */
         fun daysFromNow(days: Long, hour: Int = 20): Long =
             LocalDate.now().plusDays(days).atTime(hour, 0)

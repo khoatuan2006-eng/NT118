@@ -109,6 +109,12 @@ function main() {
       const dbStatus = await pingDb(pool);
       console.log(dbStatus.ok ? '[OK] Đã kết nối PostgreSQL' : `[!] Lỗi PostgreSQL: ${dbStatus.message}`);
       scheduleTrashPurge(pool);
+      const interrupted = await app.locals.agentExecutor?.recover().catch((err) => {
+        console.error('[Agent] Lỗi kiểm tra run dở dang:', err.message);
+        return 0;
+      });
+      if (interrupted)
+        console.log(`[Agent] ${interrupted} lần chạy bị gián đoạn khi máy chủ tắt, đã đánh dấu failed`);
     } else {
       console.log('[!] Chưa cấu hình DATABASE_URL (các API ghi chú/đồng bộ sẽ trả 503)');
     }

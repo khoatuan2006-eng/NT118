@@ -231,6 +231,13 @@ fun NoteEditorScreen(
                                 enabled = vm.loaded,
                                 onClick = { menuOpen = false; vm.openSharing() },
                             )
+                            if (vm.canUseAgent) AgentKind.entries.forEach { kind ->
+                                DropdownMenuItem(
+                                    text = { Text(kind.title) },
+                                    enabled = vm.loaded,
+                                    onClick = { menuOpen = false; vm.openAgent(kind) },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Mục lục") },
                                 enabled = vm.content.text.isNotBlank(),
@@ -308,6 +315,23 @@ fun NoteEditorScreen(
                 },
                 refreshing = vm.refreshing,
                 onRefresh = vm::refreshShared,
+            )
+
+            if (vm.assignedTasks.isNotEmpty()) SharedBanner(
+                text = "Bạn được giao: " + vm.assignedTasks.joinToString("; ") { t ->
+                    t.task + (assignedDue(t.due)?.let { " (hạn $it)" } ?: "")
+                } + (vm.assignedTasks.first().assignedBy?.let { " · bởi $it" } ?: ""),
+                refreshing = false,
+                onRefresh = { vm.assignedTasks = emptyList() },
+                actionLabel = "Ẩn",
+            )
+            // Thẻ gợi ý: agent đã xong (hoặc đang chạy) mà bảng agent đang đóng.
+            val agentState = vm.agent
+            if (!vm.agentOpen && agentState !is AgentUi.Idle && agentState !is AgentUi.Failed) SharedBanner(
+                text = if (agentState is AgentUi.Running) "${vm.agentKind.title} đang làm việc…" else "${vm.agentKind.title} có gợi ý cho ghi chú này",
+                refreshing = false,
+                onRefresh = { vm.agentOpen = true },
+                actionLabel = "Xem",
             )
 
             LazyRow(
@@ -445,6 +469,18 @@ fun NoteEditorScreen(
         )
     }
 
+    if (vm.agentOpen) {
+        AgentSheet(
+            kind = vm.agentKind,
+            noteId = vm.currentNoteId,
+            state = vm.agent,
+            onStart = vm::startAgent,
+            onAccept = { output, approval -> vm.acceptAgent(output, approval) },
+            onDismissOutput = { vm.dismissAgent(it) },
+            onClose = { vm.agentOpen = false },
+        )
+    }
+
     if (vm.shareUi.open) {
         ShareDialog(
             state = vm.shareUi,
@@ -490,16 +526,18 @@ fun NoteEditorScreen(
 
 /** Dải chia sẻ: ai chia sẻ / đang chia sẻ cho bao nhiêu người, kèm nút nhận bản mới nhất. */
 @Composable
-private fun SharedBanner(text: String, refreshing: Boolean, onRefresh: () -> Unit) {
+private fun SharedBanner(text: String, refreshing: Boolean, onRefresh: () -> Unit, actionLabel: String? = null) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_people), null, tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+            if (actionLabel == null) {
+                Icon(painterResource(R.drawable.ic_people), null, tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
                 text,
                 style = MaterialTheme.typography.labelLarge,
@@ -514,9 +552,11 @@ private fun SharedBanner(text: String, refreshing: Boolean, onRefresh: () -> Uni
                 )
             } else {
                 TextButton(onClick = onRefresh) {
-                    Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Cập nhật")
+                    if (actionLabel == null) {
+                        Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(actionLabel ?: "Cập nhật")
                 }
             }
         }
@@ -716,4 +756,8 @@ private fun ToolPreview() = PreviewSurface {
         ToolDivider()
         Tool(R.drawable.ic_fmt_checklist, "Việc cần làm") {}
     }
+}
+
+private fun assignedDue(due: String?): String? = due?.let {
+    runCatching { java.time.LocalDate.parse(it) }.getOrNull()?.let { d -> "%02d/%02d".format(d.dayOfMonth, d.monthValue) }
 }

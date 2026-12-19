@@ -153,9 +153,17 @@ fun NoteListScreen(
     var isGrid by rememberSaveable { mutableStateOf(true) }
     var showTrash by rememberSaveable { mutableStateOf(false) }
     var showFolders by rememberSaveable { mutableStateOf(false) }
+    var showAsk by rememberSaveable { mutableStateOf(false) }
+    val askVm: com.example.notecraft.ui.agent.AgentAskViewModel = viewModel(
+        factory = viewModelFactory { initializer { com.example.notecraft.ui.agent.AgentAskViewModel(container) } },
+    )
     var creatingFolder by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf<NoteEntity?>(null) }
 
+    if (showAsk) com.example.notecraft.ui.agent.AgentAskSheet(askVm, onClose = { showAsk = false })
+    androidx.compose.runtime.LaunchedEffect(askVm.message) {
+        askVm.message?.let { snackbar.showSnackbar(it); askVm.message = null }
+    }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.import(context.contentResolver, uris)
     }
@@ -269,6 +277,10 @@ fun NoteListScreen(
                                     Icon(Icons.Filled.MoreVert, contentDescription = "Thêm")
                                 }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                                    if (!user?.uid.isNullOrEmpty()) DropdownMenuItem(
+                                        text = { Text("Hỏi agent") },
+                                        onClick = { menuOpen = false; showAsk = true },
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Nhập file .md") },
                                         leadingIcon = { Icon(painterResource(R.drawable.ic_upload_file), null) },

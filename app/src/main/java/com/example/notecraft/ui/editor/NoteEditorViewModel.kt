@@ -106,6 +106,17 @@ class NoteEditorViewModel(
                 if (canShare && it.version > 0) launch {
                     runCatching { shareUi.shares = container.shares.list(it.id) }
                 }
+                // Ghi chú người khác chia sẻ: xem họ có giao việc cho mình qua agent thư ký không.
+                if (it.sharedBy != null) launch {
+                    runCatching { assignedTasks = container.agents.assigned(it.id) }
+                }
+                // Kết quả agent còn chờ xử lý (của điều phối viên thì xem ở "Hỏi agent") (agent chạy xong lúc đã đóng ghi chú): hiện lại thẻ gợi ý.
+                if (canUseAgent && it.version > 0) launch {
+                    runCatching { container.agents.suggestions(it.id).firstOrNull { o -> o.agent != "dieu-phoi" } }
+                        .getOrNull()?.let { output ->
+                            if (agent == AgentUi.Idle) { agentKind = AgentKind.of(output.agent); agent = AgentUi.Result(output) }
+                        }
+                }
             }
             loaded = true
         }
@@ -411,6 +422,137 @@ class NoteEditorViewModel(
         insertText(link)
         saveNow()
         _messages.tryEmit(if (owner.isEmpty()) "Đã lưu bản ghi âm trên máy" else "Đã thêm bản ghi âm · Chờ đồng bộ")
+    }
+
+    // ----- Agent học tập -----
+
+    /** Agent chạy trên máy chủ nên cần đăng nhập; ghi chú chỉ xem thì không thêm được kết quả. */
+    val canUseAgent get() = owner.isNotEmpty() && !readOnly
+    var agent by mutableStateOf<AgentUi>(AgentUi.Idle)
+        private set
+    var agentOpen by mutableStateOf(false)
+    /** Việc được giao cho mình trong ghi chú này (ghi chú được chia sẻ). */
+    var assignedTasks by mutableStateOf<List<com.example.notecraft.data.remote.AssignedTask>>(emptyList())
+    /** Id ghi chú đang mở (ghi chú mới có id sau lần lưu đầu). */
+    val currentNoteId get() = saved?.id ?: noteId
+    var agentKind by mutableStateOf(AgentKind.Study)
+        private set
+    private var agentJob: Job? = null
+
+    /** Mở bảng của một agent. Đang chạy hoặc có kết quả chờ xử lý thì giữ nguyên, để không mất kết quả. */
+    fun openAgent(kind: AgentKind) {
+        if (agent is AgentUi.Idle || agent is AgentUi.Failed) {
+            if (kind != agentKind) agent = AgentUi.Idle
+            agentKind = kind
+        }
+        agentOpen = true
+    }
+
+    /** Giao việc cho agent. Chạy trong viewModelScope nên đóng bảng agent không dừng việc theo dõi. */
+    fun startAgent() {
+        if (agentJob?.isActive == true) return
+        saveJob?.cancel()
+        agentJob = viewModelScope.launch {
+            val note = saveNow() ?: saved
+            if (note == null || (note.title.isBlank() && note.content.isBlank())) {
+                agent = AgentUi.Failed("Hãy viết nội dung ghi chú trước khi nhờ agent.")
+                return@launch
+            }
+            agent = AgentUi.Running(emptyList())
+            val topic = note.title.ifBlank { "ghi chú này" }
+            try {
+                val kind = agentKind
+                container.agents.run(kind.id, note.id, "${kind.request} \"$topic\"").collect { event ->
+                    when (event) {
+                        is com.example.notecraft.data.AgentEvent.Started -> Unit
+                        is com.example.notecraft.data.AgentEvent.Step -> {
+                            val steps = (agent as? AgentUi.Running)?.steps.orEmpty()
+                            agent = AgentUi.Running(steps + event.step)
+                        }
+                        is com.example.notecraft.data.AgentEvent.Finished -> {
+                            val run = event.run
+                            agent = run.output?.let { AgentUi.Result(it) }
+                                ?: AgentUi.Failed(agentFailure(run.status, run.reason))
+                            if (!agentOpen && run.output != null) _messages.tryEmit("${kind.title} đã có gợi ý cho ghi chú này")
+                        }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                agent = AgentUi.Failed(e.message ?: "Không chạy được agent.")
+            }
+        }
+    }
+
+    /**
+     * Chấp nhận: báo máy chủ trước, thành công mới đổi ghi chú. Học tập: thêm câu hỏi ôn vào cuối.
+     * Kiểm tra: áp dụng các đề xuất [edits] người dùng đã chọn (đoạn nào không còn khớp thì bỏ qua).
+     */
+    fun acceptAgent(
+        output: com.example.notecraft.data.remote.AgentOutput,
+        approval: AgentApproval,
+    ) = viewModelScope.launch {
+        try {
+            val ids = (approval.edits.map { it.id } + approval.tasks.map { it.id } + approval.reminders.map { it.id })
+            container.agents.decide(output.id, accepted = true, approvedIds = ids)
+            val edits = approval.edits
+            val message = if (output.agent == AgentKind.Secretary.id) {
+                val parts = mutableListOf<String>()
+                if (approval.tasks.isNotEmpty()) {
+                    val markdown = tasksMarkdown(approval.tasks)
+                    edit { value ->
+                        val text = value.text.trimEnd() + "\n\n" + markdown + "\n"
+                        TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))
+                    }
+                    parts += "ghi ${approval.tasks.size} việc vào ghi chú"
+                }
+                val times = approval.reminders.mapNotNull { parseInstant(it.at) }
+                if (times.isNotEmpty()) {
+                    // schedule() thay cả bộ lịch: gộp với mọi mốc nhắc đang có của ghi chú.
+                    val keep = currentNoteId?.let { container.reminders.upcoming(it, reminderAt) }.orEmpty()
+                    setReminders(keep + times).join()
+                    parts += "đặt ${times.size} lời nhắc"
+                }
+                "Đã " + parts.joinToString(" và ")
+            } else if (output.agent == AgentKind.Check.id) {
+                var skipped = 0
+                edit { value ->
+                    val (text, miss) = applyEdits(value.text, edits)
+                    skipped = miss
+                    TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))
+                }
+                val applied = edits.size - skipped
+                if (skipped == 0) "Đã áp dụng $applied sửa"
+                else "Đã áp dụng $applied sửa, bỏ qua $skipped vì ghi chú đã đổi"
+            } else {
+                val markdown = output.content.toMarkdown()
+                edit { value ->
+                    val text = value.text.trimEnd() + "\n\n" + markdown + "\n"
+                    TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))
+                }
+                "Đã thêm câu hỏi ôn vào cuối ghi chú"
+            }
+            agent = AgentUi.Idle
+            agentOpen = false
+            _messages.tryEmit(message)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _messages.tryEmit(e.message ?: "Chưa lưu được lựa chọn. Hãy thử lại.")
+        }
+    }
+
+    fun dismissAgent(output: com.example.notecraft.data.remote.AgentOutput) = viewModelScope.launch {
+        try {
+            container.agents.decide(output.id, accepted = false)
+            agent = AgentUi.Idle
+            agentOpen = false
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _messages.tryEmit(e.message ?: "Chưa lưu được lựa chọn. Hãy thử lại.")
+        }
     }
 
     fun export(resolver: ContentResolver, uri: Uri) = viewModelScope.launch {

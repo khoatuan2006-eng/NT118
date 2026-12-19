@@ -23,7 +23,11 @@ import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
  * Công thức: $$x^2$$ trong dòng, hoặc $$ ... $$ đứng riêng một khối.
  */
 @Composable
-fun MarkdownText(markdown: String, modifier: Modifier = Modifier) {
+/**
+ * [selectable] = false: không chọn chữ được và không giữ thao tác chạm, để chạm xuyên xuống
+ * phần tử cha (ví dụ thẻ bấm được để lật đáp án).
+ */
+fun MarkdownText(markdown: String, modifier: Modifier = Modifier, selectable: Boolean = true) {
     val context = LocalContext.current
     val textSizePx = with(LocalDensity.current) { 16.sp.toPx() }
     val markwon = remember(context, textSizePx) { createMarkwon(context, textSizePx) }
@@ -39,7 +43,17 @@ fun MarkdownText(markdown: String, modifier: Modifier = Modifier) {
                 setTextIsSelectable(true)
             }
         },
-        update = { view -> markwon.setMarkdown(view, markdown) },
+        update = { view ->
+            markwon.setMarkdown(view, markdown)
+            if (!selectable) {
+                // Markwon gắn LinkMovementMethod sau setMarkdown: gỡ ra để TextView không nhận chạm.
+                view.setTextIsSelectable(false)
+                view.movementMethod = null
+                view.isClickable = false
+                view.isLongClickable = false
+                view.isFocusable = false
+            }
+        },
     )
 }
 

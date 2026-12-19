@@ -1,0 +1,171 @@
+const { EventEmitter } = require('node:events');
+const { randomUUID } = require('node:crypto');
+const store = require('../services/agents.service');
+const { AGENTS, BUDGETS } = require('./index');
+const { runAgent, createBudget, childBudget } = require('./runner');
+
+const PROPOSAL_TOOLS = {
+  propose_note_edit: ['edit', 'edits'],
+  share_task: ['task', 'tasks'],
+  create_reminder: ['reminder', 'reminders'],
+};
+// Điều phối viên không tự đề xuất nhưng gom đề xuất của các agent con.
+const proposalTools = (def) => (def.tools.includes('delegate') ? Object.keys(PROPOSAL_TOOLS) : def.tools);
+const canPropose = (def) => proposalTools(def).some((t) => PROPOSAL_TOOLS[t]);
+
+/** Gom đề xuất theo loại công cụ agent có: { edits: [...], tasks: [...], reminders: [...] }. */
+function groupProposals(def, proposals) {
+  const out = {};
+  for (const tool of proposalTools(def)) {
+    if (!PROPOSAL_TOOLS[tool]) continue;
+    const [type, key] = PROPOSAL_TOOLS[tool];
+    out[key] = proposals
+      .filter((p) => p.type === type)
+      .map(({ type: _t, start: _s, end: _e, ...rest }) => rest);
+  }
+  return out;
+}
+
+/** Mọi noteId / noteIds xuất hiện trong kết quả, theo thứ tự. */
+function noteIdsIn(value) {
+  if (Array.isArray(value)) return value.flatMap(noteIdsIn);
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([k, v]) =>
+    k === 'noteId' ? [v] : k === 'noteIds' && Array.isArray(v) ? v : noteIdsIn(v),
+  );
+}
+
+/**
+ * Chạy run của agent ở nền, trong tiến trình máy chủ.
+ * - start(): tạo run trong DB rồi trả ngay; agent chạy sau đó.
+ * - Mỗi bước được ghi vào agent_steps theo đúng thứ tự, đồng thời phát cho người đang theo dõi (SSE).
+ * - Kết thúc: lưu kết quả gợi ý (nếu có) và trạng thái run, phát sự kiện 'end'.
+ */
+function createExecutor({ db, gemini, maxRunningPerUser = 2 }) {
+  const events = new EventEmitter();
+  events.setMaxListeners(0);
+  const inFlight = new Set();
+
+  async function start(uid, { agent, request, noteIds = [] }) {
+    const def = AGENTS[agent];
+    const entry = def.entry ?? 'direct';
+    const run = await store.createRun(db, {
+      id: randomUUID(),
+      uid,
+      agent,
+      entry,
+      request,
+      noteIds,
+      budgetLimit: def.budget ?? BUDGETS[entry],
+      maxRunning: maxRunningPerUser,
+    });
+    const job = execute(run, uid, def).finally(() => inFlight.delete(job));
+    inFlight.add(job);
+    return run;
+  }
+
+  async function execute(run, uid, def) {
+    const budget = createBudget(run.budget.limit);
+    let seq = 0;
+    let writes = Promise.resolve();
+    const onStep = (step) => {
+      const item = { seq: ++seq, ...step, at: Date.now() };
+      const { seq: n, ...payload } = item;
+      // Phát sau khi đã ghi: SSE kết nối giữa chừng đọc DB rồi nhận tiếp, không lỡ bước nào.
+      writes = writes
+        .then(() => store.addStep(db, run.id, n, payload))
+        .then(() => events.emit(run.id, { type: 'step', step: item }));
+    };
+
+    const proposals = [];
+    const parts = [];
+    // Chạy agent con cho điều phối viên: ngữ cảnh riêng, ngân sách chung (chừa 1 lượt để tổng hợp),
+    // đề xuất gom vào cùng danh sách. Trả bản cô đọng cho điều phối viên; lỗi không làm sập run.
+    const runSub = async ({ agent, objective, outputFormat, noteIds, boundaries }) => {
+      const sub = AGENTS[agent];
+      const before = proposals.length;
+      try {
+        const r = await runAgent({
+          gemini,
+          def: sub,
+          brief: { objective, outputFormat, sources: { noteIds }, boundaries },
+          ctx: { db, uid, proposals: canPropose(sub) ? proposals : null },
+          budget: childBudget(budget),
+          onStep,
+        });
+        const status = r.status === 'done' && !r.output ? 'incomplete' : r.status;
+        parts.push({ agent, objective, status, reason: r.reason ?? null, output: r.output });
+        return {
+          agent,
+          status,
+          ...(r.reason && { reason: r.reason }),
+          result: r.output,
+          proposals: proposals.slice(before).map((p) => `${p.type}: ${p.task || p.text || p.reason}`),
+        };
+      } catch (err) {
+        parts.push({ agent, objective, status: 'failed', reason: err.code || 'error', output: null });
+        return { agent, status: 'failed', error: 'Agent con gặp lỗi khi chạy.' };
+      }
+    };
+    let finish;
+    try {
+      const result = await runAgent({
+        gemini,
+        def,
+        brief: { objective: run.request, sources: { noteIds: run.noteIds } },
+        ctx: {
+          db,
+          uid,
+          proposals: canPropose(def) ? proposals : null,
+          delegate: def.tools.includes('delegate') ? runSub : undefined,
+        },
+        budget,
+        onStep,
+      });
+      await writes;
+      if (result.output) {
+        // Đề xuất lấy từ công cụ (đã kiểm tra quyền và dữ liệu), không lấy từ chữ model viết.
+        const content = {
+          ...result.output,
+          ...(canPropose(def) && groupProposals(def, proposals)),
+          ...(def.tools.includes('delegate') && { parts }),
+        };
+        const noteId = await store.firstReadableNote(db, uid, [...run.noteIds, ...noteIdsIn(content)]);
+        await store.saveOutput(db, {
+          id: randomUUID(),
+          runId: run.id,
+          uid,
+          agent: def.id,
+          noteId,
+          content,
+        });
+      }
+      // Trả lời không đúng JSON thì không có gợi ý để lưu: coi là chưa trọn.
+      finish =
+        result.status === 'done' && !result.output
+          ? { status: 'incomplete', reason: 'invalid_output' }
+          : { status: result.status, reason: result.reason ?? null };
+    } catch (err) {
+      await writes.catch(() => {});
+      console.error('agent run', run.id, err.internalMessage || err.message);
+      finish = { status: 'failed', reason: err.code || 'error' };
+    }
+    await store.finishRun(db, run.id, { ...finish, budgetUsed: budget.used }).catch((err) => {
+      console.error('agent finish', run.id, err.message);
+    });
+    events.emit(run.id, { type: 'end', status: finish.status, reason: finish.reason });
+  }
+
+  /** Theo dõi sự kiện của một run. Trả hàm hủy theo dõi. */
+  function subscribe(runId, listener) {
+    events.on(runId, listener);
+    return () => events.off(runId, listener);
+  }
+
+  /** Chờ mọi run đang chạy xong (dùng khi tắt máy chủ và trong test). */
+  const idle = () => Promise.allSettled([...inFlight]);
+
+  return { start, subscribe, idle, recover: () => store.markInterrupted(db) };
+}
+
+module.exports = { createExecutor };
