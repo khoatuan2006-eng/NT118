@@ -406,6 +406,13 @@ class NoteEditorViewModel(
         }
     }
 
+    fun attachAudio(link: String) = viewModelScope.launch {
+        if (owner != container.auth.uid || deleted) return@launch
+        insertText(link)
+        saveNow()
+        _messages.tryEmit(if (owner.isEmpty()) "Đã lưu bản ghi âm trên máy" else "Đã thêm bản ghi âm · Chờ đồng bộ")
+    }
+
     fun export(resolver: ContentResolver, uri: Uri) = viewModelScope.launch {
         runCatching { Files.writeText(resolver, uri, NoteText.toMarkdownFile(title, content.text)) }
             .onSuccess { _messages.tryEmit("Đã xuất file .md") }

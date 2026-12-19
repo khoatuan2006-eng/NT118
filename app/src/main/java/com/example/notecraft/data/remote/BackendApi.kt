@@ -65,6 +65,19 @@ interface BackendApi : AiApi {
         @Path("id") noteId: String,
         @Path("uid") userUid: String,
     ): Response<Unit>
+
+    @GET("api/v1/audio/{name}")
+    suspend fun audio(@Header("Authorization") token: String, @Path("name") name: String): Response<ResponseBody>
+
+    @PUT("api/v1/audio/{name}")
+    suspend fun uploadAudio(
+        @Header("Authorization") token: String,
+        @Path("name") name: String,
+        @Body audio: RequestBody,
+    ): UploadedPhoto
+
+    @DELETE("api/v1/audio/{name}")
+    suspend fun deleteAudio(@Header("Authorization") token: String, @Path("name") name: String): Response<Unit>
 }
 
 /** role: "view" (chỉ xem) hoặc "edit" (được sửa). */

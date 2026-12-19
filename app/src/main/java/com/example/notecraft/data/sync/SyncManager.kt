@@ -25,6 +25,7 @@ data class SyncState(
     val error: String? = null,
     val photos: PhotoStatus? = null,
     val syncingPhotos: Boolean = false,
+    val audio: PhotoStatus? = null,
 )
 
 /**
@@ -41,6 +42,7 @@ class SyncManager(
     private val noteDao = db.noteDao()
     private val folderDao = db.folderDao()
     private val backup = PhotoBackup(context.applicationContext)
+    private val audioBackup = AudioBackup(context.applicationContext)
     private val prefs = context.getSharedPreferences("sync", Context.MODE_PRIVATE)
     private val mutex = Mutex()
 
@@ -83,7 +85,17 @@ class SyncManager(
             } catch (_: Exception) {
                 PhotoStatus(0, 0, "Không thể kiểm tra ảnh. Hãy thử lại.")
             }
-            if (uid == auth.uid) _state.value = SyncState(lastSyncAt = now, photos = photos)
+            val audio = try {
+                withContext(Dispatchers.IO) {
+                    val names = audioNames(noteDao.notesWithAudio(uid))
+                    audioBackup.sync(uid, ServerAudio(server), names) { auth.uid == uid }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                PhotoStatus(0, 0, "Không thể kiểm tra ghi âm. Hãy thử lại.")
+            }
+            if (uid == auth.uid) _state.value = SyncState(lastSyncAt = now, photos = photos, audio = audio)
         } catch (e: CancellationException) {
             if (uid == auth.uid) _state.update { it.copy(running = false, syncingPhotos = false) }
             throw e

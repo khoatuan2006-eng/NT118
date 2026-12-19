@@ -39,6 +39,19 @@ async function renderNote(title,source){
         if(text?.nodeType===Node.TEXT_NODE)
             text.data=text.data.replace(/^\[([ xX])\] /,(_,mark)=>mark===' '?'☐ ':'☑ ')
     }
+    for(const link of main.querySelectorAll('a[href^="audio/"]')){
+        const src=link.getAttribute('href')
+        if(!/^audio\/[a-f0-9-]{36}\.m4a$/.test(src)) continue
+        const box=document.createElement('div')
+        box.className='audio'
+        box.append(link.textContent)
+        const player=box.appendChild(document.createElement('audio'))
+        player.controls=true
+        player.preload='metadata'
+        player.src=src
+        player.onerror=()=>box.replaceChildren(link.textContent+' (không có trên thiết bị này)')
+        link.replaceWith(box)
+    }
     const diagrams=main.querySelectorAll('.diagram')
     if(diagrams.length){
         await loadMermaid()

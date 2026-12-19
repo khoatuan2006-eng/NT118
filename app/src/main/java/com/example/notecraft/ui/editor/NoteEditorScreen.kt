@@ -621,6 +621,7 @@ private fun EditorToolbar(
                 Tool(R.drawable.ic_note_camera, "Chụp ảnh", onClick = onCapture)
                 Tool(R.drawable.ic_note_diagram, "Sơ đồ", onClick = onDiagram)
                 VoiceInput(enabled = vm.loaded, onInsert = vm::insertSpeech)
+                VoiceRecorder(enabled = vm.loaded, owner = vm.owner, onInsert = vm::attachAudio)
                 ToolDivider()
                 Tool(R.drawable.ic_fmt_title, "Tiêu đề", onClick = vm::heading)
                 Tool(R.drawable.ic_fmt_bold, "In đậm", onClick = vm::bold)
