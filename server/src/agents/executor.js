@@ -71,8 +71,10 @@ function createExecutor({ db, gemini, maxRunningPerUser = 2 }) {
     const onStep = (step) => {
       const item = { seq: ++seq, ...step, at: Date.now() };
       const { seq: n, ...payload } = item;
-      writes = writes.then(() => store.addStep(db, run.id, n, payload));
-      events.emit(run.id, { type: 'step', step: item });
+      // Phát sau khi đã ghi: SSE kết nối giữa chừng đọc DB rồi nhận tiếp, không lỡ bước nào.
+      writes = writes
+        .then(() => store.addStep(db, run.id, n, payload))
+        .then(() => events.emit(run.id, { type: 'step', step: item }));
     };
 
     const proposals = [];
