@@ -8,6 +8,7 @@ const PROPOSAL_TOOLS = {
   propose_note_edit: ['edit', 'edits'],
   share_task: ['task', 'tasks'],
   create_reminder: ['reminder', 'reminders'],
+  propose_session_master: ['session_master', 'sessionMasters'],
 };
 // Điều phối viên không tự đề xuất nhưng gom đề xuất của các agent con.
 const proposalTools = (def) => (def.tools.includes('delegate') ? Object.keys(PROPOSAL_TOOLS) : def.tools);
@@ -46,7 +47,7 @@ function createExecutor({ db, gemini, maxRunningPerUser = 2 }) {
   events.setMaxListeners(0);
   const inFlight = new Set();
 
-  async function start(uid, { agent, request, noteIds = [] }) {
+  async function start(uid, { agent, request, noteIds = [], sessionId = null }) {
     const def = AGENTS[agent];
     const entry = def.entry ?? 'direct';
     const run = await store.createRun(db, {
@@ -59,12 +60,12 @@ function createExecutor({ db, gemini, maxRunningPerUser = 2 }) {
       budgetLimit: def.budget ?? BUDGETS[entry],
       maxRunning: maxRunningPerUser,
     });
-    const job = execute(run, uid, def).finally(() => inFlight.delete(job));
+    const job = execute(run, uid, def, sessionId).finally(() => inFlight.delete(job));
     inFlight.add(job);
     return run;
   }
 
-  async function execute(run, uid, def) {
+  async function execute(run, uid, def, sessionId = null) {
     const budget = createBudget(run.budget.limit);
     let seq = 0;
     let writes = Promise.resolve();
@@ -112,7 +113,7 @@ function createExecutor({ db, gemini, maxRunningPerUser = 2 }) {
       const result = await runAgent({
         gemini,
         def,
-        brief: { objective: run.request, sources: { noteIds: run.noteIds } },
+        brief: { objective: run.request, sources: { noteIds: run.noteIds, sessionId } },
         ctx: {
           db,
           uid,

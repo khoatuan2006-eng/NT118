@@ -1,5 +1,7 @@
 package com.example.notecraft.ui.spaces
 
+import android.content.Intent
+import android.provider.CalendarContract
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -24,8 +28,10 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -49,6 +56,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,20 +64,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.notecraft.R
+import com.example.notecraft.data.AgentEvent
+import com.example.notecraft.data.local.NoteEntity
+import com.example.notecraft.data.remote.AgentRun
 import com.example.notecraft.data.remote.PostCommentDto
+import com.example.notecraft.data.remote.ReminderProposal
 import com.example.notecraft.data.remote.SessionDetailResponse
 import com.example.notecraft.data.remote.SpacePostDto
 import com.example.notecraft.ui.appContainer
+import com.example.notecraft.ui.components.AssistantButton
 import com.example.notecraft.ui.components.EmptyState
 import com.example.notecraft.ui.components.LoadingState
 import com.example.notecraft.ui.components.MarkdownText
 import com.example.notecraft.ui.theme.Spacing
 import com.example.notecraft.util.NoteText
+import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -94,6 +109,7 @@ fun SessionFeedScreen(
     var draftTitle by rememberSaveable { mutableStateOf("") }
     var draftContent by rememberSaveable { mutableStateOf("") }
     var showEditMaster by remember { mutableStateOf(false) }
+    var showAgentSheet by remember { mutableStateOf(false) }
     var commentPost by remember { mutableStateOf<SpacePostDto?>(null) }
     var reportTargetId by remember { mutableStateOf<String?>(null) }
 
@@ -160,6 +176,9 @@ fun SessionFeedScreen(
                     }
                 },
                 actions = {
+                    if (current != null && current.posts.isNotEmpty()) {
+                        AssistantButton(onClick = { showAgentSheet = true })
+                    }
                     IconButton(
                         onClick = { scope.launch { fetchQuietly(showSpinner = true) } },
                         enabled = !loading,
@@ -206,7 +225,9 @@ fun SessionFeedScreen(
                         MasterNoteCard(
                             markdown = current.session.masterMarkdown,
                             isHost = isHost && writable,
+                            canSummarize = current.posts.isNotEmpty(),
                             onEdit = { showEditMaster = true },
+                            onSummarizeAi = { showAgentSheet = true },
                             onFork = {
                                 scope.launch {
                                     try {
@@ -373,13 +394,49 @@ fun SessionFeedScreen(
             },
         )
     }
+
+    if (showAgentSheet && current != null) {
+        SessionAgentSheet(
+            sessionId = sessionId,
+            sessionTitle = current.session.title,
+            isHost = isHost && writable,
+            onDismiss = { showAgentSheet = false },
+            onApplyMaster = { masterMarkdown, outputId ->
+                repo.updateMaster(sessionId, masterMarkdown)
+                if (outputId != null) {
+                    runCatching { container.agents.decide(outputId, accepted = true) }
+                }
+                showAgentSheet = false
+                fetchQuietly(showSpinner = false)
+                snackbar.showSnackbar("Đã ghim bản tổng hợp chuẩn lên đầu buổi.")
+            },
+            onSavePersonal = { masterMarkdown ->
+                val saved = container.notes.save(
+                    NoteEntity(
+                        userId = container.auth.uid,
+                        title = "${current.session.title} (AI tổng hợp)",
+                        content = masterMarkdown,
+                    ),
+                )
+                showAgentSheet = false
+                val res = snackbar.showSnackbar(
+                    "Đã lưu bản tổng hợp về sổ riêng",
+                    actionLabel = "Mở ngay",
+                    duration = SnackbarDuration.Short,
+                )
+                if (res == SnackbarResult.ActionPerformed) onOpenNote(saved.id)
+            },
+        )
+    }
 }
 
 @Composable
 private fun MasterNoteCard(
     markdown: String?,
     isHost: Boolean,
+    canSummarize: Boolean,
     onEdit: () -> Unit,
+    onSummarizeAi: () -> Unit,
     onFork: () -> Unit,
 ) {
     val hasContent = !markdown.isNullOrBlank()
@@ -407,19 +464,245 @@ private fun MasterNoteCard(
                 Spacer(Modifier.height(6.dp))
                 MarkdownText(markdown = markdown!!, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onFork) {
-                    Text("Fork về sổ riêng")
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    TextButton(onClick = onFork) { Text("Fork về sổ riêng") }
+                    if (canSummarize) {
+                        TextButton(onClick = onSummarizeAi) { Text("Tổng hợp lại bằng AI") }
+                    }
                 }
             } else {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (isHost) "Chưa có bản chốt. Bấm biểu tượng bút để ghim tổng hợp cho cả buổi."
+                    if (isHost) "Chưa có bản chốt. Bấm bút để tự viết hoặc dùng AI gom từ các thẻ bên dưới."
                     else "Chủ phòng chưa ghim bản tổng hợp chuẩn cho buổi này.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
+                if (canSummarize) {
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(onClick = onSummarizeAi) {
+                        Text("✨ Tổng hợp buổi bằng AI")
+                    }
+                }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SessionAgentSheet(
+    sessionId: String,
+    sessionTitle: String,
+    isHost: Boolean,
+    onDismiss: () -> Unit,
+    onApplyMaster: suspend (masterMarkdown: String, outputId: String?) -> Unit,
+    onSavePersonal: suspend (masterMarkdown: String) -> Unit,
+) {
+    val container = appContainer()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val steps = remember { mutableStateListOf<String>() }
+    var running by remember { mutableStateOf(true) }
+    var finishedRun by remember { mutableStateOf<AgentRun?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var acting by remember { mutableStateOf(false) }
+
+    LaunchedEffect(sessionId) {
+        steps.clear()
+        error = null
+        running = true
+        try {
+            container.agents.runSession(sessionId).collect { ev ->
+                when (ev) {
+                    is AgentEvent.Started -> steps += "Đã giao việc cho Thư ký buổi học / họp"
+                    is AgentEvent.Step -> {
+                        val label = when {
+                            ev.step.kind == "tool" && ev.step.tool == "read_session_posts" -> "Đọc toàn bộ thẻ ghi chú trong buổi"
+                            ev.step.kind == "tool" && ev.step.tool == "search_notes" -> "Đối chiếu với ghi chú cũ liên quan"
+                            ev.step.kind == "tool" && ev.step.tool == "propose_session_master" -> "Soạn bản tổng hợp chuẩn & kiểm tra lệch thông tin"
+                            ev.step.kind == "tool" && ev.step.tool == "create_reminder" -> "Đề xuất lịch nhắc hạn chót"
+                            ev.step.kind == "model" -> "Đang phân tích (bước ${ev.step.seq})..."
+                            else -> return@collect
+                        }
+                        steps += label
+                    }
+                    is AgentEvent.Finished -> {
+                        finishedRun = ev.run
+                        if (ev.run.status != "done" || ev.run.output == null) {
+                            error = "Agent chưa hoàn tất tổng hợp (${ev.run.reason ?: ev.run.status})."
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            error = friendlyError(e)
+        } finally {
+            running = false
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            Text("Thư ký AI — $sessionTitle", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+
+            if (steps.isNotEmpty()) {
+                steps.forEach { step ->
+                    Text("• $step", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            if (running) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Đang tổng hợp thẻ và đối chiếu mâu thuẫn...", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+
+            if (error != null) {
+                Text(error!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            }
+
+            val output = finishedRun?.output
+            val content = output?.content
+            val masterProposal = content?.sessionMasters?.firstOrNull()
+            val masterMarkdown = masterProposal?.masterMarkdown ?: content?.masterMarkdown
+            val conflicts = (masterProposal?.conflicts ?: content?.conflicts).orEmpty()
+            val reminders = content?.reminders.orEmpty()
+
+            if (output != null && content != null) {
+                if (!content.summary.isNullOrBlank()) {
+                    Text(content.summary, style = MaterialTheme.typography.bodyMedium)
+                }
+
+                if (conflicts.isNotEmpty()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "⚠️ Phát hiện thông tin ghi lệch nhau (${conflicts.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            conflicts.forEach { item ->
+                                Text(
+                                    "• $item",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!masterMarkdown.isNullOrBlank()) {
+                    Card(
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(Spacing.md)) {
+                            Text(
+                                "Xem trước Bản tổng hợp chuẩn",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            MarkdownText(markdown = masterMarkdown, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        if (isHost) {
+                            Button(
+                                enabled = !acting,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    scope.launch {
+                                        acting = true
+                                        try {
+                                            onApplyMaster(masterMarkdown, output.id)
+                                        } catch (e: Exception) {
+                                            error = friendlyError(e)
+                                        } finally {
+                                            acting = false
+                                        }
+                                    }
+                                },
+                            ) { Text("Duyệt & Ghim") }
+                        }
+                        OutlinedButton(
+                            enabled = !acting,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                scope.launch {
+                                    acting = true
+                                    try {
+                                        onSavePersonal(masterMarkdown)
+                                    } catch (e: Exception) {
+                                        error = friendlyError(e)
+                                    } finally {
+                                        acting = false
+                                    }
+                                }
+                            },
+                        ) { Text("Lưu sổ riêng") }
+                    }
+                }
+
+                if (reminders.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text("Đề xuất nhắc lịch", style = MaterialTheme.typography.titleSmall)
+                    reminders.forEach { r ->
+                        ReminderRow(r) {
+                            val startMs = runCatching { Instant.parse(r.at).toEpochMilli() }
+                                .getOrElse { System.currentTimeMillis() + 3_600_000L }
+                            val intent = Intent(Intent.ACTION_INSERT).apply {
+                                data = CalendarContract.Events.CONTENT_URI
+                                putExtra(CalendarContract.Events.TITLE, r.text)
+                                putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMs)
+                                putExtra(CalendarContract.EXTRA_EVENT_END_TIME, startMs + 3_600_000L)
+                            }
+                            runCatching { context.startActivity(intent) }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(Spacing.lg))
+        }
+    }
+}
+
+@Composable
+private fun ReminderRow(reminder: ReminderProposal, onAddCalendar: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(reminder.text, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                reminder.at,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(onClick = onAddCalendar) { Text("Đặt lịch") }
     }
 }
 

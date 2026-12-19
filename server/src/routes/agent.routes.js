@@ -12,6 +12,7 @@ const runBody = z.strictObject({
   agent: z.enum(Object.keys(AGENTS)),
   request: z.string().trim().min(1).max(2000),
   noteIds: z.array(z.uuid()).max(10).default([]),
+  sessionId: z.uuid().optional(),
 });
 const idParams = z.strictObject({ id: z.uuid() });
 const listQuery = z.strictObject({ limit: z.coerce.number().int().min(1).max(50).default(20) });

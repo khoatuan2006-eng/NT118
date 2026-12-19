@@ -85,6 +85,20 @@ class AgentRepository(
         follow(session, run.id)
     }.flowOn(Dispatchers.IO)
 
+    /** Gọi thư ký tổng hợp toàn bộ thẻ trong một buổi học / cuộc họp (tong-hop-buoi). */
+    fun runSession(
+        sessionId: String,
+        request: String = "Tổng hợp buổi này thành bản chốt chuẩn và kiểm tra mâu thuẫn giữa các thẻ.",
+    ): Flow<AgentEvent> = flow {
+        requireAccount()
+        val session = client.connect()
+        val run = session.data { api, token ->
+            api.startAgent(token, AgentRunRequest("tong-hop-buoi", request, emptyList(), sessionId))
+        }
+        emit(AgentEvent.Started(run.id))
+        follow(session, run.id)
+    }.flowOn(Dispatchers.IO)
+
     /** Kết quả gần nhất của điều phối viên còn chờ duyệt (khi mở lại bảng hỏi agent). */
     suspend fun pendingAsk(): AgentOutput? {
         if (auth.uid.isEmpty()) return null

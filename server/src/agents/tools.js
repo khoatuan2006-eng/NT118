@@ -1,3 +1,4 @@
+const { randomUUID } = require('node:crypto');
 const { z } = require('zod');
 
 /**
@@ -148,7 +149,7 @@ async function noteMembers(db, uid, noteId) {
          SELECT s2.user_uid FROM note_shares s2 WHERE s2.note_id = n.id AND s2.revoked_at IS NULL)
        LEFT JOIN note_shares s ON s.note_id = n.id AND s.user_uid = u.uid AND s.revoked_at IS NULL
       WHERE n.id = $2 AND ${READABLE}
-      ORDER BY role = 'owner' DESC, u.email`,
+      ORDER BY (u.uid = n.owner_uid) DESC, u.email`,
     [uid, noteId],
   );
   return res.rows;
@@ -349,11 +350,126 @@ const delegate = {
   },
 };
 
+const MAX_POST_CHARS = 4000;
+
+/** Đọc toàn bộ thẻ ghi chú trong một buổi học / cuộc họp mà người dùng là thành viên. */
+const readSessionPosts = {
+  name: 'read_session_posts',
+  description:
+    'Đọc toàn bộ thẻ ghi chú (tối đa 30 thẻ, ưu tiên nhiều upvote) trong một buổi học hoặc cuộc họp ' +
+    'theo sessionId, kèm danh sách thành viên và bản tổng hợp hiện tại (nếu có).',
+  parameters: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', description: 'Id (UUID) của buổi học hoặc cuộc họp' },
+    },
+    required: ['sessionId'],
+  },
+  schema: z.strictObject({ sessionId: uuid }),
+  async run({ db, uid }, { sessionId }) {
+    const ssRes = await db.query(
+      `SELECT ss.id, ss.space_id, ss.title, ss.master_markdown, s.name AS space_name
+         FROM space_sessions ss
+         JOIN spaces s ON s.id = ss.space_id
+         JOIN space_members sm ON sm.space_id = s.id AND sm.user_uid = $1
+        WHERE ss.id = $2`,
+      [uid, sessionId],
+    );
+    if (!ssRes.rowCount) return { error: 'SESSION_NOT_FOUND' };
+    const ss = ssRes.rows[0];
+    const [membersRes, postsRes] = await Promise.all([
+      db.query(
+        `SELECT u.display_name, u.email, sm.role
+           FROM space_members sm JOIN users u ON u.uid = sm.user_uid
+          WHERE sm.space_id = $1
+          ORDER BY (sm.role = 'host') DESC, sm.joined_at ASC`,
+        [ss.space_id],
+      ),
+      db.query(
+        `SELECT p.id, p.title, p.content, p.upvote_count, p.created_at,
+                u.display_name AS author_name, u.email AS author_email
+           FROM space_posts p JOIN users u ON u.uid = p.author_uid
+          WHERE p.session_id = $1 AND p.is_deleted = FALSE
+          ORDER BY p.upvote_count DESC, p.created_at ASC
+          LIMIT 30`,
+        [sessionId],
+      ),
+    ]);
+    return {
+      spaceName: ss.space_name,
+      sessionTitle: ss.title,
+      masterMarkdown: ss.master_markdown,
+      members: membersRes.rows.map((m) => ({
+        name: m.display_name || m.email || 'Thành viên',
+        role: m.role,
+      })),
+      posts: postsRes.rows.map((p) => ({
+        id: p.id,
+        authorName: p.author_name || p.author_email || 'Thành viên',
+        title: p.title,
+        content: p.content.slice(0, MAX_POST_CHARS),
+        truncated: p.content.length > MAX_POST_CHARS,
+        upvoteCount: Number(p.upvote_count),
+        createdAt: p.created_at.toISOString(),
+      })),
+    };
+  },
+};
+
+/** Đề xuất Bản tổng hợp chuẩn (Master Note) cho buổi học/họp kèm danh sách mâu thuẫn. */
+const proposeSessionMaster = {
+  name: 'propose_session_master',
+  description:
+    'Đề xuất Bản tổng hợp chuẩn (Master Note) dạng Markdown (công thức bọc $$...$$) cho một buổi học ' +
+    'hoặc cuộc họp, kèm danh sách điểm ghi lệch nhau giữa các thành viên (conflicts). Chờ người dùng duyệt.',
+  parameters: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', description: 'Id (UUID) buổi học hoặc cuộc họp' },
+      masterMarkdown: { type: 'string', description: 'Nội dung tổng hợp chuẩn (Markdown + $$LaTeX$$)' },
+      conflicts: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Các điểm mâu thuẫn ngày tháng, số liệu, công thức giữa các thành viên (nếu có)',
+      },
+    },
+    required: ['sessionId', 'masterMarkdown'],
+  },
+  schema: z.strictObject({
+    sessionId: uuid,
+    masterMarkdown: z.string().trim().min(1).max(20000),
+    conflicts: z.array(z.string().max(400)).max(15).default([]),
+  }),
+  async run({ db, uid, proposals }, { sessionId, masterMarkdown, conflicts }) {
+    if (!proposals) return { error: 'Agent này không được đề xuất bản tổng hợp.' };
+    if (proposals.some((p) => p.type === 'session_master')) {
+      return { error: 'Đã có một đề xuất bản tổng hợp cho buổi này rồi.' };
+    }
+    const ssRes = await db.query(
+      `SELECT 1 FROM space_sessions ss
+         JOIN space_members sm ON sm.space_id = ss.space_id AND sm.user_uid = $1
+        WHERE ss.id = $2`,
+      [uid, sessionId],
+    );
+    if (!ssRes.rowCount) return { error: 'SESSION_NOT_FOUND' };
+    const id = randomUUID();
+    proposals.push({ type: 'session_master', id, sessionId, masterMarkdown, conflicts });
+    return { queued: true, id, needsApproval: true };
+  },
+};
+
 const TOOLS = Object.fromEntries(
-  [readNotes, searchNotes, proposeNoteEdit, listMembers, shareTask, createReminder, delegate].map((t) => [
-    t.name,
-    t,
-  ]),
+  [
+    readNotes,
+    searchNotes,
+    proposeNoteEdit,
+    listMembers,
+    shareTask,
+    createReminder,
+    delegate,
+    readSessionPosts,
+    proposeSessionMaster,
+  ].map((t) => [t.name, t]),
 );
 
 /** Khai báo gửi Gemini, chỉ gồm các công cụ agent được phép dùng. */

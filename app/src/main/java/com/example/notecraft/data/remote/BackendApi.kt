@@ -192,7 +192,12 @@ interface BackendApi : AiApi {
     suspend fun agentAssigned(@Header("Authorization") token: String, @Query("noteId") noteId: String): AssignedTaskList
 }
 
-data class AgentRunRequest(val agent: String, val request: String, val noteIds: List<String>)
+data class AgentRunRequest(
+    val agent: String,
+    val request: String,
+    val noteIds: List<String>,
+    val sessionId: String? = null,
+)
 /** status: running | done | incomplete | failed. Chỉ GET /runs/{id} mới có [steps] và [output]. */
 data class AgentRun(
     val id: String, val agent: String, val status: String, val reason: String?,
@@ -224,6 +229,16 @@ data class StudyResult(
     val answer: String? = null,
     val unfinished: List<String>? = null,
     val parts: List<AgentPart>? = null,
+    val masterMarkdown: String? = null,
+    val conflicts: List<String>? = null,
+    val highlights: List<String>? = null,
+    val sessionMasters: List<SessionMasterProposal>? = null,
+)
+data class SessionMasterProposal(
+    val id: String,
+    val sessionId: String,
+    val masterMarkdown: String,
+    val conflicts: List<String>? = null,
 )
 /** Điều phối viên: mỗi phần việc đã giao cho một agent con. */
 data class AgentPart(val agent: String, val objective: String, val status: String, val reason: String?)

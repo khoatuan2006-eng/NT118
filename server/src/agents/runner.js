@@ -25,8 +25,9 @@ function createBudget(limit) {
 function briefText({ objective, sources = {}, boundaries, outputFormat }) {
   const lines = [`Mục tiêu: ${objective}`];
   if (outputFormat) lines.push(`Điều phối viên cần: ${outputFormat} (vẫn trả đúng dạng JSON của bạn)`);
+  if (sources.sessionId) lines.push(`Buổi học/họp nguồn (sessionId): ${sources.sessionId}`);
   if (sources.noteIds?.length) lines.push(`Ghi chú nguồn (id): ${sources.noteIds.join(', ')}`);
-  else lines.push('Ghi chú nguồn: chưa chỉ định, hãy tự tìm bằng search_notes.');
+  else if (!sources.sessionId) lines.push('Ghi chú nguồn: chưa chỉ định, hãy tự tìm bằng search_notes.');
   if (boundaries) lines.push(`Ranh giới: ${boundaries}`);
   return lines.join('\n');
 }
