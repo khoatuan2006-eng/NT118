@@ -13,11 +13,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONObject
 import java.io.File
 import com.example.notecraft.data.sync.photoDirectory
+import com.example.notecraft.data.sync.audioDirectory
+import com.example.notecraft.data.sync.audioPath
 
 private const val ORIGIN = "https://reader.invalid/"
 private val photoPath = Regex("photos/[a-f0-9-]{36}\\.jpg")
 
-private class LocalReader(val photos: File, val script: String) : WebViewClient() {
+private class LocalReader(val photos: File, val audio: File, val script: String) : WebViewClient() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
@@ -27,12 +29,14 @@ private class LocalReader(val photos: File, val script: String) : WebViewClient(
             "css" -> "text/css"
             "js" -> "application/javascript"
             "woff2" -> "font/woff2"
+            "m4a" -> "audio/mp4"
             else -> "image/jpeg"
         }
         val stream = runCatching {
             when {
                 !request.url.toString().startsWith(ORIGIN) -> null
                 photoPath.matches(path) -> File(photos, path.substringAfter('/')).inputStream()
+                audioPath.matches(path) -> File(audio, path.substringAfter('/')).inputStream()
                 path in listOf("index.html", "reader.js", "markdown-it.min.js", "mermaid.min.js",
                     "katex.min.js", "katex.min.css") || path.matches(Regex("fonts/KaTeX_[A-Za-z0-9-]+\\.woff2")) ->
                     view.context.assets.open("reader/$path")
@@ -66,7 +70,7 @@ internal fun NoteReader(
                 builtInZoomControls = true
                 displayZoomControls = false
             }
-            webViewClient = LocalReader(photoDirectory(context, owner),
+            webViewClient = LocalReader(photoDirectory(context, owner), audioDirectory(context, owner),
                 "renderNote(${JSONObject.quote(title)},${JSONObject.quote(body)}).catch(()=>document.title='failed')")
             webChromeClient = object : WebChromeClient() {
                 override fun onReceivedTitle(view: WebView, title: String?) {

@@ -277,3 +277,35 @@ test('Ảnh: lưu theo tên file, chỉ chủ sở hữu đọc được', { ski
   assert.equal((await call('/api/v1/photos/' + name, { token })).status, 404, 'đã xóa');
   assert.equal((await del(name)).status, 404);
 });
+
+test('Ghi âm: lưu file m4a, chỉ chủ sở hữu đọc và xóa được', { skip: !DB_URL }, async (t) => {
+  const { call, login } = await setup(t);
+  const token = (await login('A13')).accessToken;
+  const other = await setup(t);
+  const otherToken = (await other.login('Máy khác')).accessToken;
+  const m4a = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypM4A '), Buffer.alloc(16, 7)]);
+  const name = randomUUID() + '.m4a';
+  const put = (n, body = m4a, tk = token, type = 'audio/mp4') =>
+    call('/api/v1/audio/' + n, { method: 'PUT', token: tk, body, headers: { 'Content-Type': type } });
+
+  assert.equal((await put(name)).status, 201);
+  assert.equal((await put(name)).status, 200, 'tải lại cùng file không lỗi');
+  assert.equal((await put('abc.m4a')).status, 400, 'tên không phải uuid');
+  assert.equal((await put(randomUUID() + '.jpg')).status, 400, 'sai đuôi');
+  assert.equal((await put(randomUUID() + '.m4a', Buffer.from('not audio at all'))).status, 400);
+  assert.equal((await put(randomUUID() + '.m4a', m4a, token, 'image/jpeg')).status, 400, 'sai Content-Type');
+  assert.equal((await put(randomUUID() + '.m4a', m4a, null)).status, 401);
+
+  const res = await call('/api/v1/audio/' + name, { token });
+  assert.equal(res.status, 200);
+  assert.equal(
+    (await call('/api/v1/audio/' + name, { token: otherToken })).status,
+    404,
+    'người khác không đọc được',
+  );
+
+  const del = (n, tk = token) => call('/api/v1/audio/' + n, { method: 'DELETE', token: tk });
+  assert.equal((await del(name, otherToken)).status, 404);
+  assert.equal((await del(name)).status, 204);
+  assert.equal((await call('/api/v1/audio/' + name, { token })).status, 404, 'đã xóa');
+});

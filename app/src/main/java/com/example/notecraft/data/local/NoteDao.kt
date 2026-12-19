@@ -78,6 +78,9 @@ interface NoteDao {
     @Query("SELECT content FROM notes WHERE userId = :userId AND isPurged = 0 AND content LIKE '%](photos/%'")
     suspend fun notesWithPhotos(userId: String): List<String>
 
+    @Query("SELECT content FROM notes WHERE userId = :userId AND isPurged = 0 AND content LIKE '%](audio/%'")
+    suspend fun notesWithAudio(userId: String): List<String>
+
     @Query("SELECT COUNT(*) FROM notes WHERE userId = :userId AND dirty = 1")
     fun pendingCount(userId: String): Flow<Int>
 

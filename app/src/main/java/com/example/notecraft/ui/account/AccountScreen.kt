@@ -275,6 +275,13 @@ private fun SignedInContent(
                     photos.total == 0 -> "Chưa có ảnh"
                     else -> "Đã đồng bộ ${photos.synced}/${photos.total} ảnh"
                 }, photos?.issue)
+                val audio = sync.audio
+                SyncRow("Ghi âm", when {
+                    sync.syncingPhotos -> "Đang kiểm tra…"
+                    audio == null || (audio.total == 0 && audio.issue != null) -> "Chưa kiểm tra"
+                    audio.total == 0 -> "Chưa có bản ghi âm"
+                    else -> "Đã đồng bộ ${audio.synced}/${audio.total} bản ghi"
+                }, audio?.issue)
                 Button(
                     onClick = onSync,
                     enabled = !sync.running,

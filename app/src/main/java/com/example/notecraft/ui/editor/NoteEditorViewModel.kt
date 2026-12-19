@@ -417,6 +417,13 @@ class NoteEditorViewModel(
         }
     }
 
+    fun attachAudio(link: String) = viewModelScope.launch {
+        if (owner != container.auth.uid || deleted) return@launch
+        insertText(link)
+        saveNow()
+        _messages.tryEmit(if (owner.isEmpty()) "Đã lưu bản ghi âm trên máy" else "Đã thêm bản ghi âm · Chờ đồng bộ")
+    }
+
     // ----- Agent học tập -----
 
     /** Agent chạy trên máy chủ nên cần đăng nhập; ghi chú chỉ xem thì không thêm được kết quả. */

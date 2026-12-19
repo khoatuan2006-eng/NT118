@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.example.notecraft.data.sync.photoDirectory
 import com.example.notecraft.data.sync.photoNames
+import com.example.notecraft.data.sync.audioDirectory
+import com.example.notecraft.data.sync.audioNames
 import com.example.notecraft.data.sync.savePhoto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -68,10 +70,19 @@ class AppContainer(context: Context) {
                     if (dest.length() == 0L) dest.savePhoto(file.readBytes())
                 }
                 check(auth.uid == uid)
+                val guestAudio = audioDirectory(appContext, "")
+                val targetAudio = audioDirectory(appContext, uid)
+                val recordings = audioNames(db.noteDao().notesWithAudio("")).map { guestAudio.resolve(it) }
+                    .filter { it.length() > 0 }
+                for (file in recordings) {
+                    val dest = targetAudio.resolve(file.name)
+                    if (dest.length() == 0L) dest.savePhoto(file.readBytes())
+                }
+                check(auth.uid == uid)
                 db.noteDao().claimGuestNotes(uid)
                 db.folderDao().claimGuest(uid)
                 db.folderDao().clearGuest()
-                files
+                files + recordings
             }
             copied.forEach { it.delete() }
         }

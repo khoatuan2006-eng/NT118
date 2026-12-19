@@ -52,4 +52,6 @@ const syncBodySchema = z.strictObject({
   changes: z.array(change).max(100).default([]),
 });
 
-module.exports = { syncBodySchema, photoName };
+const audioName = z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.m4a$/);
+
+module.exports = { syncBodySchema, photoName, audioName };

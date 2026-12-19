@@ -68,6 +68,19 @@ interface BackendApi : AiApi {
         @Path("uid") userUid: String,
     ): Response<Unit>
 
+    @GET("api/v1/audio/{name}")
+    suspend fun audio(@Header("Authorization") token: String, @Path("name") name: String): Response<ResponseBody>
+
+    @PUT("api/v1/audio/{name}")
+    suspend fun uploadAudio(
+        @Header("Authorization") token: String,
+        @Path("name") name: String,
+        @Body audio: RequestBody,
+    ): UploadedPhoto
+
+    @DELETE("api/v1/audio/{name}")
+    suspend fun deleteAudio(@Header("Authorization") token: String, @Path("name") name: String): Response<Unit>
+
     // Agent (xem server/src/routes/agent.routes.js)
     @POST("api/v1/agent/runs")
     suspend fun startAgent(@Header("Authorization") token: String, @Body body: AgentRunRequest): AgentRun
