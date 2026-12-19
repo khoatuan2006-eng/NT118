@@ -11,6 +11,8 @@ import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
+import retrofit2.http.Query
+import retrofit2.http.Streaming
 
 /** API v1 của máy chủ NoteCraft (PostgreSQL). Xem các file server/src/routes/ (auth, sync). */
 interface BackendApi : AiApi {
@@ -65,7 +67,76 @@ interface BackendApi : AiApi {
         @Path("id") noteId: String,
         @Path("uid") userUid: String,
     ): Response<Unit>
+
+    // Agent (xem server/src/routes/agent.routes.js)
+    @POST("api/v1/agent/runs")
+    suspend fun startAgent(@Header("Authorization") token: String, @Body body: AgentRunRequest): AgentRun
+
+    @GET("api/v1/agent/runs/{id}")
+    suspend fun agentRun(@Header("Authorization") token: String, @Path("id") runId: String): AgentRun
+
+    /** Luồng SSE: "step" từng bước, "end" khi xong. Đọc dần, không nạp cả body vào bộ nhớ. */
+    @Streaming
+    @GET("api/v1/agent/runs/{id}/events")
+    suspend fun agentEvents(@Header("Authorization") token: String, @Path("id") runId: String): ResponseBody
+
+    @GET("api/v1/agent/outputs")
+    suspend fun agentOutputs(@Header("Authorization") token: String, @Query("noteId") noteId: String?): AgentOutputList
+
+    @PATCH("api/v1/agent/outputs/{id}")
+    suspend fun decideAgentOutput(
+        @Header("Authorization") token: String,
+        @Path("id") outputId: String,
+        @Body body: AgentDecision,
+    ): AgentOutput
+
+    @GET("api/v1/agent/assigned")
+    suspend fun agentAssigned(@Header("Authorization") token: String, @Query("noteId") noteId: String): AssignedTaskList
 }
+
+data class AgentRunRequest(val agent: String, val request: String, val noteIds: List<String>)
+/** status: running | done | incomplete | failed. Chỉ GET /runs/{id} mới có [steps] và [output]. */
+data class AgentRun(
+    val id: String, val agent: String, val status: String, val reason: String?,
+    val steps: List<AgentStep>?, val output: AgentOutput?,
+)
+/** kind: model (lượt AI quyết định, [calls] = công cụ nó chọn) | tool (kết quả công cụ [tool]). */
+data class AgentStep(val seq: Int, val kind: String, val calls: List<String>?, val tool: String?, val ok: Boolean?, val agent: String? = null)
+data class AgentOutput(val id: String, val runId: String, val agent: String, val noteId: String?, val content: StudyResult, val status: String)
+data class AgentOutputList(val outputs: List<AgentOutput>)
+data class AgentDecision(val status: String, val approvedIds: List<String>? = null)
+/** Việc người khác giao cho mình trong ghi chú được chia sẻ (qua agent thư ký, đã được duyệt). */
+data class AssignedTask(val task: String, val due: String?, val assignedBy: String?)
+data class AssignedTaskList(val tasks: List<AssignedTask>)
+
+/**
+ * Kết quả agent. Học tập: gaps, questions (level de | vua | kho).
+ * Kiểm tra: issues (kind mau_thuan | sai | cu | trung_lap) và edits (đề xuất sửa, đã được máy chủ kiểm tra nguyên văn).
+ */
+data class StudyResult(
+    val summary: String?,
+    val gaps: List<StudyGap>? = null,
+    val questions: List<StudyQuestion>? = null,
+    val issues: List<CheckIssue>? = null,
+    val edits: List<NoteEdit>? = null,
+    val decisions: List<String>? = null,
+    val actions: List<SecretaryAction>? = null,
+    val tasks: List<TaskProposal>? = null,
+    val reminders: List<ReminderProposal>? = null,
+    val answer: String? = null,
+    val unfinished: List<String>? = null,
+    val parts: List<AgentPart>? = null,
+)
+/** Điều phối viên: mỗi phần việc đã giao cho một agent con. */
+data class AgentPart(val agent: String, val objective: String, val status: String, val reason: String?)
+/** Thư ký: việc rút ra từ ghi chú; tasks và reminders là đề xuất đã được máy chủ kiểm tra, chờ duyệt. */
+data class SecretaryAction(val task: String, val owner: String?, val due: String?)
+data class TaskProposal(val id: String, val noteId: String, val email: String, val name: String?, val task: String, val due: String?)
+data class ReminderProposal(val id: String, val noteId: String, val at: String, val text: String)
+data class CheckIssue(val kind: String, val detail: String, val noteIds: List<String>?)
+data class NoteEdit(val id: String, val noteId: String, val find: String, val replace: String, val reason: String)
+data class StudyGap(val topic: String, val reason: String)
+data class StudyQuestion(val question: String, val answer: String, val level: String)
 
 /** role: "view" (chỉ xem) hoặc "edit" (được sửa). */
 data class ShareRequest(val email: String, val role: String)
