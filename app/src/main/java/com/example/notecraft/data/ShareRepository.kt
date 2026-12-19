@@ -63,7 +63,7 @@ class ShareRepository(
     }
 
     /** Chủ chỉ mời được khi máy chủ đã có ghi chú. Ghi chú mới hoặc vừa sửa thì đồng bộ ngay. */
-    private suspend fun ensureUploaded(noteId: String) {
+    internal suspend fun ensureUploaded(noteId: String) {
         val uid = auth.uid
         val local = dao.getById(uid, noteId) ?: throw AiException("Không tìm thấy ghi chú.")
         if (local.version > 0 && !local.dirty) return
