@@ -131,6 +131,7 @@ fun NoteListScreen(
     onNewNote: (folder: String?) -> Unit,
     onAccount: () -> Unit,
     onChat: () -> Unit,
+    onSpaces: () -> Unit = {},
 ) {
     val container = appContainer()
     val vm: NoteListViewModel = viewModel(factory = viewModelFactory { initializer { NoteListViewModel(container) } })
@@ -212,6 +213,7 @@ fun NoteListScreen(
                     selected = category,
                     onAll = { closeThen { vm.category.value = null } },
                     onShared = { closeThen { vm.category.value = SHARED_FILTER } },
+                    onSpaces = { closeThen(onSpaces) },
                     onFolder = { id -> closeThen { vm.category.value = id } },
                     onNewFolder = { closeThen { creatingFolder = true } },
                     onManage = { closeThen { showFolders = true } },
@@ -470,6 +472,7 @@ private fun DrawerContent(
     onManage: () -> Unit,
     onTrash: () -> Unit,
     onAccount: () -> Unit,
+    onSpaces: () -> Unit = {},
 ) {
     var expanded by rememberSaveable { mutableStateOf(true) }
     val arrow by animateFloatAsState(if (expanded) 0f else -90f, label = "folders-arrow")
@@ -510,6 +513,14 @@ private fun DrawerContent(
             badge = { Text("$sharedCount", style = MaterialTheme.typography.labelMedium) },
             selected = selected == SHARED_FILTER,
             onClick = onShared,
+            colors = itemColors,
+            modifier = itemPadding,
+        )
+        NavigationDrawerItem(
+            label = { Text("Phòng nhóm") },
+            icon = { Icon(painterResource(R.drawable.ic_people), null) },
+            selected = false,
+            onClick = onSpaces,
             colors = itemColors,
             modifier = itemPadding,
         )

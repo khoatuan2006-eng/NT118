@@ -6,6 +6,7 @@ const { syncRoutes } = require('./routes/sync.routes');
 const { authRoutes } = require('./routes/auth.routes');
 const { notesRoutes } = require('./routes/notes.routes');
 const { sharesRoutes } = require('./routes/shares.routes');
+const { spacesRoutes } = require('./routes/spaces.routes');
 const { ApiError } = require('./errors');
 const { handleError } = require('./middleware/errors');
 const { pingDb } = require('./config/db');
@@ -73,6 +74,7 @@ function createApp(gemini, options = {}) {
   app.use('/api/v1', syncRoutes(v1));
   app.use('/api/v1', notesRoutes(v1));
   app.use('/api/v1', sharesRoutes(v1));
+  app.use('/api/v1', spacesRoutes(v1));
 
   // AI (Gemini): /api/v1/ai/* là đường dẫn chính, /api/* giữ cho app bản cũ. Một router nên chung giới hạn tần suất.
   const ai = aiRoutes(gemini, options);
