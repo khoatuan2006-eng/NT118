@@ -1,5 +1,7 @@
 package com.example.notecraft.ui.editor
 
+import com.example.notecraft.ui.components.NcIcons
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -58,7 +60,7 @@ internal fun VoiceInput(enabled: Boolean, onInsert: (String) -> Unit) {
             message("Hãy kiểm tra quyền micro của dịch vụ nhận dạng giọng nói.")
         }
     }) {
-        Icon(painterResource(R.drawable.ic_note_mic), "Nhập bằng giọng nói", tint = MaterialTheme.colorScheme.primary)
+        Icon(rememberVectorPainter(NcIcons.Mic), "Nhập bằng giọng nói", tint = MaterialTheme.colorScheme.primary)
     }
 
     transcript?.let { phrase ->

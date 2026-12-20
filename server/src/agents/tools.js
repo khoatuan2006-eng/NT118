@@ -1,3 +1,4 @@
+const { randomUUID } = require('node:crypto');
 const { z } = require('zod');
 
 /**
@@ -349,11 +350,187 @@ const delegate = {
   },
 };
 
+const { ideas, validSources } = require('../services/session-review');
+const { memberNames } = require('../services/spaces.service');
+const PAGE_SIZE = 15;
+
+/** Đọc toàn bộ thẻ ghi chú trong một buổi học / cuộc họp mà người dùng là thành viên. */
+const readSessionPosts = {
+  name: 'read_session_posts',
+  description:
+    'Đọc một trang thẻ theo thứ tự thời gian, gọi tiếp với offset = nextOffset nếu còn trong một buổi học hoặc cuộc họp ' +
+    'theo sessionId, kèm danh sách thành viên và bản tổng hợp hiện tại (nếu có).',
+  parameters: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', description: 'Id (UUID) của buổi học hoặc cuộc họp' },
+      offset: { type: 'integer', description: 'Bắt đầu bằng 0' },
+    },
+    required: ['sessionId'],
+  },
+  schema: z.strictObject({ sessionId: uuid, offset: z.number().int().nonnegative().default(0) }),
+  async run(ctx, { sessionId, offset }) {
+    const { db, uid } = ctx;
+    if (ctx.sessionId && ctx.sessionId !== sessionId) return { error: 'SESSION_NOT_FOUND' };
+    const ssRes = await db.query(
+      `SELECT ss.id, ss.space_id, ss.title, ss.master_markdown, s.name AS space_name
+         FROM space_sessions ss
+         JOIN spaces s ON s.id = ss.space_id
+         JOIN space_members sm ON sm.space_id = s.id AND sm.user_uid = $1
+        WHERE ss.id = $2`,
+      [uid, sessionId],
+    );
+    if (!ssRes.rowCount) return { error: 'SESSION_NOT_FOUND' };
+    const ss = ssRes.rows[0];
+    const [membersRes, postsRes] = await Promise.all([
+      memberNames(db, ss.space_id),
+      db.query(
+        `SELECT COUNT(*) OVER () AS total, p.id, p.title, p.content, p.visibility,p.revision,p.created_at,
+                p.author_uid
+           FROM session_sources p
+          WHERE p.session_id = $1 AND p.is_deleted = FALSE
+          ORDER BY p.created_at, p.id LIMIT $2 OFFSET $3`,
+        [sessionId, PAGE_SIZE, offset],
+      ),
+    ]);
+    const total = Number(postsRes.rows[0]?.total ?? 0);
+    if (ctx.readSession !== sessionId) {
+      ctx.readSession = sessionId;
+      ctx.readIds = new Set();
+      ctx.readVersions = {};
+    }
+    // Never pass restricted originals to a user-directed agent or its tool history.
+    const restricted = postsRes.rows.filter((p) => p.visibility === 'ai');
+    if (restricted.length) {
+      if (!ctx.summarizeOnly) return { error: 'Không thể xử lý ghi chú chỉ dùng cho AI.' };
+      const reply = await ctx.summarizeOnly(restricted.map((p) => p.content));
+      const summaries = z
+        .array(z.string().trim().min(1).max(1500))
+        .length(restricted.length)
+        .parse(JSON.parse(reply.replace(/^```(?:json)?\s*|\s*```$/gi, '')));
+      for (const [i, p] of restricted.entries()) {
+        if (p.content.trim() === summaries[i] || /(?:photos|audio)\//i.test(summaries[i]))
+          return { error: 'Cần diễn giải thay vì sao chép.' };
+        p.title = '';
+        p.content = summaries[i];
+      }
+    }
+    for (const p of postsRes.rows) {
+      ctx.readIds.add(p.id);
+      ctx.readVersions[p.id] = String(p.revision ?? 0);
+    }
+    return {
+      total,
+      nextOffset: offset + PAGE_SIZE < total ? offset + PAGE_SIZE : null,
+      spaceName: ss.space_name,
+      sessionTitle: ss.title,
+      masterMarkdown: ss.master_markdown,
+      members: membersRes.members.map((m) => ({ name: m.displayName, role: m.role })),
+      posts: postsRes.rows.map((p) => ({
+        id: p.id,
+        authorName: membersRes.names.get(p.author_uid) ?? 'Cựu thành viên',
+        title: p.title,
+        content: p.content,
+        summarized: p.visibility === 'ai',
+        createdAt: p.created_at.toISOString(),
+      })),
+    };
+  },
+};
+
+/** Đề xuất Bản tổng hợp chuẩn (Master Note) cho buổi học/họp kèm danh sách mâu thuẫn. */
+const proposeSessionMaster = {
+  name: 'propose_session_master',
+  description:
+    'Đề xuất Bản tổng hợp chuẩn (Master Note) dạng Markdown (công thức bọc $$...$$) cho một buổi học ' +
+    'hoặc cuộc họp, kèm danh sách điểm ghi lệch nhau giữa các thành viên (conflicts). Chờ người dùng duyệt.',
+  parameters: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', description: 'Id (UUID) buổi học hoặc cuộc họp' },
+      masterMarkdown: { type: 'string', description: 'Nội dung tổng hợp chuẩn (Markdown + $$LaTeX$$)' },
+      ideas: {
+        type: 'array',
+        description: 'Từng ý có nguồn. Khi mâu thuẫn, một topic chứa nhiều options.',
+        items: {
+          type: 'object',
+          properties: {
+            topic: { type: 'string' },
+            options: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  text: { type: 'string' },
+                  sourceIds: { type: 'array', items: { type: 'string' } },
+                },
+                required: ['text', 'sourceIds'],
+              },
+            },
+          },
+          required: ['topic', 'options'],
+        },
+      },
+      conflicts: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Các điểm mâu thuẫn ngày tháng, số liệu, công thức giữa các thành viên (nếu có)',
+      },
+    },
+    required: ['sessionId', 'masterMarkdown', 'ideas'],
+  },
+  schema: z.strictObject({
+    sessionId: uuid,
+    masterMarkdown: z.string().trim().min(1).max(20000),
+    ideas,
+    conflicts: z.array(z.string().max(400)).max(15).default([]),
+  }),
+  async run(
+    { db, uid, proposals, readIds, readVersions, readSession },
+    { sessionId, masterMarkdown, conflicts, ideas },
+  ) {
+    if (readSession !== sessionId || !readIds?.size || !validSources(ideas, readIds))
+      return { error: 'Hãy đọc đúng buổi và dùng ID thẻ đã đọc.' };
+    if (conflicts.length && !ideas.some((i) => i.options.length > 1))
+      return { error: 'Đưa các phương án mâu thuẫn vào options.' };
+    if (!proposals) return { error: 'Agent này không được đề xuất bản tổng hợp.' };
+    if (proposals.some((p) => p.type === 'session_master')) {
+      return { error: 'Đã có một đề xuất bản tổng hợp cho buổi này rồi.' };
+    }
+    const ssRes = await db.query(
+      `SELECT 1 FROM space_sessions ss
+         JOIN space_members sm ON sm.space_id = ss.space_id AND sm.user_uid = $1
+        WHERE ss.id = $2`,
+      [uid, sessionId],
+    );
+    if (!ssRes.rowCount) return { error: 'SESSION_NOT_FOUND' };
+    const id = randomUUID();
+    proposals.push({
+      type: 'session_master',
+      id,
+      sessionId,
+      masterMarkdown,
+      conflicts,
+      ideas,
+      readIds: [...readIds],
+      readVersions,
+    });
+    return { queued: true, id, needsApproval: true };
+  },
+};
+
 const TOOLS = Object.fromEntries(
-  [readNotes, searchNotes, proposeNoteEdit, listMembers, shareTask, createReminder, delegate].map((t) => [
-    t.name,
-    t,
-  ]),
+  [
+    readNotes,
+    searchNotes,
+    proposeNoteEdit,
+    listMembers,
+    shareTask,
+    createReminder,
+    delegate,
+    readSessionPosts,
+    proposeSessionMaster,
+  ].map((t) => [t.name, t]),
 );
 
 /** Khai báo gửi Gemini, chỉ gồm các công cụ agent được phép dùng. */

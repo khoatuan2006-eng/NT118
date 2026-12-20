@@ -24,6 +24,9 @@ import com.example.notecraft.ui.chat.ChatScreen
 import com.example.notecraft.ui.editor.NoteEditorScreen
 import com.example.notecraft.ui.login.LoginScreen
 import com.example.notecraft.ui.notes.NoteListScreen
+import com.example.notecraft.ui.spaces.SessionFeedScreen
+import com.example.notecraft.ui.spaces.SpaceDetailScreen
+import com.example.notecraft.ui.spaces.SpaceListScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 
 object Routes {
@@ -33,7 +36,13 @@ object Routes {
     const val FORMULA = "formula?context={context}"
     const val ACCOUNT = "account"
     const val CHAT = "chat?noteId={noteId}"
+    const val SPACES = "spaces"
+    const val SPACE_DETAIL = "spaces/{spaceId}"
+    const val SESSION_FEED = "sessions/{sessionId}"
     const val INSERT_KEY = "chat_insert_text"
+
+    fun spaceDetail(spaceId: String) = "spaces/$spaceId"
+    fun sessionFeed(sessionId: String) = "sessions/$sessionId"
 
     fun editor(noteId: String?, folder: String? = null) = when {
         noteId != null -> "editor?noteId=$noteId"
@@ -76,6 +85,37 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
                 onNewNote = { folder -> nav.navigate(Routes.editor(null, folder)) },
                 onAccount = { nav.navigate(Routes.ACCOUNT) },
                 onChat = { nav.navigate(Routes.chat(null)) },
+                onSpaces = { nav.navigate(Routes.SPACES) },
+            )
+        }
+        composable(Routes.SPACES) {
+            SpaceListScreen(
+                onOpenSession = { id -> nav.navigate(Routes.sessionFeed(id)) },
+                onBack = { nav.popBackStack() },
+                onLogin = { nav.navigate(Routes.LOGIN) },
+                onOpenSpace = { id -> nav.navigate(Routes.spaceDetail(id)) },
+            )
+        }
+        composable(
+            Routes.SPACE_DETAIL,
+            arguments = listOf(navArgument("spaceId") { type = NavType.StringType }),
+        ) { entry ->
+            val spaceId = entry.arguments?.getString("spaceId").orEmpty()
+            SpaceDetailScreen(
+                spaceId = spaceId,
+                onBack = { nav.popBackStack() },
+                onOpenSession = { id -> nav.navigate(Routes.sessionFeed(id)) },
+            )
+        }
+        composable(
+            Routes.SESSION_FEED,
+            arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
+        ) { entry ->
+            val sessionId = entry.arguments?.getString("sessionId").orEmpty()
+            SessionFeedScreen(
+                sessionId = sessionId,
+                onOpenNote = { id -> nav.navigate(Routes.editor(id)) },
+                onBack = { nav.popBackStack() },
             )
         }
         composable(

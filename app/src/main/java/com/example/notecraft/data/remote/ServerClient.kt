@@ -144,7 +144,7 @@ class ServerClient(private val config: ServerConfig, private val auth: AuthRepos
     } catch (e: HttpException) {
         val body = e.response()?.errorBody()?.string()
         val message = runCatching { Gson().fromJson(body, ErrorResponse::class.java)?.error }.getOrNull()
-        throw AiException(message ?: "Máy chủ báo lỗi HTTP ${e.code()}")
+        throw AiException(message ?: "Máy chủ báo lỗi HTTP ${e.code()}", e)
     } catch (e: javax.net.ssl.SSLException) {
         throw AiException("Không xác minh được máy chủ HTTPS. Kiểm tra chứng chỉ và phiên bản ứng dụng.", e)
     } catch (e: IOException) {

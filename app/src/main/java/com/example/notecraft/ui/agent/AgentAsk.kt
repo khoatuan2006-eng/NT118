@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -35,6 +38,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.notecraft.AppContainer
 import com.example.notecraft.data.AgentEvent
+import com.example.notecraft.data.local.NoteEntity
 import com.example.notecraft.data.remote.AgentOutput
 import com.example.notecraft.data.remote.AgentStep
 import com.example.notecraft.ui.components.MarkdownText
@@ -50,7 +54,16 @@ import com.example.notecraft.ui.editor.label
 import com.example.notecraft.ui.editor.parseInstant
 import com.example.notecraft.ui.editor.tasksMarkdown
 import com.example.notecraft.util.NoteText
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/** Một mẫu quy trình @Skill (từ máy chủ hoặc từ ghi chú cá nhân có tiêu đề bắt đầu bằng "@Skill:"). */
+data class SkillOption(
+    val id: String,
+    val title: String,
+    val slug: String? = null,
+    val prompt: String? = null,
+)
 
 private val AGENT_NAMES = mapOf("dieu-phoi" to "Điều phối", "hoc-tap" to "Học tập", "kiem-tra" to "Kiểm tra", "thu-ky" to "Thư ký")
 
@@ -62,21 +75,62 @@ class AgentAskViewModel(private val container: AppContainer) : ViewModel() {
     /** Tiêu đề các ghi chú mà đề xuất nhắm tới, để người dùng biết sửa ở đâu. */
     var titles by mutableStateOf<Map<String, String>>(emptyMap())
         private set
+    var skills by mutableStateOf<List<SkillOption>>(emptyList())
+        private set
+    var selectedSkill by mutableStateOf<SkillOption?>(null)
     var message by mutableStateOf<String?>(null)
 
     init {
         viewModelScope.launch {
             runCatching { container.agents.pendingAsk() }.getOrNull()?.let { show(it) }
+            reloadSkills()
         }
+    }
+
+    fun reloadSkills() = viewModelScope.launch {
+        val system = runCatching { container.agents.skills() }.getOrDefault(emptyList()).map {
+            SkillOption(id = "sys:${it.slug}", title = it.title, slug = it.slug, prompt = null)
+        }
+        val personal = runCatching {
+            container.notes.observeNotes(container.auth.uid, "@Skill:", null).first()
+                .filter { it.title.startsWith("@Skill:", ignoreCase = true) && it.content.isNotBlank() }
+                .map {
+                    SkillOption(
+                        id = "note:${it.id}",
+                        title = it.title.substringAfter(':').trim().ifEmpty { "Skill riêng" },
+                        slug = null,
+                        prompt = it.content,
+                    )
+                }
+        }.getOrDefault(emptyList())
+        skills = system + personal
+    }
+
+    /** Mở tờ ghi chú @Memory (nếu chưa có thì tự tạo mẫu trong Room) để người dùng tự xem/sửa. */
+    fun openMemoryNote(onOpen: (String) -> Unit) = viewModelScope.launch {
+        val uid = container.auth.uid
+        val existing = runCatching {
+            container.notes.observeNotes(uid, "@Memory", null).first()
+                .firstOrNull { it.title.equals("@Memory", ignoreCase = true) }
+        }.getOrNull()
+        val note = existing ?: container.notes.save(
+            NoteEntity(
+                userId = uid,
+                title = "@Memory",
+                content = "## Ngữ cảnh cá nhân cho Agent\n- Vai trò: Sinh viên / Người đi làm\n- Sở thích trả lời: Ngắn gọn, ưu tiên gạch đầu dòng\n- Môn học / Dự án hiện tại: ",
+            ),
+        )
+        onOpen(note.id)
     }
 
     fun start() {
         val text = request.trim()
         if (text.isEmpty() || state is AgentUi.Running) return
+        val chosen = selectedSkill
         state = AgentUi.Running(emptyList())
         viewModelScope.launch {
             try {
-                container.agents.ask(text).collect { event ->
+                container.agents.ask(text, skillSlug = chosen?.slug, skillPrompt = chosen?.prompt).collect { event ->
                     when (event) {
                         is AgentEvent.Started -> Unit
                         is AgentEvent.Step -> state = AgentUi.Running((state as? AgentUi.Running)?.steps.orEmpty() + event.step)
@@ -162,14 +216,19 @@ internal fun AgentStep.askLabel(): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AgentAskSheet(vm: AgentAskViewModel, onClose: () -> Unit) {
+fun AgentAskSheet(vm: AgentAskViewModel, onClose: () -> Unit, onOpenNote: (String) -> Unit = {}) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
                 .navigationBarsPadding().imePadding().padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Hỏi agent", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Hỏi agent", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { vm.openMemoryNote { id -> onClose(); onOpenNote(id) } }) {
+                    Text("@Memory")
+                }
+            }
             when (val state = vm.state) {
                 AgentUi.Idle, is AgentUi.Failed -> {
                     Text(
@@ -178,6 +237,18 @@ fun AgentAskSheet(vm: AgentAskViewModel, onClose: () -> Unit) {
                             "Mọi thay đổi đều chờ bạn duyệt.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    if (vm.skills.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(vm.skills, key = { it.id }) { skill ->
+                                val selected = vm.selectedSkill?.id == skill.id
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { vm.selectedSkill = if (selected) null else skill },
+                                    label = { Text("@${skill.title}") },
+                                )
+                            }
+                        }
+                    }
                     if (state is AgentUi.Failed) Text(state.message, color = MaterialTheme.colorScheme.error)
                     OutlinedTextField(
                         value = vm.request, onValueChange = { if (it.length <= 2000) vm.request = it },

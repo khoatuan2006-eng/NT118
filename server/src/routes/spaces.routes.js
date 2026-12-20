@@ -8,22 +8,25 @@ const schemas = require('../schemas/spaces.schema');
 const spaces = require('../services/spaces.service');
 
 /**
- * Phòng ghi chú nhóm (xem spaces.service.js cho quy tắc quyền):
- *
- *   GET, POST  /api/v1/spaces                         danh sách phòng đang tham gia / tạo phòng (sinh joinCode)
- *   POST       /api/v1/spaces/join                    vào phòng bằng mã 6 ký tự (hoặc QR chứa mã)
- *   GET, PATCH, DELETE /api/v1/spaces/:spaceId        chi tiết + thành viên / sửa / lưu trữ phòng
- *   PATCH, DELETE /api/v1/spaces/:spaceId/members/:userUid   đổi vai trò / mời ra (userUid = "me": tự rời)
- *   GET, POST  /api/v1/spaces/:spaceId/sessions       buổi học / cuộc họp
- *   GET, PATCH, DELETE /api/v1/sessions/:sessionId
- *   PATCH      /api/v1/sessions/:sessionId/master     Bản tổng hợp chuẩn (ETag/If-Match theo master.version)
- *   GET, POST  /api/v1/sessions/:sessionId/posts      thẻ ghi chú (?sort=top|new)
- *   PATCH, DELETE /api/v1/posts/:postId
- *   POST       /api/v1/posts/:postId/vote             bật/tắt 👍 (body { voted } để đặt hẳn)
- *   GET, POST  /api/v1/posts/:postId/comments         hỏi đáp dưới thẻ
- *   DELETE     /api/v1/comments/:commentId
- *   POST       /api/v1/posts/:postId/fork             sao thẻ về sổ ghi chú cá nhân
- *   POST       /api/v1/reports                        báo cáo vi phạm
+ * API Phòng học / Phòng họp (Space -> Session -> Post -> Vote / Comment / Fork / Report):
+ * - GET    /api/v1/spaces
+ * - POST   /api/v1/spaces
+ * - POST   /api/v1/spaces/join
+ * - GET    /api/v1/spaces/:spaceId
+ * - PATCH  /api/v1/spaces/:spaceId
+ * - DELETE /api/v1/spaces/:spaceId/members/:userUid  (userUid = "me": tự rời)
+ * - POST   /api/v1/spaces/:spaceId/sessions
+ * - GET    /api/v1/sessions/:sessionId
+ * - PATCH  /api/v1/sessions/:sessionId
+ * - PATCH  /api/v1/sessions/:sessionId/master
+ * - POST   /api/v1/sessions/:sessionId/fork-master
+ * - POST   /api/v1/sessions/:sessionId/posts
+ * - DELETE /api/v1/posts/:postId
+ * - POST   /api/v1/posts/:postId/vote
+ * - POST   /api/v1/posts/:postId/fork
+ * - GET    /api/v1/posts/:postId/comments
+ * - POST   /api/v1/posts/:postId/comments
+ * - POST   /api/v1/reports
  */
 function spacesRoutes({ db, tokens } = {}) {
   const router = express.Router();
@@ -32,179 +35,163 @@ function spacesRoutes({ db, tokens } = {}) {
     next();
   };
   const guard = [
-    limitRequests(limits.spaces.perIp),
+    limitRequests(limits.rest.perIp),
     ready,
     requireUser(tokens?.verifyAccess),
-    limitRequests(limits.spaces.perUidPerMinute, (req) => req.uid),
+    limitRequests(limits.rest.perUidPerMinute, (req) => req.uid),
   ];
-  // Vào phòng bằng mã: giới hạn riêng để không dò được mã của phòng khác.
-  const joinGuard = limitRequests(limits.spaces.joinPerUidPerMinute, (req) => req.uid);
-  const json = [express.json({ limit: limits.spaces.bodyLimit, inflate: false }), requireJson];
+  const json = [express.json({ limit: limits.rest.bodyLimit, inflate: false }), requireJson];
   const tx = (fn) => withTransaction(fn, db);
 
-  const space = validate(schemas.spaceParams, 'params');
-  const member = validate(schemas.memberParams, 'params');
-  const session = validate(schemas.sessionParams, 'params');
-  const post = validate(schemas.postParams, 'params');
-  const comment = validate(schemas.commentParams, 'params');
-  const body = (schema) => [...json, validate(schema)];
-  const page = validate(schemas.pageQuery, 'query');
-
-  /** If-Match: "<version>" (không bắt buộc). */
-  function ifMatch(req) {
-    const header = req.get('if-match');
-    if (!header) return null;
-    const match = /^(?:W\/)?"?(\d{1,9})"?$/.exec(header.trim());
-    if (!match) throw new ApiError(400, 'VALIDATION_ERROR', 'If-Match phải có dạng "<version>".');
-    return Number(match[1]);
-  }
+  const spaceId = validate(schemas.spaceParams, 'params');
+  const memberParams = validate(schemas.memberParams, 'params');
+  const sessionId = validate(schemas.sessionParams, 'params');
+  const postId = validate(schemas.postParams, 'params');
 
   // ----- Phòng -----
-  router.get('/spaces', guard, validate(schemas.listSpacesQuery, 'query'), async (req, res) => {
-    res.json(await spaces.listSpaces(db, req.uid, req.valid.query));
+  router.get('/spaces', guard, async (req, res) => {
+    res.json(await spaces.listSpaces(db, req.uid));
   });
 
-  router.post('/spaces', guard, body(schemas.createSpaceSchema), async (req, res) => {
-    const created = await tx((c) => spaces.createSpace(c, req.uid, req.valid.body));
-    res.status(201).location(`/api/v1/spaces/${created.id}`).json(created);
+  router.post('/spaces', guard, json, validate(schemas.createSpaceBody), async (req, res) => {
+    const space = await tx((c) => spaces.createSpace(c, req.uid, req.valid.body));
+    res.status(201).location(`/api/v1/spaces/${space.id}`).json(space);
   });
 
-  router.post('/spaces/join', guard, joinGuard, body(schemas.joinSchema), async (req, res) => {
-    const { spaceId, joined } = await tx((c) => spaces.joinSpace(c, req.uid, req.valid.body.joinCode));
-    res.status(joined ? 201 : 200).json(await spaces.getSpace(db, req.uid, spaceId));
+  router.post('/spaces/join', guard, json, validate(schemas.joinSpaceBody), async (req, res) => {
+    res.json(await tx((c) => spaces.joinSpace(c, req.uid, req.valid.body)));
   });
 
-  router.get('/spaces/:spaceId', guard, space, async (req, res) => {
+  router.get('/spaces/:spaceId', guard, spaceId, async (req, res) => {
     res.json(await spaces.getSpace(db, req.uid, req.valid.params.spaceId));
   });
 
-  router.patch('/spaces/:spaceId', guard, space, body(schemas.updateSpaceSchema), async (req, res) => {
-    res.json(await tx((c) => spaces.updateSpace(c, req.uid, req.valid.params.spaceId, req.valid.body)));
-  });
-
-  router.delete('/spaces/:spaceId', guard, space, async (req, res) => {
-    res.json(await tx((c) => spaces.archiveSpace(c, req.uid, req.valid.params.spaceId)));
-  });
-
   router.patch(
-    '/spaces/:spaceId/members/:userUid',
+    '/spaces/:spaceId',
     guard,
-    member,
-    body(schemas.memberRoleSchema),
+    spaceId,
+    json,
+    validate(schemas.updateSpaceBody),
     async (req, res) => {
-      const { spaceId, userUid } = req.valid.params;
-      res.json(await tx((c) => spaces.setMemberRole(c, req.uid, spaceId, userUid, req.valid.body.role)));
+      res.json(await tx((c) => spaces.updateSpace(c, req.uid, req.valid.params.spaceId, req.valid.body)));
     },
   );
 
-  router.delete('/spaces/:spaceId/members/:userUid', guard, member, async (req, res) => {
-    const { spaceId, userUid } = req.valid.params;
-    await tx((c) => spaces.removeMember(c, req.uid, spaceId, userUid === 'me' ? req.uid : userUid));
+  router.delete('/spaces/:spaceId/members/:userUid', guard, memberParams, async (req, res) => {
+    const { spaceId: id, userUid } = req.valid.params;
+    await tx((c) => spaces.removeMember(c, req.uid, id, userUid === 'me' ? req.uid : userUid));
     res.status(204).end();
   });
 
-  // ----- Buổi học / họp -----
-  router.get('/spaces/:spaceId/sessions', guard, space, page, async (req, res) => {
-    res.json(await spaces.listSessions(db, req.uid, req.valid.params.spaceId, req.valid.query));
+  // ----- Buổi học / Cuộc họp -----
+  router.post(
+    '/spaces/:spaceId/sessions',
+    guard,
+    spaceId,
+    json,
+    validate(schemas.createSessionBody),
+    async (req, res) => {
+      const session = await tx((c) =>
+        spaces.createSession(c, req.uid, req.valid.params.spaceId, req.valid.body),
+      );
+      res.status(201).json(session);
+    },
+  );
+
+  router.get('/sessions/:sessionId', guard, sessionId, async (req, res) => {
+    res.json(await spaces.getSession(db, req.uid, req.valid.params.sessionId));
   });
 
-  router.post('/spaces/:spaceId/sessions', guard, space, body(schemas.sessionSchema), async (req, res) => {
-    const created = await tx((c) =>
-      spaces.createSession(c, req.uid, req.valid.params.spaceId, req.valid.body),
-    );
-    res.status(201).location(`/api/v1/sessions/${created.id}`).json(created);
-  });
-
-  router.get('/sessions/:sessionId', guard, session, async (req, res) => {
-    const found = await spaces.getSession(db, req.uid, req.valid.params.sessionId);
-    res.set('ETag', `"${found.master.version}"`).json(found);
-  });
-
-  router.patch('/sessions/:sessionId', guard, session, body(schemas.sessionSchema), async (req, res) => {
-    res.json(await tx((c) => spaces.updateSession(c, req.uid, req.valid.params.sessionId, req.valid.body)));
-  });
-
-  router.delete('/sessions/:sessionId', guard, session, async (req, res) => {
-    await tx((c) => spaces.deleteSession(c, req.uid, req.valid.params.sessionId));
-    res.status(204).end();
-  });
+  router.patch(
+    '/sessions/:sessionId',
+    guard,
+    sessionId,
+    json,
+    validate(schemas.updateSessionBody),
+    async (req, res) => {
+      res.json(await tx((c) => spaces.updateSession(c, req.uid, req.valid.params.sessionId, req.valid.body)));
+    },
+  );
 
   router.patch(
     '/sessions/:sessionId/master',
     guard,
-    session,
-    body(schemas.masterSchema),
+    sessionId,
+    json,
+    validate(schemas.updateMasterBody),
     async (req, res) => {
-      const expected = ifMatch(req);
-      const master = await tx((c) =>
-        spaces.updateMaster(c, req.uid, req.valid.params.sessionId, expected, req.valid.body),
+      res.json(
+        await tx((c) => spaces.updateSessionMaster(c, req.uid, req.valid.params.sessionId, req.valid.body)),
       );
-      res.set('ETag', `"${master.version}"`).json(master);
+    },
+  );
+
+  router.post('/sessions/:sessionId/fork-master', guard, sessionId, async (req, res) => {
+    res.status(201).json(await tx((c) => spaces.forkSessionMaster(c, req.uid, req.valid.params.sessionId)));
+  });
+
+  router.get('/notebook-links/:noteId', guard, validate(schemas.noteParams, 'params'), async (req, res) => {
+    res.json(await spaces.noteSessions(db, req.uid, req.valid.params.noteId));
+  });
+
+  router.put(
+    '/sessions/:sessionId/notebook',
+    guard,
+    sessionId,
+    json,
+    validate(schemas.notebookBody),
+    async (req, res) => {
+      res.json(await tx((c) => spaces.setNotebook(c, req.uid, req.valid.params.sessionId, req.valid.body)));
     },
   );
 
   // ----- Thẻ ghi chú -----
-  router.get(
-    '/sessions/:sessionId/posts',
-    guard,
-    session,
-    validate(schemas.listPostsQuery, 'query'),
-    async (req, res) => {
-      res.json(await spaces.listPosts(db, req.uid, req.valid.params.sessionId, req.valid.query));
-    },
-  );
-
   router.post(
     '/sessions/:sessionId/posts',
     guard,
-    session,
-    body(schemas.createPostSchema),
+    sessionId,
+    json,
+    validate(schemas.createPostBody),
     async (req, res) => {
-      const created = await tx((c) =>
-        spaces.createPost(c, req.uid, req.valid.params.sessionId, req.valid.body),
-      );
-      res.status(201).json(created);
+      const post = await tx((c) => spaces.createPost(c, req.uid, req.valid.params.sessionId, req.valid.body));
+      res.status(201).json(post);
     },
   );
 
-  router.patch('/posts/:postId', guard, post, body(schemas.updatePostSchema), async (req, res) => {
-    res.json(await tx((c) => spaces.updatePost(c, req.uid, req.valid.params.postId, req.valid.body)));
-  });
-
-  router.delete('/posts/:postId', guard, post, async (req, res) => {
+  router.delete('/posts/:postId', guard, postId, async (req, res) => {
     await tx((c) => spaces.deletePost(c, req.uid, req.valid.params.postId));
     res.status(204).end();
   });
 
-  router.post('/posts/:postId/vote', guard, post, body(schemas.voteSchema), async (req, res) => {
-    res.json(await tx((c) => spaces.votePost(c, req.uid, req.valid.params.postId, req.valid.body.voted)));
+  router.post('/posts/:postId/vote', guard, postId, async (req, res) => {
+    res.json(await tx((c) => spaces.toggleVote(c, req.uid, req.valid.params.postId)));
   });
 
-  router.get('/posts/:postId/comments', guard, post, page, async (req, res) => {
-    res.json(await spaces.listComments(db, req.uid, req.valid.params.postId, req.valid.query));
+  router.post('/posts/:postId/fork', guard, postId, async (req, res) => {
+    res.status(201).json(await tx((c) => spaces.forkPost(c, req.uid, req.valid.params.postId)));
   });
 
-  router.post('/posts/:postId/comments', guard, post, body(schemas.commentSchema), async (req, res) => {
-    const created = await tx((c) =>
-      spaces.createComment(c, req.uid, req.valid.params.postId, req.valid.body),
-    );
-    res.status(201).json(created);
+  router.get('/posts/:postId/comments', guard, postId, async (req, res) => {
+    res.json(await spaces.listComments(db, req.uid, req.valid.params.postId));
   });
 
-  router.delete('/comments/:commentId', guard, comment, async (req, res) => {
-    await tx((c) => spaces.deleteComment(c, req.uid, req.valid.params.commentId));
-    res.status(204).end();
-  });
-
-  router.post('/posts/:postId/fork', guard, post, body(schemas.forkSchema), async (req, res) => {
-    const note = await tx((c) => spaces.forkPost(c, req.uid, req.valid.params.postId, req.valid.body));
-    res.status(201).location(`/api/v1/notes/${note.id}`).set('ETag', `"${note.version}"`).json(note);
-  });
+  router.post(
+    '/posts/:postId/comments',
+    guard,
+    postId,
+    json,
+    validate(schemas.createCommentBody),
+    async (req, res) => {
+      const comment = await tx((c) =>
+        spaces.createComment(c, req.uid, req.valid.params.postId, req.valid.body),
+      );
+      res.status(201).json(comment);
+    },
+  );
 
   // ----- Báo cáo vi phạm -----
-  router.post('/reports', guard, body(schemas.reportSchema), async (req, res) => {
-    const { report, created } = await tx((c) => spaces.createReport(c, req.uid, req.valid.body));
-    res.status(created ? 201 : 200).json(report);
+  router.post('/reports', guard, json, validate(schemas.createReportBody), async (req, res) => {
+    res.status(201).json(await tx((c) => spaces.createReport(c, req.uid, req.valid.body)));
   });
 
   return router;

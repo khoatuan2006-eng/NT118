@@ -1,5 +1,7 @@
 package com.example.notecraft.ui.editor
 
+import com.example.notecraft.ui.components.NcIcons
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -107,7 +109,7 @@ internal fun VoiceRecorder(enabled: Boolean, owner: String, onInsert: (String) -
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
         else permission.launch(Manifest.permission.RECORD_AUDIO)
     }) {
-        Icon(painterResource(R.drawable.ic_note_record), "Ghi âm", tint = MaterialTheme.colorScheme.error)
+        Icon(rememberVectorPainter(NcIcons.Record), "Ghi âm", tint = MaterialTheme.colorScheme.error)
     }
 
     fun finish(r: Recording) {
@@ -129,7 +131,7 @@ internal fun VoiceRecorder(enabled: Boolean, owner: String, onInsert: (String) -
     recording?.let { r ->
         AlertDialog(
             onDismissRequest = {},
-            icon = { Icon(painterResource(R.drawable.ic_note_record), null, tint = MaterialTheme.colorScheme.error) },
+            icon = { Icon(rememberVectorPainter(NcIcons.Record), null, tint = MaterialTheme.colorScheme.error) },
             title = { Text("Đang ghi âm") },
             text = { Text(formatDuration(elapsed), style = MaterialTheme.typography.displaySmall) },
             confirmButton = {

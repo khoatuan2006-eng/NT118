@@ -180,7 +180,7 @@ test(
       (await admin(`/reports/${r2.id}`, { method: 'PATCH', body: { status: 'dismissed' } })).status,
       409,
     );
-    assert.equal((await call(`/api/v1/sessions/${sessionId}/posts`, { token: c })).data.items.length, 0);
+    assert.equal((await call(`/api/v1/sessions/${sessionId}`, { token: c })).data.posts.length, 0);
 
     const badDismiss = await admin(`/reports/${r3.id}`, {
       method: 'PATCH',

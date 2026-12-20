@@ -25,8 +25,12 @@ function createBudget(limit) {
 function briefText({ objective, sources = {}, boundaries, outputFormat }) {
   const lines = [`Mục tiêu: ${objective}`];
   if (outputFormat) lines.push(`Điều phối viên cần: ${outputFormat} (vẫn trả đúng dạng JSON của bạn)`);
+  if (sources.sessionId) lines.push(`Buổi học/họp nguồn (sessionId): ${sources.sessionId}`);
+  if (sources.skillPrompt) {
+    lines.push(`Quy trình @Skill cần tuân theo:\n${String(sources.skillPrompt).slice(0, 2000)}`);
+  }
   if (sources.noteIds?.length) lines.push(`Ghi chú nguồn (id): ${sources.noteIds.join(', ')}`);
-  else lines.push('Ghi chú nguồn: chưa chỉ định, hãy tự tìm bằng search_notes.');
+  else if (!sources.sessionId) lines.push('Ghi chú nguồn: chưa chỉ định, hãy tự tìm bằng search_notes.');
   if (boundaries) lines.push(`Ranh giới: ${boundaries}`);
   return lines.join('\n');
 }
@@ -44,8 +48,8 @@ function normalizeLatex(value) {
   return value;
 }
 
-/** Prompt hệ thống; {{today}} thành ngày hiện tại giờ Việt Nam kèm thứ, để agent đổi "thứ 6 tuần này" ra ngày. */
-function systemFor(def, now = new Date()) {
+/** Prompt hệ thống; {{today}} thành ngày hiện tại giờ Việt Nam kèm thứ, nối thêm @Memory nếu có. */
+function systemFor(def, now = new Date(), memoryText = '') {
   const today = new Intl.DateTimeFormat('vi-VN', {
     timeZone: 'Asia/Ho_Chi_Minh',
     weekday: 'long',
@@ -53,7 +57,10 @@ function systemFor(def, now = new Date()) {
     month: '2-digit',
     day: '2-digit',
   }).format(now);
-  return def.system.replaceAll('{{today}}', today);
+  const base = def.system.replaceAll('{{today}}', today);
+  const cleanMemory = String(memoryText || '').trim();
+  if (!cleanMemory) return base;
+  return `${base}\n\n- Hồ sơ ghi nhớ cá nhân (@Memory) của người dùng:\n${cleanMemory.slice(0, 2000)}`;
 }
 
 /** Lấy khối JSON trong câu trả lời cuối (model đôi khi bọc trong ```json). */
@@ -96,7 +103,11 @@ async function runAgent({ gemini, def, brief, ctx, budget, onStep = () => {} }) 
     if (!budget.take()) {
       return { status: 'incomplete', reason: 'budget', output: null, text: lastText, steps };
     }
-    const res = await gemini.generateWithTools({ system: systemFor(def), contents, tools: declarations });
+    const res = await gemini.generateWithTools({
+      system: systemFor(def, new Date(), ctx.memoryText),
+      contents,
+      tools: declarations,
+    });
     contents.push(res.content); // giữ nguyên, kể cả thoughtSignature
     lastText = res.text || lastText;
     record({ kind: 'model', turn, calls: res.calls.map((c) => c.name) });

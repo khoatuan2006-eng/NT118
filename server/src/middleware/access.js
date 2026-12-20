@@ -40,4 +40,20 @@ function limitRequests(limit, keyGenerator) {
   });
 }
 
-module.exports = { requireUser, limitRequests };
+/** Yêu cầu tài khoản đang hoạt động và có quyền role = 'admin' trong bảng users. */
+function requireAdmin(db) {
+  return async (req, res, next) => {
+    if (!db) throw new ApiError(503, 'DB_UNAVAILABLE', 'Cơ sở dữ liệu chưa sẵn sàng.');
+    const found = await db.query('SELECT role, is_locked FROM users WHERE uid = $1', [req.uid]);
+    const user = found.rows[0];
+    if (!user || user.is_locked) {
+      throw new ApiError(403, 'ACCOUNT_LOCKED', 'Tài khoản không còn hoạt động hoặc đã bị khóa.');
+    }
+    if (user.role !== 'admin') {
+      throw new ApiError(403, 'FORBIDDEN', 'Chỉ quản trị viên mới được truy cập tài nguyên này.');
+    }
+    next();
+  };
+}
+
+module.exports = { requireUser, requireAdmin, limitRequests };

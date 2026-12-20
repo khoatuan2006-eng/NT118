@@ -28,6 +28,10 @@ interface NoteDao {
     @Query("SELECT reminderAt FROM notes WHERE userId = :uid AND id = :id AND isDeleted = 0")
     fun reminder(uid: String, id: String): Flow<Long?>
 
+    /** Theo dõi một ghi chú (kể cả cờ dirty) để giao diện biết đã đồng bộ hay chưa. */
+    @Query("SELECT * FROM notes WHERE userId = :uid AND id = :id")
+    fun observeNote(uid: String, id: String): Flow<NoteEntity?>
+
     /**
      * Danh sách ghi chú: lọc theo từ khóa (tiêu đề + nội dung) và thư mục (id), ghim lên đầu.
      * [folderId] = [SHARED_FILTER]: chỉ ghi chú người khác chia sẻ.

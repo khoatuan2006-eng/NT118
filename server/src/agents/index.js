@@ -4,6 +4,7 @@ const AGENTS = Object.fromEntries(
     require('./definitions/hoc-tap'),
     require('./definitions/kiem-tra'),
     require('./definitions/thu-ky'),
+    require('./definitions/tong-hop-buoi'),
     require('./definitions/dieu-phoi'),
   ].map((def) => [def.id, def]),
 );
