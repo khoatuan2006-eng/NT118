@@ -1,0 +1,97 @@
+# Bộ khung triển khai một máy chủ (VPS) cho NoteCraft: PostgreSQL + API/Web Admin + Caddy (HTTPS tự động).
+# Chạy từ thư mục gốc repo:
+#   cp infra/env/api.env.example infra/env/api.env   # rồi điền bí mật
+#   cp infra/env/db.env.example  infra/env/db.env
+#   docker compose -f infra/docker-compose.prod.yml --env-file infra/env/compose.env up -d --build
+# Mọi chỗ cần quyết định hạ tầng được đánh dấu TODO(infra).
+
+name: notecraft
+
+services:
+  db:
+    # TODO(infra): nếu dùng PostgreSQL managed (RDS, Cloud SQL, Supabase, Neon…), xóa service này,
+    # trỏ DATABASE_URL trong api.env tới DB đó và đặt DB_SSL=true.
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: ./env/db.env
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Không mở cổng ra ngoài: chỉ API trong cùng mạng Docker gọi được.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+
+  migrate:
+    # Chạy migration một lần rồi thoát; api chỉ khởi động khi bước này thành công.
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile
+    image: notecraft-api:${NOTECRAFT_TAG:-latest}
+    env_file: ./env/api.env
+    command: ['node', 'scripts/migrate.js']
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: 'no'
+    networks: [backend]
+
+  api:
+    image: notecraft-api:${NOTECRAFT_TAG:-latest}
+    restart: unless-stopped
+    env_file: ./env/api.env
+    environment:
+      TLS_MODE: http
+      HOST: 0.0.0.0
+      # Caddy đứng trước, cách 1 bước proxy: express lấy IP thật để giới hạn tần suất theo IP.
+      TRUST_PROXY: '1'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # TODO(infra): muốn chạy nhiều bản api (deploy.replicas > 1) thì cần trước:
+    #   1. BACKGROUND_JOBS=false ở mọi bản và dùng service "jobs" bên dưới (hoặc cron của nền tảng);
+    #   2. kho đếm rate-limit dùng chung (Redis) thay cho bộ nhớ trong tiến trình — xem server/src/middleware/access.js;
+    #   3. bộ nhớ đệm trạng thái khóa tài khoản (accounts.js) chỉ sống 30 giây/bản, chấp nhận được hoặc
+    #      chuyển sang kênh thông báo (LISTEN/NOTIFY hoặc Redis pub/sub).
+    networks: [backend, edge]
+
+  # jobs:
+  #   # TODO(infra): bật khi api chạy với BACKGROUND_JOBS=false. Dọn Thùng rác quá hạn, phiên hết hạn,
+  #   # nhật ký AI cũ mỗi 6 giờ. Có thể thay bằng cron của máy chủ: `docker compose run --rm api node scripts/run-jobs.js`.
+  #   image: notecraft-api:${NOTECRAFT_TAG:-latest}
+  #   env_file: ./env/api.env
+  #   entrypoint: ['/bin/sh', '-c', 'while true; do node scripts/run-jobs.js; sleep 21600; done']
+  #   depends_on:
+  #     migrate:
+  #       condition: service_completed_successfully
+  #   networks: [backend]
+
+  caddy:
+    # TODO(infra): nếu đã có reverse proxy/CDN (Nginx, Cloudflare Tunnel, load balancer của cloud) thì bỏ service này
+    # và trỏ proxy đó tới api:3000; nhớ chuyển tiếp X-Forwarded-For và chỉnh TRUST_PROXY cho đúng số bước proxy.
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      DOMAIN: ${NOTECRAFT_DOMAIN:?Đặt NOTECRAFT_DOMAIN trong infra/env/compose.env}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api]
+    networks: [edge]
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  backend:
+  edge:

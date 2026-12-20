@@ -1,0 +1,34 @@
+# Caddy tự xin và gia hạn chứng chỉ Let's Encrypt cho {$DOMAIN}.
+# TODO(infra): trỏ bản ghi DNS A/AAAA của tên miền về IP máy chủ và mở cổng 80, 443 trước khi chạy.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# API cho app Android và Web Admin; Web Admin nằm ở /admin/ (cùng origin nên không cần CORS).
+	reverse_proxy api:3000 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	# Mở / thì chuyển tới Web Admin.
+	redir / /admin/ 302
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	# TODO(infra): giới hạn ai được mở Web Admin ở tầng mạng nếu cần (VPN, IP văn phòng), ví dụ:
+	# @admin_outside {
+	# 	path /admin /admin/*
+	# 	not remote_ip 203.0.113.0/24
+	# }
+	# respond @admin_outside 403
+
+	log {
+		output stdout
+		format json
+	}
+}
