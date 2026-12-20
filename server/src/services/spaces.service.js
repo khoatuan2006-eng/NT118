@@ -152,7 +152,9 @@ async function createSpace(client, uid, { name, description }) {
 }
 
 async function joinSpace(client, uid, { joinCode }) {
-  const res = await client.query('SELECT * FROM spaces WHERE upper(join_code) = $1', [normalizeJoinCode(joinCode)]);
+  const res = await client.query('SELECT * FROM spaces WHERE upper(join_code) = $1', [
+    normalizeJoinCode(joinCode),
+  ]);
   const space = res.rows[0];
   if (!space) {
     throw new ApiError(404, 'SPACE_NOT_FOUND', 'Không tìm thấy phòng với mã này.');

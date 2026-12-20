@@ -35,9 +35,7 @@ test(
       await pool
         .query('DELETE FROM ai_usage_logs WHERE user_uid = ANY($1)', [[normalUser.uid]])
         .catch(() => {});
-      await pool
-        .query('DELETE FROM users WHERE uid = ANY($1)', [[normalUser.uid]])
-        .catch(() => {});
+      await pool.query('DELETE FROM users WHERE uid = ANY($1)', [[normalUser.uid]]).catch(() => {});
       await pool.end().catch(() => {});
     });
 
