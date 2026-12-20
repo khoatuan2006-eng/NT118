@@ -27,6 +27,8 @@ function createGoogleVerifier(clientIds) {
       uid: 'google:' + payload.sub,
       provider: 'google',
       email: payload.email ?? null,
+      // Chỉ email Google đã xác minh mới được tự cấp quyền Admin theo ADMIN_EMAILS.
+      emailVerified: payload.email_verified === true,
       displayName: payload.name ?? null,
       photoUrl: payload.picture ?? null,
     };

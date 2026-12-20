@@ -1,85 +1,131 @@
 const { z } = require('zod');
+const { SKILL_SLUG } = require('./agent.schema');
 
-const uidParams = z.strictObject({ uid: z.string().min(1).max(128) });
-const spaceParams = z.strictObject({ spaceId: z.uuid() });
-const reportParams = z.strictObject({ reportId: z.uuid() });
-const skillParams = z.strictObject({ skillId: z.uuid() });
+/** Schema cho Web Admin: /api/v1/admin/*. */
+const uuid = z.uuid();
+const nonEmpty = (obj) => Object.keys(obj).length > 0;
+const limit = z.coerce.number().int().min(1).max(100).default(20);
+const cursor = z.string().max(500).optional();
+const bool = z
+  .enum(['true', 'false'])
+  .transform((v) => v === 'true')
+  .optional();
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
+const reason = z.string().trim().max(1000).nullable();
 
-const listQuery = z.strictObject({
-  q: z.string().trim().max(160).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+const overviewQuery = z.strictObject({
+  days: z.enum(['7', '30']).default('7').transform(Number),
 });
 
-const patchUserBody = z
+const listUsersQuery = z.strictObject({
+  q: z.string().trim().max(200).optional(),
+  role: z.enum(['user', 'admin']).optional(),
+  locked: bool,
+  cursor,
+  limit,
+});
+const userParams = z.strictObject({ uid: z.string().min(1).max(128) });
+const updateUserSchema = z
   .strictObject({
     role: z.enum(['user', 'admin']).optional(),
-    isLocked: z.boolean().optional(),
+    locked: z.boolean().optional(),
+    lockedReason: reason.optional(),
   })
-  .refine((v) => v.role !== undefined || v.isLocked !== undefined, {
-    message: 'Cần ít nhất một trường để cập nhật.',
-  });
+  .refine(nonEmpty);
 
-const patchSpaceBody = z
+const listSpacesQuery = z.strictObject({
+  q: z.string().trim().max(200).optional(),
+  locked: bool,
+  archived: bool,
+  cursor,
+  limit,
+});
+const spaceParams = z.strictObject({ spaceId: uuid });
+const updateSpaceSchema = z
   .strictObject({
-    isLocked: z.boolean().optional(),
-    isArchived: z.boolean().optional(),
+    locked: z.boolean().optional(),
+    lockedReason: reason.optional(),
+    archived: z.boolean().optional(),
   })
-  .refine((v) => v.isLocked !== undefined || v.isArchived !== undefined, {
-    message: 'Cần ít nhất một trường để cập nhật.',
-  });
+  .refine(nonEmpty);
 
-const reportsQuery = z.strictObject({
+const listReportsQuery = z.strictObject({
   status: z.enum(['pending', 'resolved', 'dismissed']).default('pending'),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  targetType: z.enum(['space', 'post', 'comment']).optional(),
+  spaceId: uuid.optional(),
+  cursor,
+  limit,
 });
-
-const patchReportBody = z.strictObject({
-  status: z.enum(['resolved', 'dismissed']),
-  deleteTarget: z.boolean().default(false),
+const reportParams = z.strictObject({ reportId: uuid });
+const reportPhotoParams = z.strictObject({
+  reportId: uuid,
+  name: z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.jpg$/),
 });
-
-const usageQuery = z.strictObject({
-  days: z.coerce.number().int().min(1).max(90).default(7),
-});
-
-const createSkillBody = z.strictObject({
-  slug: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^[a-z0-9-]+$/, 'Slug chỉ gồm chữ thường không dấu, số và dấu gạch ngang.')
-    .min(2)
-    .max(64),
-  title: z.string().trim().min(1).max(120),
-  description: z.string().trim().max(400).default(''),
-  promptTemplate: z.string().trim().min(5).max(4000),
-  targetAgent: z.enum(['dieu-phoi', 'hoc-tap', 'kiem-tra', 'thu-ky', 'tong-hop-buoi']).default('dieu-phoi'),
-  isActive: z.boolean().default(true),
-});
-
-const patchSkillBody = z
+const resolveReportSchema = z
   .strictObject({
-    title: z.string().trim().min(1).max(120).optional(),
-    description: z.string().trim().max(400).optional(),
-    promptTemplate: z.string().trim().min(5).max(4000).optional(),
-    targetAgent: z.enum(['dieu-phoi', 'hoc-tap', 'kiem-tra', 'thu-ky', 'tong-hop-buoi']).optional(),
-    isActive: z.boolean().optional(),
+    status: z.enum(['resolved', 'dismissed']),
+    action: z.enum(['none', 'remove_content', 'lock_space']).optional(),
+    note: z.string().trim().max(1000).optional(),
   })
-  .refine((v) => Object.keys(v).length > 0, {
-    message: 'Cần ít nhất một trường để cập nhật.',
+  .refine((b) => b.status === 'resolved' || !b.action || b.action === 'none', {
+    message: 'Bỏ qua báo cáo thì action phải là none.',
+    path: ['action'],
   });
+
+const cleanupSchema = z.strictObject({
+  dryRun: z.boolean().default(true),
+  olderThanDays: z.int().min(1).max(365).default(7),
+});
+
+const aiUsageQuery = z.strictObject({
+  from: day.optional(),
+  to: day.optional(),
+  action: z.enum(['chat', 'summarize', 'explain', 'check', 'agent_run']).optional(),
+});
+const quotaQuery = z.strictObject({ check: bool });
+
+const skillParams = z.strictObject({ skillId: uuid });
+const skillFields = {
+  slug: z.string().trim().min(2).max(60).regex(SKILL_SLUG),
+  title: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(500),
+  promptTemplate: z.string().trim().min(10).max(20_000),
+  isActive: z.boolean(),
+};
+const createSkillSchema = z.strictObject({
+  ...skillFields,
+  description: skillFields.description.default(''),
+  isActive: skillFields.isActive.default(true),
+});
+const updateSkillSchema = z
+  .strictObject({
+    slug: skillFields.slug.optional(),
+    title: skillFields.title.optional(),
+    description: skillFields.description.optional(),
+    promptTemplate: skillFields.promptTemplate.optional(),
+    isActive: skillFields.isActive.optional(),
+  })
+  .refine(nonEmpty);
+
+const pageQuery = z.strictObject({ cursor, limit });
 
 module.exports = {
-  uidParams,
+  overviewQuery,
+  listUsersQuery,
+  userParams,
+  updateUserSchema,
+  listSpacesQuery,
   spaceParams,
+  updateSpaceSchema,
+  listReportsQuery,
   reportParams,
+  reportPhotoParams,
+  resolveReportSchema,
+  cleanupSchema,
+  aiUsageQuery,
+  quotaQuery,
   skillParams,
-  listQuery,
-  patchUserBody,
-  patchSpaceBody,
-  reportsQuery,
-  patchReportBody,
-  usageQuery,
-  createSkillBody,
-  patchSkillBody,
+  createSkillSchema,
+  updateSkillSchema,
+  pageQuery,
 };

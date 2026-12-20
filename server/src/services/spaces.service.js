@@ -10,7 +10,9 @@ const { lockAccount } = require('./locks');
  * Khi Fork, hàm lấy lockAccount giống REST/sync để server_seq tăng đúng thứ tự commit.
  */
 
-const JOIN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const JOIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** Người dùng có thể gõ thường, có dấu cách hoặc gạch ngang: "abc-123" → "ABC123". */
+const normalizeJoinCode = (raw) => String(raw).toUpperCase().replace(/[\s-]/g, '');
 const ms = (date) => (date ? date.getTime() : null);
 
 const spaceNotFound = () => new ApiError(404, 'SPACE_NOT_FOUND', 'Không tìm thấy phòng.');
@@ -20,7 +22,7 @@ const postNotFound = () => new ApiError(404, 'POST_NOT_FOUND', 'Không tìm th�
 function generateJoinCode(length = 6) {
   let code = '';
   for (let i = 0; i < length; i++) {
-    code += JOIN_ALPHABET[randomInt(0, JOIN_ALPHABET.length)];
+    code += JOIN_CODE_ALPHABET[randomInt(0, JOIN_CODE_ALPHABET.length)];
   }
   return code;
 }
@@ -150,7 +152,7 @@ async function createSpace(client, uid, { name, description }) {
 }
 
 async function joinSpace(client, uid, { joinCode }) {
-  const res = await client.query('SELECT * FROM spaces WHERE upper(join_code) = upper($1)', [joinCode]);
+  const res = await client.query('SELECT * FROM spaces WHERE upper(join_code) = $1', [normalizeJoinCode(joinCode)]);
   const space = res.rows[0];
   if (!space) {
     throw new ApiError(404, 'SPACE_NOT_FOUND', 'Không tìm thấy phòng với mã này.');
@@ -388,7 +390,7 @@ async function getSession(db, uid, sessionId) {
   const postsRes = await db.query(
     `SELECT p.*, u.display_name AS author_name, u.email AS author_email,
             EXISTS (SELECT 1 FROM space_post_votes v WHERE v.post_id = p.id AND v.user_uid = $2) AS voted_by_me,
-            (SELECT COUNT(*)::int FROM space_post_comments c WHERE c.post_id = p.id) AS comment_count
+            (SELECT COUNT(*)::int FROM space_post_comments c WHERE c.post_id = p.id AND NOT c.is_deleted) AS comment_count
        FROM session_sources p
        JOIN users u ON u.uid = p.author_uid
       WHERE p.session_id = $1 AND p.is_deleted = FALSE
@@ -501,9 +503,10 @@ async function updateSessionMaster(
   const value = review ? renderReview(review) : masterMarkdown.trim() ? masterMarkdown : null;
   const res = await client.query(
     `UPDATE space_sessions
-        SET master_markdown = $2, review = $3::jsonb, master_updated_at = NOW(), updated_at = NOW()
+        SET master_markdown = $2, review = $3::jsonb, master_updated_at = NOW(), updated_at = NOW(),
+            master_version = master_version + 1, master_updated_by = $4
       WHERE id = $1 RETURNING *`,
-    [sessionId, value, review ? JSON.stringify(review) : null],
+    [sessionId, value, review ? JSON.stringify(review) : null, uid],
   );
   await client.query('UPDATE spaces SET updated_at = NOW() WHERE id = $1', [ss.space_id]);
   const updated = res.rows[0];
@@ -606,7 +609,7 @@ async function listComments(db, uid, postId) {
     `SELECT c.*, u.display_name AS author_name, u.email AS author_email
        FROM space_post_comments c
        JOIN users u ON u.uid = c.author_uid
-      WHERE c.post_id = $1
+      WHERE c.post_id = $1 AND NOT c.is_deleted
       ORDER BY c.created_at ASC`,
     [postId],
   );
@@ -665,31 +668,42 @@ async function forkSessionMaster(client, uid, sessionId) {
   return { noteId: row.id, title: row.title, serverSeq: Number(row.server_seq) };
 }
 
+// Tìm phòng chứa đối tượng bị báo cáo, đồng thời kiểm tra người báo cáo là thành viên phòng đó.
+const REPORT_TARGET = {
+  space: `SELECT s.id AS space_id FROM spaces s
+            JOIN space_members sm ON sm.space_id = s.id AND sm.user_uid = $2
+           WHERE s.id = $1`,
+  post: `SELECT ss.space_id FROM space_posts p
+           JOIN space_sessions ss ON ss.id = p.session_id
+           JOIN space_members sm ON sm.space_id = ss.space_id AND sm.user_uid = $2
+          WHERE p.id = $1 AND NOT p.is_deleted`,
+  comment: `SELECT ss.space_id FROM space_post_comments c
+              JOIN space_posts p ON p.id = c.post_id
+              JOIN space_sessions ss ON ss.id = p.session_id
+              JOIN space_members sm ON sm.space_id = ss.space_id AND sm.user_uid = $2
+             WHERE c.id = $1 AND NOT c.is_deleted`,
+};
+
 async function createReport(client, uid, { targetType, targetId, reason }) {
-  // Đảm bảo người báo cáo thực sự là thành viên có quyền thấy đối tượng đó
-  if (targetType === 'space') {
-    await requireMember(client, uid, targetId);
-  } else if (targetType === 'post') {
-    await requirePostMember(client, uid, targetId);
-  } else {
-    const res = await client.query(
-      `SELECT 1 FROM space_post_comments c
-         JOIN space_posts p ON p.id = c.post_id
-         JOIN space_sessions ss ON ss.id = p.session_id
-         JOIN space_members sm ON sm.space_id = ss.space_id AND sm.user_uid = $2
-        WHERE c.id = $1`,
-      [targetId, uid],
-    );
-    if (!res.rowCount) throw new ApiError(404, 'COMMENT_NOT_FOUND', 'Không tìm thấy bình luận.');
-  }
-  const id = randomUUID();
-  const res = await client.query(
-    `INSERT INTO content_reports (id, reporter_uid, target_type, target_id, reason)
-     VALUES ($1, $2, $3, $4, $5)
+  const found = await client.query(REPORT_TARGET[targetType], [targetId, uid]);
+  if (!found.rowCount) throw new ApiError(404, 'TARGET_NOT_FOUND', 'Không tìm thấy nội dung cần báo cáo.');
+  // Mỗi người chỉ có một báo cáo đang chờ cho cùng một nội dung: báo lại thì trả báo cáo cũ.
+  const inserted = await client.query(
+    `INSERT INTO content_reports (id, reporter_uid, space_id, target_type, target_id, reason)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (reporter_uid, target_type, target_id) WHERE status = 'pending' DO NOTHING
      RETURNING id, target_type, target_id, status, created_at`,
-    [id, uid, targetType, targetId, reason],
+    [randomUUID(), uid, found.rows[0].space_id, targetType, targetId, reason],
   );
-  const r = res.rows[0];
+  const r =
+    inserted.rows[0] ??
+    (
+      await client.query(
+        `SELECT id, target_type, target_id, status, created_at FROM content_reports
+          WHERE reporter_uid = $1 AND target_type = $2 AND target_id = $3 AND status = 'pending'`,
+        [uid, targetType, targetId],
+      )
+    ).rows[0];
   return {
     id: r.id,
     targetType: r.target_type,
@@ -700,6 +714,8 @@ async function createReport(client, uid, { targetType, targetId, reason }) {
 }
 
 module.exports = {
+  JOIN_CODE_ALPHABET,
+  normalizeJoinCode,
   memberNames,
   setNotebook,
   noteSessions,

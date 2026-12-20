@@ -10,17 +10,12 @@ const { contentHash } = require('../../src/services/sync.service');
 const DB_URL = process.env.DATABASE_URL;
 
 test(
-  'Giai đoạn 4: Admin API (403 user thường, overview, lock, skills CRUD) + @Memory + @Skill + ai_usage_logs',
+  '@Memory + @Skill của Web Admin đi vào Thư ký AI, lượt chạy được ghi vào ai_usage_logs',
   { skip: !DB_URL },
   async (t) => {
     await runMigrations(DB_URL);
     const pool = createPool(DB_URL);
     const run = randomUUID();
-    const adminUser = {
-      uid: `google:admin-${run}`,
-      email: `admin-${run}@uit.edu.vn`,
-      displayName: 'Admin Test',
-    };
     const normalUser = {
       uid: `google:user-${run}`,
       email: `user-${run}@uit.edu.vn`,
@@ -38,10 +33,10 @@ test(
       await app?.locals?.agentExecutor?.idle?.().catch(() => {});
       await pool.query('DELETE FROM system_skills WHERE slug = $1', [customSlug]).catch(() => {});
       await pool
-        .query('DELETE FROM ai_usage_logs WHERE user_uid = ANY($1)', [[adminUser.uid, normalUser.uid]])
+        .query('DELETE FROM ai_usage_logs WHERE user_uid = ANY($1)', [[normalUser.uid]])
         .catch(() => {});
       await pool
-        .query('DELETE FROM users WHERE uid = ANY($1)', [[adminUser.uid, normalUser.uid]])
+        .query('DELETE FROM users WHERE uid = ANY($1)', [[normalUser.uid]])
         .catch(() => {});
       await pool.end().catch(() => {});
     });
@@ -68,10 +63,7 @@ test(
     app = createApp(fakeGemini, {
       pgPool: pool,
       tokens,
-      adminEmails: [adminUser.email],
-      corsOrigins: ['http://localhost:5173'],
       verifyGoogle: async (idToken) => {
-        if (idToken === `tok-admin-${run}`) return { ...adminUser, provider: 'google', photoUrl: null };
         if (idToken === `tok-user-${run}`) return { ...normalUser, provider: 'google', photoUrl: null };
         const { ApiError } = require('../../src/errors');
         throw new ApiError(401, 'INVALID_GOOGLE_TOKEN', 'sai');
@@ -95,51 +87,20 @@ test(
       return { status: res.status, data, headers: res.headers };
     };
 
-    const adminLogin = await call('/api/v1/auth/google', { body: { idToken: `tok-admin-${run}` } });
-    assert.equal(adminLogin.status, 200);
-    assert.equal(adminLogin.data.user.role, 'admin');
-    const adminToken = adminLogin.data.accessToken;
-
     const userLogin = await call('/api/v1/auth/google', { body: { idToken: `tok-user-${run}` } });
     assert.equal(userLogin.status, 200);
-    assert.equal(userLogin.data.user.role, 'user');
     const userToken = userLogin.data.accessToken;
 
-    // 1. CORS cho Web Admin origin
-    const preflight = await call('/api/v1/admin/stats/overview', {
-      method: 'OPTIONS',
-      headers: { Origin: 'http://localhost:5173' },
-    });
-    assert.equal(preflight.status, 204);
-    assert.equal(preflight.headers.get('access-control-allow-origin'), 'http://localhost:5173');
-
-    // 2. User thường bị chặn 403 trên Admin API
-    const forbidden = await call('/api/v1/admin/stats/overview', { token: userToken });
-    assert.equal(forbidden.status, 403);
-
-    // 3. Admin xem overview, users, storage
-    const ov = await call('/api/v1/admin/stats/overview', { token: adminToken });
-    assert.equal(ov.status, 200);
-    assert.ok(ov.data.totalUsers >= 2);
-    const storage = await call('/api/v1/admin/storage/summary', { token: adminToken });
-    assert.equal(storage.status, 200);
-
-    // 4. Admin tạo @Skill mới -> User thường thấy ngay trong GET /api/v1/agent/skills
-    const createdSkill = await call('/api/v1/admin/skills', {
-      token: adminToken,
-      body: {
-        slug: customSlug,
-        title: 'Tóm tắt nhanh Demo',
-        description: 'Thử nghiệm tạo skill từ Web Admin',
-        promptTemplate: 'Luôn trả lời đúng 3 gạch đầu dòng ngắn gọn.',
-        targetAgent: 'dieu-phoi',
-      },
-    });
-    assert.equal(createdSkill.status, 201);
-
+    // Kho @Skill do Admin quản lý (CRUD qua Web Admin có test riêng ở admin.db.test.js).
+    await pool.query(
+      `INSERT INTO system_skills (id, slug, title, description, prompt_template, target_agent)
+       VALUES ($1, $2, 'Tóm tắt nhanh Demo', 'Thử nghiệm', 'Luôn trả lời đúng 3 gạch đầu dòng ngắn gọn.', 'dieu-phoi')`,
+      [randomUUID(), customSlug],
+    );
     const userSkills = await call('/api/v1/agent/skills', { token: userToken });
     assert.equal(userSkills.status, 200);
-    assert.ok(userSkills.data.skills.some((s) => s.slug === customSlug));
+    const skill = userSkills.data.skills.find((s) => s.slug === customSlug);
+    assert.equal(skill?.targetAgent, 'dieu-phoi');
 
     // 5. Tạo tờ ghi chú @Memory cho user thường -> chạy agent kèm skillSlug
     const memId = randomUUID();
@@ -169,28 +130,20 @@ test(
     assert.match(seenSystem, /Sinh viên UIT/);
     assert.match(seenBrief, /3 gạch đầu dòng ngắn gọn/);
 
-    // 6. Xác nhận ai_usage_logs ghi nhận lượt gọi agent_run
-    const usage = await call('/api/v1/admin/ai/usage?days=7', { token: adminToken });
-    assert.equal(usage.status, 200);
-    assert.ok(usage.data.byAction.some((x) => x.action === 'agent_run' && x.agentId === 'dieu-phoi'));
-
-    // 7. Admin khóa tài khoản -> đăng nhập lại bị 403 ACCOUNT_LOCKED
-    const locked = await call(`/api/v1/admin/users/${normalUser.uid}`, {
-      token: adminToken,
-      method: 'PATCH',
-      body: { isLocked: true },
-    });
-    assert.equal(locked.status, 200);
-    assert.equal(locked.data.isLocked, true);
-    const blockedLogin = await call('/api/v1/auth/google', { body: { idToken: `tok-user-${run}` } });
-    assert.equal(blockedLogin.status, 403);
-    assert.equal(blockedLogin.data.code, 'ACCOUNT_LOCKED');
-
-    // Dọn skill qua API Admin
-    const delSkill = await call(`/api/v1/admin/skills/${createdSkill.data.id}`, {
-      token: adminToken,
-      method: 'DELETE',
-    });
-    assert.equal(delSkill.status, 204);
+    // Lượt chạy agent được ghi theo thiết kế ai_usage_logs của Web Admin.
+    let logged;
+    for (let i = 0; i < 20 && !logged; i++) {
+      logged = (
+        await pool.query(
+          `SELECT action, skill_slug, tool_steps, status_code FROM ai_usage_logs WHERE user_uid = $1`,
+          [normalUser.uid],
+        )
+      ).rows[0];
+      if (!logged) await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(logged.action, 'agent_run');
+    assert.equal(logged.skill_slug, customSlug);
+    assert.equal(logged.status_code, 200);
+    assert.equal(logged.tool_steps[0].agent, 'dieu-phoi');
   },
 );

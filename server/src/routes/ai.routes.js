@@ -3,11 +3,10 @@ const limits = require('../config/limits');
 const { requireUser, limitRequests } = require('../middleware/access');
 const { validate, requireJson } = require('../middleware/validate');
 const { aiSchemas } = require('../schemas/ai.schema');
-const { logAiUsage } = require('../services/ai-logs.service');
 
 function aiRoutes(
   gemini,
-  { db = null, tokens, perMinute = limits.ai.perUidPerMinute, perIp = limits.ai.perIp } = {},
+  { tokens, usageLog, perMinute = limits.ai.perUidPerMinute, perIp = limits.ai.perIp } = {},
 ) {
   const routes = express.Router();
   const guards = [limitRequests(perIp)];
@@ -21,27 +20,26 @@ function aiRoutes(
   const actions = require('../services/prompts');
   for (const [name, schema] of Object.entries(aiSchemas)) {
     routes.post('/' + name, guards, parse, requireJson, validate(schema), async (req, res) => {
-      const start = Date.now();
       const body = req.valid.body;
       const { prompt, output } = actions[name](body);
+      // Ghi nhật ký vào ai_usage_logs (Web Admin: biểu đồ tải AI, tỉ lệ lỗi 429/504, tài khoản spam).
+      const started = Date.now();
+      const meta = {};
+      const log = (statusCode, errorCode = null) =>
+        usageLog?.({
+          uid: req.uid ?? null,
+          action: name,
+          model: meta.model ?? gemini.model,
+          statusCode,
+          errorCode,
+          latencyMs: Date.now() - started,
+        });
       try {
-        const result = await gemini.generate(prompt, body.history);
-        void logAiUsage(db, {
-          userUid: req.uid ?? null,
-          action: name,
-          model: gemini.model,
-          statusCode: 200,
-          latencyMs: Date.now() - start,
-        });
-        res.json({ [output]: result });
+        const text = await gemini.generate(prompt, body.history, meta);
+        res.json({ [output]: text });
+        log(200);
       } catch (err) {
-        void logAiUsage(db, {
-          userUid: req.uid ?? null,
-          action: name,
-          model: gemini.model,
-          statusCode: err.status || 500,
-          latencyMs: Date.now() - start,
-        });
+        log(err.status ?? 500, err.code ?? 'INTERNAL_ERROR');
         throw err;
       }
     });

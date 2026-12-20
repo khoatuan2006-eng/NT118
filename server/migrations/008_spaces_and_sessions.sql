@@ -1,21 +1,7 @@
 -- Không gian ghi chú nhóm (Phòng -> Buổi -> Thẻ ghi chú, Upvote, Bình luận, Fork)
--- Kèm các cột/bảng nền tảng cho Web Admin (phân quyền user, khóa tài khoản/phòng, báo cáo vi phạm).
+-- Các bảng của Web Admin (phân quyền, báo cáo vi phạm) nằm ở 008_admin_roles và 010_ai_reports_audit.
 
--- 1. Mở rộng users cho Web Admin
-ALTER TABLE users
-    ADD COLUMN IF NOT EXISTS role VARCHAR(16) NOT NULL DEFAULT 'user';
-ALTER TABLE users
-    ADD COLUMN IF NOT EXISTS is_locked BOOLEAN NOT NULL DEFAULT FALSE;
-
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conname = 'chk_users_role'
-    ) THEN
-        ALTER TABLE users
-            ADD CONSTRAINT chk_users_role CHECK (role IN ('user', 'admin'));
-    END IF;
-END $$;
+-- 1. Cột phân quyền và khóa tài khoản của users nằm ở 008_admin_roles.sql.
 
 -- 2. Phòng nhóm (Lớp học / Nhóm đồ án / Dự án họp)
 CREATE TABLE IF NOT EXISTS spaces (
@@ -91,20 +77,7 @@ CREATE TABLE IF NOT EXISTS space_post_comments (
 
 CREATE INDEX IF NOT EXISTS idx_comments_post ON space_post_comments (post_id, created_at ASC);
 
--- 8. Báo cáo nội dung vi phạm trong phòng nhóm (cho Web Admin kiểm duyệt)
-CREATE TABLE IF NOT EXISTS content_reports (
-    id           UUID PRIMARY KEY,
-    reporter_uid VARCHAR(128) NOT NULL REFERENCES users(uid) ON DELETE CASCADE,
-    target_type  VARCHAR(16)  NOT NULL CHECK (target_type IN ('space', 'post', 'comment')),
-    target_id    UUID         NOT NULL,
-    reason       TEXT         NOT NULL,
-    status       VARCHAR(16)  NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'resolved', 'dismissed')),
-    resolved_by  VARCHAR(128) REFERENCES users(uid) ON DELETE SET NULL,
-    created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    resolved_at  TIMESTAMPTZ
-);
-
-CREATE INDEX IF NOT EXISTS idx_reports_status ON content_reports (status, created_at DESC);
+-- 8. Bảng content_reports nằm ở 010_ai_reports_audit.sql.
 
 -- 9. Ghi vết khi người dùng Fork một thẻ ghi chú từ phòng nhóm về bảng notes cá nhân
 ALTER TABLE notes

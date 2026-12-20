@@ -59,6 +59,8 @@ function syncRoutes({ db, tokens } = {}) {
 
   // Ảnh của chính mình, hoặc ảnh nằm trong một ghi chú mình thấy được (được chia sẻ, hay người
   // được chia sẻ quyền sửa chèn vào ghi chú của mình). Chủ ảnh phải là chủ hoặc người nhận của ghi chú đó.
+  // Phòng nhóm: thành viên xem được ảnh trong thẻ (của người viết thẻ) và trong Bản tổng hợp chuẩn
+  // (của host phòng đó).
   router.get('/photos/:name', guard(limits.photos), async (req, res) => {
     const name = parseOrThrow(photoName, req.params.name);
     const found = await db.query(
@@ -74,7 +76,12 @@ function syncRoutes({ db, tokens } = {}) {
             SELECT 1 FROM session_sources sp
               JOIN space_sessions ss ON ss.id = sp.session_id
               JOIN space_members sm_me ON sm_me.space_id = ss.space_id AND sm_me.user_uid = $1
-             WHERE sp.visibility IS DISTINCT FROM 'ai' AND sp.author_uid=p.owner_uid AND strpos(sp.content, $2) > 0))
+             WHERE sp.visibility IS DISTINCT FROM 'ai' AND sp.author_uid=p.owner_uid AND strpos(sp.content, $2) > 0)
+          OR EXISTS (
+            SELECT 1 FROM space_sessions ss
+              JOIN space_members m ON m.space_id = ss.space_id AND m.user_uid = $1
+              JOIN space_members h ON h.space_id = ss.space_id AND h.user_uid = p.owner_uid AND h.role = 'host'
+             WHERE strpos(ss.master_markdown, $2) > 0))
         ORDER BY p.owner_uid = $1 DESC
         LIMIT 1`,
       [req.uid, name],

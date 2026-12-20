@@ -26,4 +26,4 @@ const aiSchemas = {
   explain: z.strictObject({ latex: text(4000), context: z.string().max(200).trim().nullish() }),
 };
 
-module.exports = { aiSchemas };
+module.exports = { aiSchemas, history };

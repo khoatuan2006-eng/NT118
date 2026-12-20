@@ -20,9 +20,6 @@ const envSchema = z.object({
   DB_SSL: boolFromEnv(false),
   // Web client ID (OAuth) dùng làm audience khi kiểm tra Google ID token; nhiều ID cách nhau bởi dấu phẩy.
   GOOGLE_CLIENT_IDS: z.string().trim().default(''),
-  // Email admin (cách nhau dấu phẩy) và danh sách origin CORS cho Web Admin
-  ADMIN_EMAILS: z.string().trim().default(''),
-  CORS_ORIGINS: z.string().trim().default(''),
   // Khóa ký access token. Tạo bằng: node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
   JWT_SECRET: z.string().trim().default(''),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(900),
@@ -45,7 +42,43 @@ const envSchema = z.object({
       }
     })
     .pipe(z.record(z.string(), z.number().int().positive())),
+
+  // ----- Web Admin -----
+  // Email được tự gán role = 'admin' khi đăng nhập Google (cách nhau bởi dấu phẩy). Chỉ nâng quyền, không hạ.
+  ADMIN_EMAILS: z.string().trim().default(''),
+  // Origin được gọi API từ trình duyệt (vd. Web Admin chạy riêng ở http://localhost:5173). Trống = tắt CORS.
+  CORS_ORIGINS: z.string().trim().default(''),
+  // Thư mục bản build Web Admin (vite build) để phục vụ tại /admin. Trống = tự tìm ../web-admin/dist.
+  // Đặt "off" để không phục vụ (vd. Web Admin đã deploy riêng trên CDN).
+  ADMIN_WEB_DIR: z.string().trim().default(''),
+  // Múi giờ chia ngày cho biểu đồ thống kê.
+  STATS_TIMEZONE: z
+    .string()
+    .trim()
+    .default('Asia/Ho_Chi_Minh')
+    .refine((tz) => {
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'múi giờ IANA không hợp lệ'),
+
+  // ----- Agentic Harness -----
+  AGENT_MAX_STEPS: z.coerce.number().int().min(1).max(10).default(5),
+
+  // ----- Tác vụ nền (dọn Thùng rác 30 ngày, phiên hết hạn, nhật ký AI cũ) -----
+  // TODO(infra): khi chạy nhiều bản server, đặt false ở các bản phụ và chạy "npm run jobs:once" bằng cron.
+  BACKGROUND_JOBS: boolFromEnv(true),
+  AI_LOG_RETENTION_DAYS: z.coerce.number().int().min(7).max(3650).default(180),
 });
+
+const csv = (raw) =>
+  raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
 
 function parseTrustProxy(raw, tlsMode) {
   if (raw === undefined || raw === '') return tlsMode === 'http' ? 1 : false;
@@ -70,15 +103,7 @@ function loadEnv(source = process.env) {
     trustProxy: parseTrustProxy(data.TRUST_PROXY, data.TLS_MODE),
     databaseUrl: data.DATABASE_URL || null,
     dbSsl: data.DB_SSL,
-    googleClientIds: data.GOOGLE_CLIENT_IDS.split(',')
-      .map((id) => id.trim())
-      .filter(Boolean),
-    adminEmails: data.ADMIN_EMAILS.split(',')
-      .map((e) => e.trim().toLowerCase())
-      .filter(Boolean),
-    corsOrigins: data.CORS_ORIGINS.split(',')
-      .map((o) => o.trim().replace(/\/+$/, ''))
-      .filter(Boolean),
+    googleClientIds: csv(data.GOOGLE_CLIENT_IDS),
     jwtSecret: data.JWT_SECRET || null,
     accessTtlSeconds: data.ACCESS_TOKEN_TTL_SECONDS,
     refreshTtlDays: data.REFRESH_TOKEN_TTL_DAYS,
@@ -90,6 +115,13 @@ function loadEnv(source = process.env) {
       fallback: data.GEMINI_FALLBACK_MODEL,
       limits: data.GEMINI_RPM,
     },
+    adminEmails: csv(data.ADMIN_EMAILS).map((email) => email.toLowerCase()),
+    corsOrigins: csv(data.CORS_ORIGINS).map((origin) => origin.replace(/\/+$/, '')),
+    adminWebDir: data.ADMIN_WEB_DIR,
+    statsTimezone: data.STATS_TIMEZONE,
+    agentMaxSteps: data.AGENT_MAX_STEPS,
+    backgroundJobs: data.BACKGROUND_JOBS,
+    aiLogRetentionDays: data.AI_LOG_RETENTION_DAYS,
   };
 }
 

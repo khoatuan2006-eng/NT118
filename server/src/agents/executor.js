@@ -1,7 +1,7 @@
 const { EventEmitter } = require('node:events');
 const { randomUUID } = require('node:crypto');
 const store = require('../services/agents.service');
-const { logAiUsage } = require('../services/ai-logs.service');
+const { createUsageLogger } = require('../services/ai-usage');
 const { AGENTS, BUDGETS } = require('./index');
 const { runAgent, createBudget, childBudget } = require('./runner');
 
@@ -47,6 +47,7 @@ function createExecutor({ db, gemini, maxRunningPerUser = 2 }) {
   const events = new EventEmitter();
   events.setMaxListeners(0);
   const inFlight = new Set();
+  const logUsage = createUsageLogger(db);
 
   async function start(
     uid,
@@ -195,13 +196,14 @@ function createExecutor({ db, gemini, maxRunningPerUser = 2 }) {
     await store.finishRun(db, run.id, { ...finish, budgetUsed: budget.used }).catch((err) => {
       console.error('agent finish', run.id, err.message);
     });
-    void logAiUsage(db, {
-      userUid: uid,
+    logUsage?.({
+      uid,
       action: 'agent_run',
-      agentId: def.id,
+      skillSlug: skillSlug ? String(skillSlug).slice(0, 60) : null,
       model: gemini.model,
-      toolSteps: seq,
+      toolSteps: [{ agent: def.id, steps: seq }],
       statusCode: finish.status === 'failed' ? 500 : 200,
+      errorCode: finish.status === 'failed' ? 'AGENT_FAILED' : null,
       latencyMs: Date.now() - startedAt,
     });
     events.emit(run.id, { type: 'end', status: finish.status, reason: finish.reason });
