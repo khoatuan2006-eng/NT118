@@ -90,6 +90,7 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
         }
         composable(Routes.SPACES) {
             SpaceListScreen(
+                onOpenSession = { id -> nav.navigate(Routes.sessionFeed(id)) },
                 onBack = { nav.popBackStack() },
                 onLogin = { nav.navigate(Routes.LOGIN) },
                 onOpenSpace = { id -> nav.navigate(Routes.spaceDetail(id)) },
@@ -111,14 +112,8 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
             arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
         ) { entry ->
             val sessionId = entry.arguments?.getString("sessionId").orEmpty()
-            val latex by entry.savedStateHandle
-                .getStateFlow<String?>(FormulaContract.RESULT_KEY, null)
-                .collectAsStateWithLifecycle()
             SessionFeedScreen(
                 sessionId = sessionId,
-                formulaResult = latex,
-                onFormulaConsumed = { entry.savedStateHandle[FormulaContract.RESULT_KEY] = null },
-                onInsertFormula = { title -> nav.navigate(Routes.formula(title)) },
                 onOpenNote = { id -> nav.navigate(Routes.editor(id)) },
                 onBack = { nav.popBackStack() },
             )

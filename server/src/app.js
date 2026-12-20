@@ -8,6 +8,7 @@ const { notesRoutes } = require('./routes/notes.routes');
 const { sharesRoutes } = require('./routes/shares.routes');
 const { spacesRoutes } = require('./routes/spaces.routes');
 const { agentRoutes } = require('./routes/agent.routes');
+const { adminRoutes } = require('./routes/admin.routes');
 const { ApiError } = require('./errors');
 const { handleError } = require('./middleware/errors');
 const { pingDb } = require('./config/db');
@@ -19,6 +20,24 @@ function createApp(gemini, options = {}) {
     app.set('trust proxy', options.trustProxy);
   }
   app.use(helmet());
+  // CORS tối giản cho Web Admin khi chạy ở origin riêng (khai báo qua CORS_ORIGINS trong .env).
+  const allowedOrigins = new Set((options.corsOrigins || []).map((o) => o.replace(/\/+$/, '')));
+  if (allowedOrigins.size > 0) {
+    app.use((req, res, next) => {
+      const origin = req.get('origin');
+      if (origin && allowedOrigins.has(origin)) {
+        res.set({
+          'Access-Control-Allow-Origin': origin,
+          'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+          'Access-Control-Allow-Headers': 'Authorization,Content-Type,If-Match,If-None-Match',
+          'Access-Control-Expose-Headers': 'ETag,X-Request-Id',
+          Vary: 'Origin',
+        });
+        if (req.method === 'OPTIONS') return res.status(204).end();
+      }
+      next();
+    });
+  }
   app.use((req, res, next) => {
     req.id = randomUUID();
     const start = Date.now();
@@ -71,17 +90,26 @@ function createApp(gemini, options = {}) {
 
   // API v1 (PostgreSQL + phiên đăng nhập riêng của NoteCraft)
   const v1 = { db: pgDb, tokens: options.tokens, verifyGoogle: options.verifyGoogle };
-  app.use('/api/v1', authRoutes({ ...v1, perIp: options.authPerIp, perMinute: options.authPerMinute }));
+  app.use(
+    '/api/v1',
+    authRoutes({
+      ...v1,
+      adminEmails: options.adminEmails,
+      perIp: options.authPerIp,
+      perMinute: options.authPerMinute,
+    }),
+  );
   app.use('/api/v1', syncRoutes(v1));
   app.use('/api/v1', notesRoutes(v1));
   app.use('/api/v1', sharesRoutes(v1));
   app.use('/api/v1', spacesRoutes(v1));
+  app.use('/api/v1/admin', adminRoutes(v1));
   const agent = agentRoutes(gemini, { ...v1, executor: options.agentExecutor });
   app.locals.agentExecutor = agent.executor;
   app.use('/api/v1/agent', agent);
 
   // AI (Gemini): /api/v1/ai/* là đường dẫn chính, /api/* giữ cho app bản cũ. Một router nên chung giới hạn tần suất.
-  const ai = aiRoutes(gemini, options);
+  const ai = aiRoutes(gemini, { ...options, db: pgDb });
   app.use('/api/v1/ai', ai);
   app.use('/api', ai);
 

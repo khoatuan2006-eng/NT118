@@ -74,7 +74,14 @@ function scheduleTrashPurge(pool) {
 }
 
 function buildAppOptions({ env, pool, tokens, verifyGoogle }) {
-  return { trustProxy: env.trustProxy, pgPool: pool, tokens, verifyGoogle };
+  return {
+    trustProxy: env.trustProxy,
+    pgPool: pool,
+    tokens,
+    verifyGoogle,
+    adminEmails: env.adminEmails ?? [],
+    corsOrigins: env.corsOrigins ?? [],
+  };
 }
 
 function main() {

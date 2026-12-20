@@ -58,8 +58,15 @@ test(
         if (turnIndex === 2) {
           const toolResp = contents[contents.length - 1].parts[0].functionResponse.response;
           assert.equal(toolResp.posts.length, 2);
+          assert.equal(toolResp.nextOffset, null);
           const args = {
             sessionId: sessionIdRef,
+            ideas: [
+              {
+                topic: 'Hạn nộp',
+                options: toolResp.posts.map((post) => ({ text: post.content, sourceIds: [post.id] })),
+              },
+            ],
             masterMarkdown: '# Tổng hợp buổi 5\n\n- Hạn nộp cần xác nhận lại (20/01 hoặc 25/01).',
             conflicts: ['Người A ghi hạn nộp 20/01, Người B ghi hạn nộp 25/01.'],
           };
@@ -148,6 +155,20 @@ test(
     assert.equal(strangerTool.ok, true);
     assert.equal(strangerTool.response.error, 'SESSION_NOT_FOUND');
 
+    // 2b. Chỉ chủ phòng được chạy Thư ký: thành viên B bị chặn, thiếu sessionId cũng bị chặn
+    const byMember = await call('/api/v1/agent/runs', {
+      token: b,
+      body: { agent: 'tong-hop-buoi', sessionId: sessionIdRef, request: 'Tổng hợp giúp tôi.' },
+    });
+    assert.equal(byMember.status, 403);
+    assert.equal(byMember.data.code, 'HOST_ONLY');
+    const noSession = await call('/api/v1/agent/runs', {
+      token: a,
+      body: { agent: 'tong-hop-buoi', request: 'Tổng hợp giúp tôi.' },
+    });
+    assert.equal(noSession.status, 400);
+    assert.equal(noSession.data.code, 'SESSION_REQUIRED');
+
     // 3. Chạy agent tong-hop-buoi qua REST API
     const started = await call('/api/v1/agent/runs', {
       token: a,
@@ -171,6 +192,12 @@ test(
     assert.ok(finalRun.output, 'Phải lưu output');
     assert.equal(finalRun.output.content.conflicts.length, 1);
     assert.equal(finalRun.output.content.sessionMasters.length, 1);
+    const proposal = finalRun.output.content.sessionMasters[0];
+    assert.equal(proposal.ideas[0].options.length, 2);
+    assert.deepEqual(
+      proposal.readIds,
+      proposal.ideas[0].options.flatMap((o) => o.sourceIds),
+    );
     assert.match(finalRun.output.content.masterMarkdown, /Tổng hợp buổi 5/);
   },
 );

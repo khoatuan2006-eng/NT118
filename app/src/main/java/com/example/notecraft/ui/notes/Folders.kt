@@ -1,5 +1,7 @@
 package com.example.notecraft.ui.notes
 
+import com.example.notecraft.ui.components.NcIcons
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.notecraft.ui.preview.PreviewData
 import com.example.notecraft.ui.preview.PreviewSurface
@@ -87,7 +89,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun FolderIcon(color: Int?, modifier: Modifier = Modifier.size(22.dp)) {
     Icon(
-        painterResource(if (color == null) R.drawable.ic_folder_open else R.drawable.ic_folder),
+        rememberVectorPainter(if (color == null) NcIcons.FolderOpen else NcIcons.Folder),
         contentDescription = null,
         tint = if (color == null) MaterialTheme.colorScheme.onSurfaceVariant else folderTone(color).content,
         modifier = modifier,
@@ -105,7 +107,7 @@ internal fun FolderTag(name: String, color: Int, onClick: (() -> Unit)? = null) 
             Modifier.padding(start = 6.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(R.drawable.ic_folder), null, tint = tone.content, modifier = Modifier.size(13.dp))
+            Icon(rememberVectorPainter(NcIcons.Folder), null, tint = tone.content, modifier = Modifier.size(13.dp))
             Spacer(Modifier.width(4.dp))
             Text(
                 name,
@@ -253,7 +255,7 @@ internal fun FolderPickerSheet(
                             .padding(horizontal = 12.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(painterResource(R.drawable.ic_folder_add), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                        Icon(rememberVectorPainter(NcIcons.FolderAdd), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(16.dp))
                         Text("Thư mục mới", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
                     }
@@ -325,7 +327,7 @@ internal fun FoldersScreen(
                 title = { Text("Thư mục") },
                 actions = {
                     IconButton(onClick = { creating = true }) {
-                        Icon(painterResource(R.drawable.ic_folder_add), "Thư mục mới")
+                        Icon(rememberVectorPainter(NcIcons.FolderAdd), "Thư mục mới")
                     }
                 },
             )
@@ -335,14 +337,14 @@ internal fun FoldersScreen(
                 onClick = { creating = true },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                icon = { Icon(painterResource(R.drawable.ic_folder_add), null) },
+                icon = { Icon(rememberVectorPainter(NcIcons.FolderAdd), null) },
                 text = { Text("Thư mục mới", fontWeight = FontWeight.SemiBold) },
             )
         },
     ) { padding ->
         if (folders.isEmpty()) {
             EmptyState(
-                icon = painterResource(R.drawable.ic_folder),
+                icon = rememberVectorPainter(NcIcons.Folder),
                 title = "Sắp xếp ghi chú theo môn học",
                 body = "Tạo thư mục như Giải tích, Tiếng Anh… rồi chuyển ghi chú vào bằng cách nhấn giữ ghi chú.",
                 container = folderTone(5).container,
@@ -350,7 +352,7 @@ internal fun FoldersScreen(
                 modifier = Modifier.padding(padding),
                 action = {
                     androidx.compose.material3.Button(onClick = { creating = true }) {
-                        Icon(painterResource(R.drawable.ic_folder_add), null, Modifier.size(18.dp))
+                        Icon(rememberVectorPainter(NcIcons.FolderAdd), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(Spacing.sm))
                         Text("Tạo thư mục đầu tiên")
                     }

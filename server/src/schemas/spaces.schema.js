@@ -33,11 +33,19 @@ const createSessionBody = z.strictObject({
   title: z.string().trim().min(1, 'Tên buổi không được để trống.').max(240),
 });
 
+const updateSessionBody = z.strictObject({
+  isClosed: z.boolean(),
+});
+
 const updateMasterBody = z.strictObject({
   masterMarkdown: z.string().max(40000),
+  readVersions: z.record(z.uuid(), z.string().max(40)).optional(),
+  readIds: z.array(z.uuid()).max(150).optional(),
+  review: require('../services/session-review').review.optional(),
 });
 
 const createPostBody = z.strictObject({
+  sourceNoteId: z.uuid().optional(),
   title: z.string().trim().max(300).default(''),
   content: z.string().trim().min(1, 'Nội dung thẻ không được để trống.').max(20000),
 });
@@ -53,6 +61,12 @@ const createReportBody = z.strictObject({
 });
 
 module.exports = {
+  noteParams: z.strictObject({ noteId: z.uuid() }),
+  notebookBody: z.strictObject({
+    noteId: z.uuid().nullish(),
+    visibility: z.enum(['private', 'room', 'ai']).default('private'),
+    previousId: z.uuid().optional(),
+  }),
   spaceParams,
   memberParams,
   sessionParams,
@@ -61,6 +75,7 @@ module.exports = {
   updateSpaceBody,
   joinSpaceBody,
   createSessionBody,
+  updateSessionBody,
   updateMasterBody,
   createPostBody,
   createCommentBody,

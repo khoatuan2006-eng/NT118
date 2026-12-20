@@ -1,8 +1,12 @@
 package com.example.notecraft.ui.spaces
 
+import com.example.notecraft.ui.components.NcIcons
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,17 +15,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
@@ -34,7 +45,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -48,6 +58,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +92,7 @@ fun SpaceDetailScreen(
     var loading by remember { mutableStateOf(true) }
     var showCreateSession by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
 
     fun reload() {
@@ -98,6 +111,8 @@ fun SpaceDetailScreen(
     LaunchedEffect(spaceId) { reload() }
 
     val current = detail
+    val accent = spaceAccentColor(spaceId)
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -109,28 +124,59 @@ fun SpaceDetailScreen(
                     }
                 },
                 title = {
-                    Column {
-                        Text(
-                            current?.space?.name ?: "Phòng nhóm",
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         if (current != null) {
+                            InitialAvatar(name = current.space.name, seed = current.space.id, size = 32.dp)
+                        }
+                        Column {
                             Text(
-                                "${current.members.size} thành viên · ${current.sessions.size} buổi",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                current?.space?.name ?: "Phòng nhóm",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                            if (current != null) {
+                                Text(
+                                    "${current.members.size} thành viên · ${current.sessions.size} buổi",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showMembers = true }, enabled = current != null) {
-                        Icon(painterResource(R.drawable.ic_people), contentDescription = "Thành viên")
-                    }
                     IconButton(onClick = ::reload, enabled = !loading) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Làm mới")
+                    }
+                    if (current != null) {
+                        Box {
+                            IconButton(onClick = { showMoreMenu = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "Tùy chọn phòng")
+                            }
+                            DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Xem thành viên (${current.members.size})") },
+                                    onClick = { showMoreMenu = false; showMembers = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Sao chép mã mời (${current.space.joinCode})") },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        copyJoinCode(context, current.space.joinCode)
+                                        scope.launch { snackbar.showSnackbar("Đã sao chép mã ${current.space.joinCode}") }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Rời phòng", color = MaterialTheme.colorScheme.error) },
+                                    onClick = { showMoreMenu = false; confirmLeave = true },
+                                )
+                            }
+                        }
                     }
                 },
             )
@@ -150,42 +196,56 @@ fun SpaceDetailScreen(
             when {
                 loading && current == null -> LoadingState("Đang tải phòng")
                 current == null -> EmptyState(
-                    icon = painterResource(R.drawable.ic_people),
+                    icon = rememberVectorPainter(NcIcons.People),
                     title = "Không tải được phòng",
                     body = "Kiểm tra kết nối mạng hoặc bạn không còn trong phòng này.",
                     action = { FilledTonalButton(onClick = ::reload) { Text("Thử lại") } },
                 )
                 else -> {
+                    // Thanh thành viên & mời bạn gọn gàng (không đặt nút Rời phòng màu đỏ ở mặt tiền)
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = MaterialTheme.shapes.small,
-                            onClick = {
-                                copyJoinCode(context, current.space.joinCode)
-                                scope.launch { snackbar.showSnackbar("Đã sao chép mã ${current.space.joinCode}") }
-                            },
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { showMembers = true }
+                                .padding(vertical = 4.dp, horizontal = 2.dp),
                         ) {
+                            AvatarStack(
+                                items = current.members.map {
+                                    (it.displayName?.takeIf(String::isNotBlank) ?: it.email ?: "?") to it.uid
+                                },
+                                maxVisible = 4,
+                                size = 30.dp,
+                            )
                             Text(
-                                "Mã mời: ${current.space.joinCode}  (chạm để copy)",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                "${current.members.size} thành viên",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(onClick = { confirmLeave = true }) {
-                            Text("Rời phòng", color = MaterialTheme.colorScheme.error)
+                        FilledTonalButton(
+                            onClick = {
+                                shareSpaceInvite(context, current.space.name, current.space.joinCode)
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text("Mời bạn · ${current.space.joinCode}", style = MaterialTheme.typography.labelMedium)
                         }
                     }
 
                     if (current.sessions.isEmpty()) {
                         EmptyState(
-                            icon = painterResource(R.drawable.ic_notes_all),
+                            icon = rememberVectorPainter(NcIcons.Notes),
                             title = "Chưa có buổi học / cuộc họp",
-                            body = "Tạo buổi mới để cả nhóm thả thẻ ghi chú, ảnh chụp bảng và tổng hợp cuối buổi.",
+                            body = "Mỗi người ghi chép trong sổ cá nhân rồi chọn nội dung muốn chia sẻ với nhóm.",
                             action = {
                                 FilledTonalButton(onClick = { showCreateSession = true }) {
                                     Text("Tạo buổi đầu tiên")
@@ -193,6 +253,7 @@ fun SpaceDetailScreen(
                             },
                         )
                     } else {
+                        val (closedSessions, openSessions) = current.sessions.partition { it.isClosed }
                         LazyColumn(
                             contentPadding = PaddingValues(
                                 start = Spacing.lg,
@@ -202,8 +263,52 @@ fun SpaceDetailScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(Spacing.md),
                         ) {
-                            items(current.sessions, key = { it.id }) { session ->
-                                SessionCard(session = session, onClick = { onOpenSession(session.id) })
+                            if (openSessions.isNotEmpty()) {
+                                item(key = "hdr-open") {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF16A34A)),
+                                        )
+                                        Text(
+                                            "Đang diễn ra",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                items(openSessions, key = { it.id }) { session ->
+                                    OpenSessionHeroCard(
+                                        session = session,
+                                        accent = accent,
+                                        memberCount = current.members.size,
+                                        onClick = { onOpenSession(session.id) },
+                                    )
+                                }
+                            }
+
+                            if (closedSessions.isNotEmpty()) {
+                                item(key = "hdr-past") {
+                                    Text(
+                                        "Buổi trước (${closedSessions.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = if (openSessions.isNotEmpty()) Spacing.sm else 0.dp),
+                                    )
+                                }
+                                items(closedSessions, key = { it.id }) { session ->
+                                    PastSessionCard(
+                                        session = session,
+                                        onClick = { onOpenSession(session.id) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -232,17 +337,21 @@ fun SpaceDetailScreen(
     if (showMembers && current != null) {
         ModalBottomSheet(onDismissRequest = { showMembers = false }) {
             Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
-                Text("Thành viên (${current.members.size})", style = MaterialTheme.typography.titleMedium)
+                Text("Thành viên (${current.members.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(Spacing.sm))
                 current.members.forEach { m ->
+                    val name = m.displayName?.takeIf(String::isNotBlank) ?: m.email ?: "Thành viên"
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        InitialAvatar(name = name, seed = m.uid, size = 36.dp)
                         Column(Modifier.weight(1f)) {
                             Text(
-                                m.displayName?.takeIf(String::isNotBlank) ?: m.email ?: "Thành viên",
+                                name,
                                 style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -255,17 +364,11 @@ fun SpaceDetailScreen(
                             }
                         }
                         if (m.role == "host") {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = MaterialTheme.shapes.extraSmall,
-                            ) {
-                                Text(
-                                    "Chủ phòng",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
+                            StatusPill(
+                                text = "Chủ phòng",
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
                         } else if (current.myRole == "host") {
                             IconButton(onClick = {
                                 scope.launch {
@@ -292,7 +395,7 @@ fun SpaceDetailScreen(
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
             title = { Text("Rời khỏi phòng?") },
-            text = { Text("Bạn sẽ không còn xem được các buổi và thẻ ghi chú trong phòng này. Những bài bạn đã Fork về sổ riêng vẫn được giữ nguyên.") },
+            text = { Text("Bạn sẽ không còn xem được các buổi và ghi chú trong phòng này. Những bài bạn đã lưu về sổ riêng vẫn được giữ nguyên.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmLeave = false
@@ -312,44 +415,124 @@ fun SpaceDetailScreen(
 }
 
 @Composable
-private fun SessionCard(session: SessionSummary, onClick: () -> Unit) {
+private fun OpenSessionHeroCard(
+    session: SessionSummary,
+    accent: Color,
+    memberCount: Int,
+    onClick: () -> Unit,
+) {
     Card(
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
     ) {
-        Column(Modifier.padding(Spacing.lg)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            Modifier.padding(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     session.title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 if (session.hasMaster) {
-                    Spacer(Modifier.width(8.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = MaterialTheme.shapes.extraSmall,
-                    ) {
-                        Text(
-                            "Có bản chốt",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
+                    StatusPill(
+                        text = "Có bản chung",
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
                 }
             }
-            Spacer(Modifier.height(6.dp))
             Text(
-                "${session.postCount} thẻ ghi chú" + (session.updatedAt?.let { " · ${NoteText.formatTime(it)}" } ?: ""),
-                style = MaterialTheme.typography.labelMedium,
+                "${session.postCount} chia sẻ · $memberCount thành viên" +
+                    (session.updatedAt?.let { " · ${NoteText.formatTime(it)}" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Button(
+                onClick = onClick,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Tiếp tục ghi bài")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PastSessionCard(session: SessionSummary, onClick: () -> Unit) {
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (session.hasMaster) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = if (session.hasMaster) MaterialTheme.colorScheme.onSecondaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    session.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "${session.postCount} chia sẻ" + (session.updatedAt?.let { " · ${NoteText.formatTime(it)}" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (session.hasMaster) {
+                StatusPill(
+                    text = "Bản chung",
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            } else {
+                StatusPill(
+                    text = "Đã đóng",
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

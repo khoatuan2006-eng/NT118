@@ -6,7 +6,19 @@ test('Chỉ truyền Postgres, dịch vụ token và bộ kiểm tra Google vào
   const pool = { query() {} };
   const tokens = { verifyAccess() {} };
   const verifyGoogle = async () => ({});
-  const opts = buildAppOptions({ env: { trustProxy: false }, pool, tokens, verifyGoogle });
-  assert.deepEqual(Object.keys(opts).sort(), ['pgPool', 'tokens', 'trustProxy', 'verifyGoogle']);
+  const opts = buildAppOptions({
+    env: { trustProxy: false, adminEmails: ['admin@uit.edu.vn'], corsOrigins: ['http://localhost:5173'] },
+    pool,
+    tokens,
+    verifyGoogle,
+  });
+  assert.deepEqual(Object.keys(opts).sort(), [
+    'adminEmails',
+    'corsOrigins',
+    'pgPool',
+    'tokens',
+    'trustProxy',
+    'verifyGoogle',
+  ]);
   assert.equal(opts.pgPool, pool);
 });

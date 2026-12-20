@@ -124,6 +124,13 @@ interface BackendApi : AiApi {
     @GET("api/v1/sessions/{id}")
     suspend fun sessionDetail(@Header("Authorization") token: String, @Path("id") sessionId: String): SessionDetailResponse
 
+    @PATCH("api/v1/sessions/{id}")
+    suspend fun updateSession(
+        @Header("Authorization") token: String,
+        @Path("id") sessionId: String,
+        @Body body: UpdateSessionRequest,
+    ): SpaceSessionDto
+
     @PATCH("api/v1/sessions/{id}/master")
     suspend fun updateSessionMaster(
         @Header("Authorization") token: String,
@@ -134,18 +141,18 @@ interface BackendApi : AiApi {
     @POST("api/v1/sessions/{id}/fork-master")
     suspend fun forkSessionMaster(@Header("Authorization") token: String, @Path("id") sessionId: String): ForkResponse
 
-    @POST("api/v1/sessions/{id}/posts")
-    suspend fun createPost(
+    @GET("api/v1/notebook-links/{noteId}")
+    suspend fun notebookLinks(@Header("Authorization") token: String, @Path("noteId") noteId: String): NotebookLinks
+
+    @PUT("api/v1/sessions/{id}/notebook")
+    suspend fun setNotebook(
         @Header("Authorization") token: String,
         @Path("id") sessionId: String,
-        @Body body: CreatePostRequest,
-    ): SpacePostDto
+        @Body body: NotebookRequest,
+    ): NotebookResponse
 
     @DELETE("api/v1/posts/{id}")
     suspend fun deletePost(@Header("Authorization") token: String, @Path("id") postId: String): Response<Unit>
-
-    @POST("api/v1/posts/{id}/vote")
-    suspend fun toggleVote(@Header("Authorization") token: String, @Path("id") postId: String): VoteResponse
 
     @POST("api/v1/posts/{id}/fork")
     suspend fun forkPost(@Header("Authorization") token: String, @Path("id") postId: String): ForkResponse
@@ -190,6 +197,9 @@ interface BackendApi : AiApi {
 
     @GET("api/v1/agent/assigned")
     suspend fun agentAssigned(@Header("Authorization") token: String, @Query("noteId") noteId: String): AssignedTaskList
+
+    @GET("api/v1/agent/skills")
+    suspend fun agentSkills(@Header("Authorization") token: String): SystemSkillList
 }
 
 data class AgentRunRequest(
@@ -197,7 +207,18 @@ data class AgentRunRequest(
     val request: String,
     val noteIds: List<String>,
     val sessionId: String? = null,
+    val skillSlug: String? = null,
+    val skillPrompt: String? = null,
 )
+data class SystemSkillDto(
+    val id: String,
+    val slug: String,
+    val title: String,
+    val description: String,
+    val promptTemplate: String,
+    val targetAgent: String,
+)
+data class SystemSkillList(val skills: List<SystemSkillDto>)
 /** status: running | done | incomplete | failed. Chỉ GET /runs/{id} mới có [steps] và [output]. */
 data class AgentRun(
     val id: String, val agent: String, val status: String, val reason: String?,
@@ -235,6 +256,9 @@ data class StudyResult(
     val sessionMasters: List<SessionMasterProposal>? = null,
 )
 data class SessionMasterProposal(
+    val ideas: List<SessionIdea>? = null,
+    val readIds: List<String>? = null,
+    val readVersions: Map<String, String>? = null,
     val id: String,
     val sessionId: String,
     val masterMarkdown: String,
@@ -345,7 +369,17 @@ data class SyncResponse(
 
 // ----- Phòng học / Phòng họp (Spaces & Sessions) -----
 data class SpaceListResponse(val spaces: List<SpaceSummary>)
+data class OpenSession(val id: String, val title: String)
+data class SessionOption(val text: String, val sourceIds: List<String>)
+// -1 = explicitly unresolved, -2 = host correction, >= 0 = option index.
+data class SessionIdea(
+    val topic: String,
+    val options: List<SessionOption>,
+    val choice: Int = 0,
+    val custom: String? = null,
+)
 data class SpaceSummary(
+    val openSessions: List<OpenSession>? = null,
     val id: String,
     val name: String,
     val description: String,
@@ -376,6 +410,8 @@ data class SessionSummary(
     val postCount: Int,
     val hasMaster: Boolean,
     val masterUpdatedAt: Long?,
+    val isClosed: Boolean = false,
+    val closedAt: Long? = null,
     val createdAt: Long?,
     val updatedAt: Long?,
 )
@@ -386,40 +422,55 @@ data class SpaceDetailResponse(
     val sessions: List<SessionSummary>,
 )
 data class CreateSessionRequest(val title: String)
+data class UpdateSessionRequest(val isClosed: Boolean)
 
 data class SpaceSessionDto(
+    val review: List<SessionIdea>? = null,
     val id: String,
     val spaceId: String,
     val title: String,
     val masterMarkdown: String?,
     val masterUpdatedAt: Long?,
+    val isClosed: Boolean = false,
+    val closedAt: Long? = null,
     val createdAt: Long?,
     val updatedAt: Long?,
     val isArchived: Boolean,
     val isLocked: Boolean,
 )
+data class NotebookLink(val sessionId: String, val title: String, val spaceName: String, val visibility: String, val isClosed: Boolean)
+data class NotebookLinks(val links: List<NotebookLink>)
+data class SessionNotebook(val id: String, val noteId: String, val title: String, val visibility: String, val revision: String)
+data class NotebookRequest(val noteId: String?, val visibility: String, val previousId: String?)
+data class NotebookResponse(val notebook: SessionNotebook?)
 data class SpacePostDto(
+    val visibility: String? = null,
+    val revision: String? = null,
+    val sourceNoteId: String? = null,
     val id: String,
     val sessionId: String,
     val title: String,
     val content: String,
     val authorUid: String,
     val authorName: String,
-    val upvoteCount: Int,
-    val votedByMe: Boolean,
     val commentCount: Int,
     val createdAt: Long?,
     val updatedAt: Long?,
 )
 data class SessionDetailResponse(
+    val members: List<SpaceMemberDto>? = null,
+    val notebook: SessionNotebook? = null,
     val session: SpaceSessionDto,
     val spaceName: String,
     val myRole: String,
     val posts: List<SpacePostDto>,
 )
-data class UpdateMasterRequest(val masterMarkdown: String)
-data class CreatePostRequest(val title: String = "", val content: String)
-data class VoteResponse(val voted: Boolean, val upvoteCount: Int)
+data class UpdateMasterRequest(
+    val masterMarkdown: String,
+    val review: List<SessionIdea>? = null,
+    val readIds: List<String>? = null,
+    val readVersions: Map<String, String>? = null,
+)
 data class PostCommentDto(
     val id: String,
     val postId: String,

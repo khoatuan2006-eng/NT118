@@ -3,8 +3,12 @@ const limits = require('../config/limits');
 const { requireUser, limitRequests } = require('../middleware/access');
 const { validate, requireJson } = require('../middleware/validate');
 const { aiSchemas } = require('../schemas/ai.schema');
+const { logAiUsage } = require('../services/ai-logs.service');
 
-function aiRoutes(gemini, { tokens, perMinute = limits.ai.perUidPerMinute, perIp = limits.ai.perIp } = {}) {
+function aiRoutes(
+  gemini,
+  { db = null, tokens, perMinute = limits.ai.perUidPerMinute, perIp = limits.ai.perIp } = {},
+) {
   const routes = express.Router();
   const guards = [limitRequests(perIp)];
   if (!gemini.mock) {
@@ -17,9 +21,29 @@ function aiRoutes(gemini, { tokens, perMinute = limits.ai.perUidPerMinute, perIp
   const actions = require('../services/prompts');
   for (const [name, schema] of Object.entries(aiSchemas)) {
     routes.post('/' + name, guards, parse, requireJson, validate(schema), async (req, res) => {
+      const start = Date.now();
       const body = req.valid.body;
       const { prompt, output } = actions[name](body);
-      res.json({ [output]: await gemini.generate(prompt, body.history) });
+      try {
+        const result = await gemini.generate(prompt, body.history);
+        void logAiUsage(db, {
+          userUid: req.uid ?? null,
+          action: name,
+          model: gemini.model,
+          statusCode: 200,
+          latencyMs: Date.now() - start,
+        });
+        res.json({ [output]: result });
+      } catch (err) {
+        void logAiUsage(db, {
+          userUid: req.uid ?? null,
+          action: name,
+          model: gemini.model,
+          statusCode: err.status || 500,
+          latencyMs: Date.now() - start,
+        });
+        throw err;
+      }
     });
   }
 

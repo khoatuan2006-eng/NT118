@@ -35,6 +35,8 @@ class NoteRepository(
 
     suspend fun get(id: String): NoteEntity? = dao.getById(auth.uid, id)?.takeIf { it.userId == auth.uid }
 
+    fun observe(userId: String, id: String): Flow<NoteEntity?> = dao.observeNote(userId, id)
+
     fun observeTrash(uid: String) = dao.observeTrash(uid)
 
     suspend fun save(note: NoteEntity): NoteEntity {
@@ -68,6 +70,23 @@ class NoteRepository(
         }
         onChanged()
         return saved
+    }
+
+    /** Chỉ nối vào đúng phiên bản đã đối chiếu, kể cả khi đồng bộ đang chạy. */
+    suspend fun appendSessionIdeas(snapshot: NoteEntity, addition: String): Boolean {
+        val changed = db.withTransaction {
+            val current = dao.getById(snapshot.userId, snapshot.id) ?: return@withTransaction false
+            if (snapshot.userId != auth.uid || current.isDeleted || current.isPurged || current.isShared ||
+                current.content != snapshot.content || addition.isBlank()) return@withTransaction false
+            dao.upsert(current.copy(
+                content = current.content + "\n\n" + addition,
+                dirty = true,
+                updatedAt = maxOf(System.currentTimeMillis(), current.updatedAt + 1),
+            ))
+            true
+        }
+        if (changed) onChanged()
+        return changed
     }
 
     suspend fun delete(note: NoteEntity) = setTrashed(note, true)

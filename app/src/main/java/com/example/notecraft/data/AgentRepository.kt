@@ -77,23 +77,39 @@ class AgentRepository(
     }
 
     /** Yêu cầu mở cho điều phối viên: tự tìm ghi chú, chia việc cho các agent con. */
-    fun ask(request: String): Flow<AgentEvent> = flow {
+    fun ask(request: String, skillSlug: String? = null, skillPrompt: String? = null): Flow<AgentEvent> = flow {
         requireAccount()
         val session = client.connect()
-        val run = session.data { api, token -> api.startAgent(token, AgentRunRequest("dieu-phoi", request, emptyList())) }
+        val run = session.data { api, token ->
+            api.startAgent(
+                token,
+                AgentRunRequest("dieu-phoi", request, emptyList(), skillSlug = skillSlug, skillPrompt = skillPrompt),
+            )
+        }
         emit(AgentEvent.Started(run.id))
         follow(session, run.id)
     }.flowOn(Dispatchers.IO)
+
+    /** Lấy danh sách mẫu @Skill hệ thống do Web Admin cấu hình. */
+    suspend fun skills(): List<com.example.notecraft.data.remote.SystemSkillDto> {
+        if (auth.uid.isEmpty()) return emptyList()
+        return client.connect().data { api, token -> api.agentSkills(token) }.skills
+    }
 
     /** Gọi thư ký tổng hợp toàn bộ thẻ trong một buổi học / cuộc họp (tong-hop-buoi). */
     fun runSession(
         sessionId: String,
         request: String = "Tổng hợp buổi này thành bản chốt chuẩn và kiểm tra mâu thuẫn giữa các thẻ.",
+        skillSlug: String? = null,
+        skillPrompt: String? = null,
     ): Flow<AgentEvent> = flow {
         requireAccount()
         val session = client.connect()
         val run = session.data { api, token ->
-            api.startAgent(token, AgentRunRequest("tong-hop-buoi", request, emptyList(), sessionId))
+            api.startAgent(
+                token,
+                AgentRunRequest("tong-hop-buoi", request, emptyList(), sessionId, skillSlug, skillPrompt),
+            )
         }
         emit(AgentEvent.Started(run.id))
         follow(session, run.id)

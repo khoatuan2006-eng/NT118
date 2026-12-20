@@ -71,16 +71,10 @@ function syncRoutes({ db, tokens } = {}) {
              AND (p.owner_uid = n.owner_uid OR EXISTS (SELECT 1 FROM note_shares s
                     WHERE s.note_id = n.id AND s.user_uid = p.owner_uid AND s.revoked_at IS NULL)))
           OR EXISTS (
-            SELECT 1 FROM space_posts sp
+            SELECT 1 FROM session_sources sp
               JOIN space_sessions ss ON ss.id = sp.session_id
               JOIN space_members sm_me ON sm_me.space_id = ss.space_id AND sm_me.user_uid = $1
-              JOIN space_members sm_ow ON sm_ow.space_id = ss.space_id AND sm_ow.user_uid = p.owner_uid
-             WHERE sp.is_deleted = FALSE AND strpos(sp.content, $2) > 0)
-          OR EXISTS (
-            SELECT 1 FROM space_sessions ss
-              JOIN space_members sm_me ON sm_me.space_id = ss.space_id AND sm_me.user_uid = $1
-              JOIN space_members sm_ow ON sm_ow.space_id = ss.space_id AND sm_ow.user_uid = p.owner_uid
-             WHERE ss.master_markdown IS NOT NULL AND strpos(ss.master_markdown, $2) > 0))
+             WHERE sp.visibility IS DISTINCT FROM 'ai' AND sp.author_uid=p.owner_uid AND strpos(sp.content, $2) > 0))
         ORDER BY p.owner_uid = $1 DESC
         LIMIT 1`,
       [req.uid, name],
@@ -124,12 +118,27 @@ function syncRoutes({ db, tokens } = {}) {
     },
   );
 
+  // Bản ghi âm của chính mình, hoặc nằm trong ghi chú được chia sẻ, thẻ/bản chốt của phòng mình tham gia.
   router.get('/audio/:name', guard(limits.audio), async (req, res) => {
     const name = parseOrThrow(audioName, req.params.name);
-    const found = await db.query('SELECT bytes FROM audio_files WHERE owner_uid = $1 AND name = $2', [
-      req.uid,
-      name,
-    ]);
+    const found = await db.query(
+      `SELECT a.bytes FROM audio_files a
+        WHERE a.name = $2 AND (a.owner_uid = $1 OR EXISTS (
+          SELECT 1 FROM notes n
+           WHERE n.is_deleted = FALSE AND strpos(n.content, $2) > 0
+             AND (n.owner_uid = $1 OR EXISTS (SELECT 1 FROM note_shares s
+                    WHERE s.note_id = n.id AND s.user_uid = $1 AND s.revoked_at IS NULL))
+             AND (a.owner_uid = n.owner_uid OR EXISTS (SELECT 1 FROM note_shares s
+                    WHERE s.note_id = n.id AND s.user_uid = a.owner_uid AND s.revoked_at IS NULL)))
+          OR EXISTS (
+            SELECT 1 FROM session_sources sp
+              JOIN space_sessions ss ON ss.id = sp.session_id
+              JOIN space_members sm_me ON sm_me.space_id = ss.space_id AND sm_me.user_uid = $1
+             WHERE sp.visibility IS DISTINCT FROM 'ai' AND sp.author_uid=a.owner_uid AND strpos(sp.content, $2) > 0))
+        ORDER BY a.owner_uid = $1 DESC
+        LIMIT 1`,
+      [req.uid, name],
+    );
     if (!found.rowCount) throw new ApiError(404, 'AUDIO_MISSING', 'Chưa có bản ghi âm này trên máy chủ.');
     res
       .set('Cache-Control', 'private, max-age=31536000, immutable')

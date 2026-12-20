@@ -20,6 +20,9 @@ const envSchema = z.object({
   DB_SSL: boolFromEnv(false),
   // Web client ID (OAuth) dùng làm audience khi kiểm tra Google ID token; nhiều ID cách nhau bởi dấu phẩy.
   GOOGLE_CLIENT_IDS: z.string().trim().default(''),
+  // Email admin (cách nhau dấu phẩy) và danh sách origin CORS cho Web Admin
+  ADMIN_EMAILS: z.string().trim().default(''),
+  CORS_ORIGINS: z.string().trim().default(''),
   // Khóa ký access token. Tạo bằng: node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
   JWT_SECRET: z.string().trim().default(''),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(900),
@@ -69,6 +72,12 @@ function loadEnv(source = process.env) {
     dbSsl: data.DB_SSL,
     googleClientIds: data.GOOGLE_CLIENT_IDS.split(',')
       .map((id) => id.trim())
+      .filter(Boolean),
+    adminEmails: data.ADMIN_EMAILS.split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+    corsOrigins: data.CORS_ORIGINS.split(',')
+      .map((o) => o.trim().replace(/\/+$/, ''))
       .filter(Boolean),
     jwtSecret: data.JWT_SECRET || null,
     accessTtlSeconds: data.ACCESS_TOKEN_TTL_SECONDS,

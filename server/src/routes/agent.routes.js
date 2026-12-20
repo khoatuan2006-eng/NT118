@@ -13,6 +13,8 @@ const runBody = z.strictObject({
   request: z.string().trim().min(1).max(2000),
   noteIds: z.array(z.uuid()).max(10).default([]),
   sessionId: z.uuid().optional(),
+  skillSlug: z.string().trim().min(1).max(64).optional(),
+  skillPrompt: z.string().trim().min(1).max(2000).optional(),
 });
 const idParams = z.strictObject({ id: z.uuid() });
 const listQuery = z.strictObject({ limit: z.coerce.number().int().min(1).max(50).default(20) });
@@ -52,6 +54,20 @@ function agentRoutes(gemini, { db, tokens, executor } = {}) {
   const startGuard = [...auth, limitRequests(limits.agent.perUidPerMinute, (req) => req.uid)];
   const readGuard = [...auth, limitRequests(limits.rest.perUidPerMinute, (req) => req.uid)];
 
+  async function assertSessionHost(uid, sessionId) {
+    if (!sessionId) throw new ApiError(400, 'SESSION_REQUIRED', 'Cần chọn buổi để tổng hợp.');
+    const { rows } = await db.query(
+      `SELECT sm.role FROM space_sessions ss
+         JOIN space_members sm ON sm.space_id = ss.space_id AND sm.user_uid = $1
+        WHERE ss.id = $2`,
+      [uid, sessionId],
+    );
+    if (!rows.length) throw new ApiError(404, 'SESSION_NOT_FOUND', 'Không tìm thấy buổi học / họp.');
+    if (rows[0].role !== 'host') {
+      throw new ApiError(403, 'HOST_ONLY', 'Chỉ chủ phòng mới gọi được Thư ký tổng hợp buổi.');
+    }
+  }
+
   router.post(
     '/runs',
     startGuard,
@@ -59,6 +75,9 @@ function agentRoutes(gemini, { db, tokens, executor } = {}) {
     requireJson,
     validate(runBody),
     async (req, res) => {
+      if (AGENTS[req.valid.body.agent].sessionHostOnly) {
+        await assertSessionHost(req.uid, req.valid.body.sessionId);
+      }
       const run = await runs.start(req.uid, req.valid.body);
       res.status(202).location(`${req.baseUrl}/runs/${run.id}`).json(run);
     },
@@ -146,6 +165,16 @@ function agentRoutes(gemini, { db, tokens, executor } = {}) {
 
   router.get('/assigned', readGuard, validate(assignedQuery, 'query'), async (req, res) => {
     res.json(await store.assignedTasks(db, req.uid, req.valid.query.noteId));
+  });
+
+  router.get('/skills', readGuard, async (req, res) => {
+    const found = await db.query(
+      `SELECT id, slug, title, description, prompt_template AS "promptTemplate", target_agent AS "targetAgent"
+         FROM system_skills
+        WHERE is_active = TRUE
+        ORDER BY title ASC`,
+    );
+    res.json({ skills: found.rows });
   });
 
   return router;

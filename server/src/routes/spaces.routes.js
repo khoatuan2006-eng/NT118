@@ -17,6 +17,7 @@ const spaces = require('../services/spaces.service');
  * - DELETE /api/v1/spaces/:spaceId/members/:userUid  (userUid = "me": tự rời)
  * - POST   /api/v1/spaces/:spaceId/sessions
  * - GET    /api/v1/sessions/:sessionId
+ * - PATCH  /api/v1/sessions/:sessionId
  * - PATCH  /api/v1/sessions/:sessionId/master
  * - POST   /api/v1/sessions/:sessionId/fork-master
  * - POST   /api/v1/sessions/:sessionId/posts
@@ -65,9 +66,16 @@ function spacesRoutes({ db, tokens } = {}) {
     res.json(await spaces.getSpace(db, req.uid, req.valid.params.spaceId));
   });
 
-  router.patch('/spaces/:spaceId', guard, spaceId, json, validate(schemas.updateSpaceBody), async (req, res) => {
-    res.json(await tx((c) => spaces.updateSpace(c, req.uid, req.valid.params.spaceId, req.valid.body)));
-  });
+  router.patch(
+    '/spaces/:spaceId',
+    guard,
+    spaceId,
+    json,
+    validate(schemas.updateSpaceBody),
+    async (req, res) => {
+      res.json(await tx((c) => spaces.updateSpace(c, req.uid, req.valid.params.spaceId, req.valid.body)));
+    },
+  );
 
   router.delete('/spaces/:spaceId/members/:userUid', guard, memberParams, async (req, res) => {
     const { spaceId: id, userUid } = req.valid.params;
@@ -83,7 +91,9 @@ function spacesRoutes({ db, tokens } = {}) {
     json,
     validate(schemas.createSessionBody),
     async (req, res) => {
-      const session = await tx((c) => spaces.createSession(c, req.uid, req.valid.params.spaceId, req.valid.body));
+      const session = await tx((c) =>
+        spaces.createSession(c, req.uid, req.valid.params.spaceId, req.valid.body),
+      );
       res.status(201).json(session);
     },
   );
@@ -93,19 +103,47 @@ function spacesRoutes({ db, tokens } = {}) {
   });
 
   router.patch(
+    '/sessions/:sessionId',
+    guard,
+    sessionId,
+    json,
+    validate(schemas.updateSessionBody),
+    async (req, res) => {
+      res.json(await tx((c) => spaces.updateSession(c, req.uid, req.valid.params.sessionId, req.valid.body)));
+    },
+  );
+
+  router.patch(
     '/sessions/:sessionId/master',
     guard,
     sessionId,
     json,
     validate(schemas.updateMasterBody),
     async (req, res) => {
-      res.json(await tx((c) => spaces.updateSessionMaster(c, req.uid, req.valid.params.sessionId, req.valid.body)));
+      res.json(
+        await tx((c) => spaces.updateSessionMaster(c, req.uid, req.valid.params.sessionId, req.valid.body)),
+      );
     },
   );
 
   router.post('/sessions/:sessionId/fork-master', guard, sessionId, async (req, res) => {
     res.status(201).json(await tx((c) => spaces.forkSessionMaster(c, req.uid, req.valid.params.sessionId)));
   });
+
+  router.get('/notebook-links/:noteId', guard, validate(schemas.noteParams, 'params'), async (req, res) => {
+    res.json(await spaces.noteSessions(db, req.uid, req.valid.params.noteId));
+  });
+
+  router.put(
+    '/sessions/:sessionId/notebook',
+    guard,
+    sessionId,
+    json,
+    validate(schemas.notebookBody),
+    async (req, res) => {
+      res.json(await tx((c) => spaces.setNotebook(c, req.uid, req.valid.params.sessionId, req.valid.body)));
+    },
+  );
 
   // ----- Thẻ ghi chú -----
   router.post(
@@ -144,7 +182,9 @@ function spacesRoutes({ db, tokens } = {}) {
     json,
     validate(schemas.createCommentBody),
     async (req, res) => {
-      const comment = await tx((c) => spaces.createComment(c, req.uid, req.valid.params.postId, req.valid.body));
+      const comment = await tx((c) =>
+        spaces.createComment(c, req.uid, req.valid.params.postId, req.valid.body),
+      );
       res.status(201).json(comment);
     },
   );

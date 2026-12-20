@@ -1,5 +1,7 @@
 package com.example.notecraft.ui.editor
 
+import com.example.notecraft.ui.components.NcIcons
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import com.example.notecraft.util.TrashPolicy
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.notecraft.ui.preview.PreviewData
@@ -79,7 +81,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.Modifier
@@ -135,6 +139,18 @@ fun NoteEditorScreen(
     var categoryDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
+    var showSendToSession by remember { mutableStateOf(false) }
+    var linked by remember(vm) { mutableStateOf(emptyList<com.example.notecraft.data.remote.NotebookLink>()) }
+    LaunchedEffect(vm.currentNoteId, showSendToSession) {
+        val id = vm.currentNoteId
+        if (vm.canShare && id != null && !showSendToSession) {
+            runCatching { container.spaces.notebookLinks(id) }.onSuccess { linked = it }
+        }
+    }
+    fun prepareContribution() {
+        vm.saveThen { if (it != null) showSendToSession = true }
+    }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     // Ghi chú chỉ được xem: luôn ở chế độ Xem.
@@ -227,9 +243,15 @@ fun NoteEditorScreen(
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             if (vm.canShare) DropdownMenuItem(
                                 text = { Text("Chia sẻ") },
-                                leadingIcon = { Icon(painterResource(R.drawable.ic_people), null) },
+                                leadingIcon = { Icon(rememberVectorPainter(NcIcons.People), null) },
                                 enabled = vm.loaded,
                                 onClick = { menuOpen = false; vm.openSharing() },
+                            )
+                            if (vm.canShare) DropdownMenuItem(
+                                text = { Text("Liên kết với buổi…") },
+                                leadingIcon = { Icon(rememberVectorPainter(NcIcons.People), null) },
+                                enabled = vm.loaded && vm.content.text.isNotBlank(),
+                                onClick = { menuOpen = false; prepareContribution() },
                             )
                             if (vm.canUseAgent) AgentKind.entries.forEach { kind ->
                                 DropdownMenuItem(
@@ -346,6 +368,22 @@ fun NoteEditorScreen(
                         color = folder?.color ?: 0,
                         onClick = { categoryDialog = true },
                     )
+                }
+                if (vm.canShare && vm.loaded && (linked.isNotEmpty() || vm.content.text.isNotBlank())) {
+                    item {
+                        androidx.compose.material3.AssistChip(
+                            onClick = { prepareContribution() },
+                            shape = MaterialTheme.shapes.small,
+                            label = { Text(com.example.notecraft.ui.spaces.notebookLabel(linked), style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = {
+                                Icon(
+                                    rememberVectorPainter(NcIcons.People),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                        )
+                    }
                 }
                 vm.reminderAt?.let { at ->
                     item {
@@ -522,6 +560,19 @@ fun NoteEditorScreen(
             },
         )
     }
+
+    if (showSendToSession) {
+        com.example.notecraft.ui.spaces.SendToSessionSheet(
+            noteTitle = vm.title,
+            linked = linked,
+            sourceNoteId = vm.currentNoteId,
+            onDismiss = { showSendToSession = false },
+            onSent = { sessionTitle ->
+                showSendToSession = false
+                scope.launch { snackbar.showSnackbar("Đã liên kết riêng tư với \"$sessionTitle\"") }
+            },
+        )
+    }
 }
 
 /** Dải chia sẻ: ai chia sẻ / đang chia sẻ cho bao nhiêu người, kèm nút nhận bản mới nhất. */
@@ -534,7 +585,7 @@ private fun SharedBanner(text: String, refreshing: Boolean, onRefresh: () -> Uni
     ) {
         Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (actionLabel == null) {
-                Icon(painterResource(R.drawable.ic_people), null, tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                Icon(rememberVectorPainter(NcIcons.People), null, tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
             }
@@ -615,7 +666,7 @@ private fun EditorFolderChip(folder: String, color: Int, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painterResource(if (blank) R.drawable.ic_folder_add else R.drawable.ic_folder),
+                rememberVectorPainter(if (blank) NcIcons.FolderAdd else NcIcons.Folder),
                 contentDescription = null,
                 tint = if (blank) MaterialTheme.colorScheme.onSurfaceVariant else tone.content,
                 modifier = Modifier.size(16.dp),
@@ -654,28 +705,28 @@ private fun EditorToolbar(
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Tool(R.drawable.ic_note_undo, "Hoàn tác", enabled = vm.canUndo) { vm.navigateHistory(false) }
-                Tool(R.drawable.ic_note_redo, "Làm lại", enabled = vm.canRedo) { vm.navigateHistory(true) }
+                Tool(NcIcons.Undo, "Hoàn tác", enabled = vm.canUndo) { vm.navigateHistory(false) }
+                Tool(NcIcons.Redo, "Làm lại", enabled = vm.canRedo) { vm.navigateHistory(true) }
                 ToolDivider()
-                Tool(R.drawable.ic_formula, "Công thức toán", highlight = true, onClick = onInsertFormula)
-                Tool(R.drawable.ic_note_camera, "Chụp ảnh", onClick = onCapture)
-                Tool(R.drawable.ic_note_diagram, "Sơ đồ", onClick = onDiagram)
+                Tool(NcIcons.Formula, "Công thức toán", highlight = true, onClick = onInsertFormula)
+                Tool(NcIcons.Camera, "Chụp ảnh", onClick = onCapture)
+                Tool(NcIcons.Diagram, "Sơ đồ", onClick = onDiagram)
                 VoiceInput(enabled = vm.loaded, onInsert = vm::insertSpeech)
                 VoiceRecorder(enabled = vm.loaded, owner = vm.owner, onInsert = vm::attachAudio)
                 ToolDivider()
-                Tool(R.drawable.ic_fmt_title, "Tiêu đề", onClick = vm::heading)
-                Tool(R.drawable.ic_fmt_bold, "In đậm", onClick = vm::bold)
-                Tool(R.drawable.ic_fmt_italic, "In nghiêng", onClick = vm::italic)
-                Tool(R.drawable.ic_fmt_strike, "Gạch ngang", onClick = vm::strike)
-                Tool(R.drawable.ic_fmt_link, "Liên kết", onClick = vm::link)
+                Tool(NcIcons.Heading, "Tiêu đề", onClick = vm::heading)
+                Tool(NcIcons.Bold, "In đậm", onClick = vm::bold)
+                Tool(NcIcons.Italic, "In nghiêng", onClick = vm::italic)
+                Tool(NcIcons.Strike, "Gạch ngang", onClick = vm::strike)
+                Tool(NcIcons.Link, "Liên kết", onClick = vm::link)
                 ToolDivider()
-                Tool(R.drawable.ic_fmt_bullet, "Danh sách chấm", onClick = vm::bullet)
-                Tool(R.drawable.ic_fmt_numbered, "Danh sách số", onClick = vm::numbered)
-                Tool(R.drawable.ic_fmt_checklist, "Việc cần làm", onClick = vm::checklist)
-                Tool(R.drawable.ic_fmt_quote, "Trích dẫn", onClick = vm::quote)
-                Tool(R.drawable.ic_fmt_code, "Mã", onClick = vm::code)
-                Tool(R.drawable.ic_fmt_table, "Bảng", onClick = vm::table)
-                Tool(R.drawable.ic_fmt_divider, "Đường kẻ", onClick = vm::divider)
+                Tool(NcIcons.Bullet, "Danh sách chấm", onClick = vm::bullet)
+                Tool(NcIcons.Numbered, "Danh sách số", onClick = vm::numbered)
+                Tool(NcIcons.Checklist, "Việc cần làm", onClick = vm::checklist)
+                Tool(NcIcons.Quote, "Trích dẫn", onClick = vm::quote)
+                Tool(NcIcons.Code, "Mã", onClick = vm::code)
+                Tool(NcIcons.Table, "Bảng", onClick = vm::table)
+                Tool(NcIcons.Divider, "Đường kẻ", onClick = vm::divider)
             }
         }
     }
@@ -684,7 +735,7 @@ private fun EditorToolbar(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Tool(
-    icon: Int,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     enabled: Boolean = true,
     highlight: Boolean = false,
@@ -703,10 +754,10 @@ private fun Tool(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.primary,
                 ),
-            ) { Icon(painterResource(icon), label, Modifier.size(22.dp)) }
+            ) { Icon(icon, label, Modifier.size(22.dp)) }
         } else {
             IconButton(onClick = onClick, enabled = enabled) {
-                Icon(painterResource(icon), label, Modifier.size(22.dp),
+                Icon(icon, label, Modifier.size(22.dp),
                     tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
             }
         }
@@ -750,11 +801,11 @@ private fun EditorFolderChipPreview() = PreviewSurface {
 @Composable
 private fun ToolPreview() = PreviewSurface {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Tool(R.drawable.ic_note_undo, "Hoàn tác", enabled = false) {}
-        Tool(R.drawable.ic_formula, "Công thức toán", highlight = true) {}
-        Tool(R.drawable.ic_fmt_bold, "In đậm") {}
+        Tool(NcIcons.Undo, "Hoàn tác", enabled = false) {}
+        Tool(NcIcons.Formula, "Công thức toán", highlight = true) {}
+        Tool(NcIcons.Bold, "In đậm") {}
         ToolDivider()
-        Tool(R.drawable.ic_fmt_checklist, "Việc cần làm") {}
+        Tool(NcIcons.Checklist, "Việc cần làm") {}
     }
 }
 

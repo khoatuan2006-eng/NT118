@@ -1,5 +1,7 @@
 package com.example.notecraft.ui.notes
 
+import com.example.notecraft.ui.components.NcIcons
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.notecraft.ui.preview.PreviewData
 import com.example.notecraft.ui.preview.PreviewSurface
@@ -161,7 +163,7 @@ fun NoteListScreen(
     var creatingFolder by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf<NoteEntity?>(null) }
 
-    if (showAsk) com.example.notecraft.ui.agent.AgentAskSheet(askVm, onClose = { showAsk = false })
+    if (showAsk) com.example.notecraft.ui.agent.AgentAskSheet(askVm, onClose = { showAsk = false }, onOpenNote = onOpenNote)
     androidx.compose.runtime.LaunchedEffect(askVm.message) {
         askVm.message?.let { snackbar.showSnackbar(it); askVm.message = null }
     }
@@ -269,7 +271,7 @@ fun NoteListScreen(
                             AssistantButton(onClick = onChat)
                             IconButton(onClick = { isGrid = !isGrid }) {
                                 Icon(
-                                    painterResource(if (isGrid) R.drawable.ic_view_list else R.drawable.ic_view_grid),
+                                    rememberVectorPainter(if (isGrid) NcIcons.ViewList else NcIcons.ViewGrid),
                                     contentDescription = if (isGrid) "Xem dạng danh sách" else "Xem dạng lưới",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -285,7 +287,7 @@ fun NoteListScreen(
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Nhập file .md") },
-                                        leadingIcon = { Icon(painterResource(R.drawable.ic_upload_file), null) },
+                                        leadingIcon = { Icon(rememberVectorPainter(NcIcons.UploadFile), null) },
                                         onClick = {
                                             menuOpen = false
                                             importLauncher.launch(arrayOf("text/*", "application/octet-stream"))
@@ -293,7 +295,7 @@ fun NoteListScreen(
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Quản lý thư mục") },
-                                        leadingIcon = { Icon(painterResource(R.drawable.ic_folder), null) },
+                                        leadingIcon = { Icon(rememberVectorPainter(NcIcons.Folder), null) },
                                         onClick = { menuOpen = false; showFolders = true },
                                     )
                                     DropdownMenuItem(
@@ -322,12 +324,39 @@ fun NoteListScreen(
             Column(Modifier.padding(padding).fillMaxSize()) {
                 SearchField(query, onChange = { vm.query.value = it })
 
-                if (folders.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    item(key = "spaces-entry") {
+                        androidx.compose.material3.AssistChip(
+                            onClick = onSpaces,
+                            shape = MaterialTheme.shapes.small,
+                            colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                leadingIconContentColor = MaterialTheme.colorScheme.primary,
+                            ),
+                            border = null,
+                            leadingIcon = {
+                                Icon(
+                                    rememberVectorPainter(NcIcons.People),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            label = {
+                                Text(
+                                    "Phòng nhóm",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            },
+                        )
+                    }
+                    if (folders.isNotEmpty()) {
+                        item(key = "all-folders") {
                             FolderFilterChip("Tất cả", null, selected = category == null) { vm.category.value = null }
                         }
                         items(folders, key = { it.id }) { folder ->
@@ -343,7 +372,7 @@ fun NoteListScreen(
                     loadedNotes == null -> LoadingState("Đang tải ghi chú")
                     notes.isEmpty() && showingShared && query.isBlank() -> PullableEmpty {
                         EmptyState(
-                            icon = painterResource(R.drawable.ic_people),
+                            icon = rememberVectorPainter(NcIcons.People),
                             title = "Chưa có ghi chú nào được chia sẻ",
                             body = "Khi ai đó chia sẻ ghi chú cho email của bạn, kéo xuống để cập nhật.",
                         )
@@ -500,7 +529,7 @@ private fun DrawerContent(
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Row(Modifier.padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(12.dp)) {
-                Icon(painterResource(R.drawable.ic_notification), null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(8.dp).size(22.dp))
+                Icon(rememberVectorPainter(NcIcons.Reminder), null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(8.dp).size(22.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column {
@@ -512,7 +541,7 @@ private fun DrawerContent(
 
         NavigationDrawerItem(
             label = { Text("Tất cả ghi chú") },
-            icon = { Icon(painterResource(R.drawable.ic_notes_all), null) },
+            icon = { Icon(rememberVectorPainter(NcIcons.Notes), null) },
             badge = { Text("$total", style = MaterialTheme.typography.labelMedium) },
             selected = selected == null,
             onClick = onAll,
@@ -521,7 +550,7 @@ private fun DrawerContent(
         )
         if (sharedCount > 0 || selected == SHARED_FILTER) NavigationDrawerItem(
             label = { Text("Được chia sẻ với tôi") },
-            icon = { Icon(painterResource(R.drawable.ic_people), null) },
+            icon = { Icon(rememberVectorPainter(NcIcons.People), null) },
             badge = { Text("$sharedCount", style = MaterialTheme.typography.labelMedium) },
             selected = selected == SHARED_FILTER,
             onClick = onShared,
@@ -530,7 +559,7 @@ private fun DrawerContent(
         )
         NavigationDrawerItem(
             label = { Text("Phòng nhóm") },
-            icon = { Icon(painterResource(R.drawable.ic_people), null) },
+            icon = { Icon(rememberVectorPainter(NcIcons.People), null) },
             selected = false,
             onClick = onSpaces,
             colors = itemColors,
@@ -561,7 +590,7 @@ private fun DrawerContent(
             Text("Thư mục", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Text("${folders.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             IconButton(onClick = onNewFolder) {
-                Icon(painterResource(R.drawable.ic_folder_add), "Thư mục mới", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Icon(rememberVectorPainter(NcIcons.FolderAdd), "Thư mục mới", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             }
         }
         AnimatedVisibility(expanded) {
@@ -738,7 +767,7 @@ private fun NoteCard(
                 ) {
                     if (note.isShared) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(painterResource(R.drawable.ic_people), contentDescription = null,
+                            Icon(rememberVectorPainter(NcIcons.People), contentDescription = null,
                                 tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(3.dp))
                             Text(
@@ -781,7 +810,7 @@ private fun NoteCard(
             )
             DropdownMenuItem(
                 text = { Text("Chuyển vào thư mục…") },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_folder), null) },
+                leadingIcon = { Icon(rememberVectorPainter(NcIcons.Folder), null) },
                 onClick = { menuOpen = false; onMove() },
             )
             DropdownMenuItem(
@@ -811,8 +840,8 @@ private fun NotesEmptyState(searching: Boolean, folder: String?, onNew: () -> Un
     EmptyState(
         icon = when {
             searching -> rememberSearchIcon()
-            folder != null -> painterResource(R.drawable.ic_folder_open)
-            else -> painterResource(R.drawable.ic_notes_all)
+            folder != null -> rememberVectorPainter(NcIcons.FolderOpen)
+            else -> rememberVectorPainter(NcIcons.Notes)
         },
         title = when {
             searching -> "Không tìm thấy ghi chú phù hợp"

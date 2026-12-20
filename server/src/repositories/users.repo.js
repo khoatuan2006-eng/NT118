@@ -1,22 +1,27 @@
 async function upsertUser(
   db,
   { uid, provider = 'google', email = null, displayName = null, photoUrl = null },
+  { adminEmails = [] } = {},
 ) {
+  const isAdminEmail = Boolean(email && adminEmails.includes(String(email).trim().toLowerCase()));
   const res = await db.query(
-    `INSERT INTO users (uid, provider, email, display_name, photo_url, last_login_at)
-     VALUES ($1, $5, $2, $3, $4, NOW())
+    `INSERT INTO users (uid, provider, email, display_name, photo_url, role, last_login_at)
+     VALUES ($1, $5, $2, $3, $4, CASE WHEN $6 THEN 'admin' ELSE 'user' END, NOW())
      ON CONFLICT (uid) DO UPDATE SET
        email = COALESCE(EXCLUDED.email, users.email),
        display_name = COALESCE(users.display_name, EXCLUDED.display_name), -- giữ tên người dùng đã tự đặt
        photo_url = COALESCE(EXCLUDED.photo_url, users.photo_url),
+       role = CASE WHEN $6 THEN 'admin' ELSE users.role END,
        last_login_at = NOW()
      RETURNING uid,
                email,
                display_name AS "displayName",
                photo_url AS "photoUrl",
+               role,
+               is_locked AS "isLocked",
                created_at AS "createdAt",
                last_login_at AS "lastLoginAt"`,
-    [uid, email, displayName, photoUrl, provider],
+    [uid, email, displayName, photoUrl, provider, isAdminEmail],
   );
   return res.rows[0];
 }

@@ -22,6 +22,7 @@ function authRoutes({
   db,
   tokens,
   verifyGoogle,
+  adminEmails = [],
   perIp = limits.auth.perIp,
   perMinute = limits.auth.perUidPerMinute,
 } = {}) {
@@ -59,7 +60,10 @@ function authRoutes({
       if (!verifyGoogle)
         throw new ApiError(503, 'AUTH_UNAVAILABLE', 'Máy chủ chưa cấu hình GOOGLE_CLIENT_IDS.');
       const identity = await verifyGoogle(req.valid.body.idToken);
-      const user = await usersRepo.upsertUser(db, identity);
+      const user = await usersRepo.upsertUser(db, identity, { adminEmails });
+      if (user.isLocked) {
+        throw new ApiError(403, 'ACCOUNT_LOCKED', 'Tài khoản đã bị tạm khóa bởi quản trị viên.');
+      }
       const session = await issue(user.uid, req.valid.body.deviceName ?? null);
       res.json({ ...session, user, latestSyncSeq: await usersRepo.getLatestSyncSeq(db, user.uid) });
     },

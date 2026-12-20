@@ -12,13 +12,19 @@ object NoteText {
     private val symbols = Regex("[#>*_`~]")
     // Khối $$...$$ hoặc $...$ trên một dòng: giữ nguyên bên trong (_ và * là cú pháp LaTeX, không phải Markdown).
     private val math = Regex("""\$\$[\s\S]*?\$\$|\$[^$\n]+\$""")
+    // Rút gọn link nội bộ [nhãn](audio/...) và ![nhãn](photos/...) trên thẻ danh sách.
+    private val mediaLink = Regex("""!?\[([^\]]*)]\((?:audio|photos)/[^)]+\)""")
     private val badFileChars = Regex("""[\\/:*?"<>|]""")
 
     fun displayTitle(title: String): String = title.ifBlank { "(Không có tiêu đề)" }
 
-    /** Đoạn xem trước ở danh sách: bỏ ký hiệu Markdown, giữ nguyên LaTeX. */
+    /** Đoạn xem trước ở danh sách: bỏ ký hiệu Markdown, rút gọn link ảnh/ghi âm, giữ nguyên LaTeX. */
     fun snippet(markdown: String, max: Int = 160): String =
-        stripOutsideMath(markdown.replace(listMarker, ""))
+        stripOutsideMath(
+            markdown
+                .replace(mediaLink) { it.groupValues[1] }
+                .replace(listMarker, ""),
+        )
             .replace("$$", "")
             .lines()
             .map { it.trim() }
