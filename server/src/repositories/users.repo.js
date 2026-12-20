@@ -14,11 +14,30 @@ async function upsertUser(
                email,
                display_name AS "displayName",
                photo_url AS "photoUrl",
+               role,
+               is_locked AS "isLocked",
                created_at AS "createdAt",
                last_login_at AS "lastLoginAt"`,
     [uid, email, displayName, photoUrl, provider],
   );
   return res.rows[0];
+}
+
+/** Email nằm trong ADMIN_EMAILS thì nâng lên admin (chỉ nâng, không bao giờ hạ quyền). */
+async function promoteIfAdminEmail(db, user, adminEmails = []) {
+  const email = user.email?.toLowerCase();
+  if (user.role === 'admin' || !email || !adminEmails.some((e) => e.toLowerCase() === email)) return user;
+  await db.query(`UPDATE users SET role = 'admin' WHERE uid = $1`, [user.uid]);
+  return { ...user, role: 'admin' };
+}
+
+/** Tài khoản sở hữu refresh token này có đang bị khóa không (null nếu không tìm thấy phiên). */
+async function isLockedByRefreshHash(db, refreshHash) {
+  const res = await db.query(
+    `SELECT u.is_locked FROM sessions s JOIN users u ON u.uid = s.owner_uid WHERE s.refresh_hash = $1`,
+    [refreshHash],
+  );
+  return res.rows[0]?.is_locked ?? null;
 }
 
 async function getLatestSyncSeq(db, uid) {
@@ -39,6 +58,7 @@ async function getUserWithStats(db, uid) {
        u.email,
        u.display_name AS "displayName",
        u.photo_url AS "photoUrl",
+       u.role,
        u.created_at AS "createdAt",
        u.last_login_at AS "lastLoginAt",
        (SELECT COUNT(*)::int FROM notes WHERE owner_uid = u.uid AND is_deleted = FALSE AND is_purged = FALSE) AS "activeNotes",
@@ -55,6 +75,7 @@ async function getUserWithStats(db, uid) {
     email: row.email,
     displayName: row.displayName,
     photoUrl: row.photoUrl,
+    role: row.role,
     createdAt: row.createdAt,
     lastLoginAt: row.lastLoginAt,
     stats: {
@@ -70,4 +91,11 @@ async function updateDisplayName(db, uid, displayName) {
   await db.query('UPDATE users SET display_name = $2 WHERE uid = $1', [uid, displayName]);
 }
 
-module.exports = { upsertUser, getLatestSyncSeq, getUserWithStats, updateDisplayName };
+module.exports = {
+  upsertUser,
+  promoteIfAdminEmail,
+  isLockedByRefreshHash,
+  getLatestSyncSeq,
+  getUserWithStats,
+  updateDisplayName,
+};

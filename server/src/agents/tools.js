@@ -148,7 +148,7 @@ async function noteMembers(db, uid, noteId) {
          SELECT s2.user_uid FROM note_shares s2 WHERE s2.note_id = n.id AND s2.revoked_at IS NULL)
        LEFT JOIN note_shares s ON s.note_id = n.id AND s.user_uid = u.uid AND s.revoked_at IS NULL
       WHERE n.id = $2 AND ${READABLE}
-      ORDER BY role = 'owner' DESC, u.email`,
+      ORDER BY (u.uid = n.owner_uid) DESC, u.email`,
     [uid, noteId],
   );
   return res.rows;

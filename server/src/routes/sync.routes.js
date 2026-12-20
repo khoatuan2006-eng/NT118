@@ -59,6 +59,8 @@ function syncRoutes({ db, tokens } = {}) {
 
   // Ảnh của chính mình, hoặc ảnh nằm trong một ghi chú mình thấy được (được chia sẻ, hay người
   // được chia sẻ quyền sửa chèn vào ghi chú của mình). Chủ ảnh phải là chủ hoặc người nhận của ghi chú đó.
+  // Phòng nhóm: thành viên xem được ảnh trong thẻ (của người viết thẻ) và trong Bản tổng hợp chuẩn
+  // (của host phòng đó).
   router.get('/photos/:name', guard(limits.photos), async (req, res) => {
     const name = parseOrThrow(photoName, req.params.name);
     const found = await db.query(
@@ -69,7 +71,17 @@ function syncRoutes({ db, tokens } = {}) {
              AND (n.owner_uid = $1 OR EXISTS (SELECT 1 FROM note_shares s
                     WHERE s.note_id = n.id AND s.user_uid = $1 AND s.revoked_at IS NULL))
              AND (p.owner_uid = n.owner_uid OR EXISTS (SELECT 1 FROM note_shares s
-                    WHERE s.note_id = n.id AND s.user_uid = p.owner_uid AND s.revoked_at IS NULL))))
+                    WHERE s.note_id = n.id AND s.user_uid = p.owner_uid AND s.revoked_at IS NULL)))
+          OR EXISTS (
+          SELECT 1 FROM space_posts sp
+            JOIN space_sessions ss ON ss.id = sp.session_id
+            JOIN space_members m ON m.space_id = ss.space_id AND m.user_uid = $1
+           WHERE sp.is_deleted = FALSE AND sp.author_uid = p.owner_uid AND strpos(sp.content, $2) > 0)
+          OR EXISTS (
+          SELECT 1 FROM space_sessions ss
+            JOIN space_members m ON m.space_id = ss.space_id AND m.user_uid = $1
+            JOIN space_members h ON h.space_id = ss.space_id AND h.user_uid = p.owner_uid AND h.role = 'host'
+           WHERE strpos(ss.master_markdown, $2) > 0))
         ORDER BY p.owner_uid = $1 DESC
         LIMIT 1`,
       [req.uid, name],
