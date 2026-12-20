@@ -7,9 +7,16 @@ const { authRoutes } = require('./routes/auth.routes');
 const { notesRoutes } = require('./routes/notes.routes');
 const { sharesRoutes } = require('./routes/shares.routes');
 const { agentRoutes } = require('./routes/agent.routes');
+const { spacesRoutes } = require('./routes/spaces.routes');
+const { aiAgentRoutes } = require('./routes/ai-agent.routes');
+const { adminRoutes } = require('./routes/admin.routes');
+const { adminWeb } = require('./routes/admin-web');
 const { ApiError } = require('./errors');
 const { handleError } = require('./middleware/errors');
+const { cors } = require('./middleware/cors');
 const { pingDb } = require('./config/db');
+const { createAccountGuard } = require('./services/accounts');
+const { createUsageLogger } = require('./services/ai-usage');
 
 function createApp(gemini, options = {}) {
   const app = express();
@@ -18,6 +25,8 @@ function createApp(gemini, options = {}) {
     app.set('trust proxy', options.trustProxy);
   }
   app.use(helmet());
+  // Web Admin chạy khác origin (Vite dev, CDN) mới cần; phục vụ tại /admin cùng server thì để trống.
+  if (options.corsOrigins?.length) app.use(cors(options.corsOrigins));
   app.use((req, res, next) => {
     req.id = randomUUID();
     const start = Date.now();
@@ -68,20 +77,54 @@ function createApp(gemini, options = {}) {
   });
   app.get('/api/ping', (req, res) => res.json({ ok: true, name: 'NoteCraft' }));
 
+  // Mọi API cần đăng nhập đều chặn tài khoản bị Admin khóa (kể cả khi access token chưa hết hạn).
+  const accountGuard = pgDb && options.tokens ? createAccountGuard(pgDb) : null;
+  const tokens = accountGuard
+    ? { ...options.tokens, verifyAccess: accountGuard.wrap(options.tokens.verifyAccess) }
+    : options.tokens;
+  const usageLog = createUsageLogger(pgDb);
+  const statsTimezone = options.statsTimezone ?? 'Asia/Ho_Chi_Minh';
+
   // API v1 (PostgreSQL + phiên đăng nhập riêng của NoteCraft)
-  const v1 = { db: pgDb, tokens: options.tokens, verifyGoogle: options.verifyGoogle };
-  app.use('/api/v1', authRoutes({ ...v1, perIp: options.authPerIp, perMinute: options.authPerMinute }));
+  const v1 = { db: pgDb, tokens, verifyGoogle: options.verifyGoogle };
+  app.use(
+    '/api/v1',
+    authRoutes({
+      ...v1,
+      perIp: options.authPerIp,
+      perMinute: options.authPerMinute,
+      adminEmails: options.adminEmails,
+      loginThrottles: options.loginThrottles,
+    }),
+  );
+  app.use(
+    '/api/v1',
+    adminRoutes(gemini, { ...v1, statsTimezone, accountGuard, checkModel: app.locals.checkModel }),
+  );
   app.use('/api/v1', syncRoutes(v1));
   app.use('/api/v1', notesRoutes(v1));
   app.use('/api/v1', sharesRoutes(v1));
+  app.use('/api/v1', spacesRoutes(v1));
+
+  // Subagent (docs/thiet-ke-subagent.md): /api/v1/agent/runs, /outputs, /assigned.
   const agent = agentRoutes(gemini, { ...v1, executor: options.agentExecutor });
   app.locals.agentExecutor = agent.executor;
   app.use('/api/v1/agent', agent);
 
+  // Agentic Harness: /api/v1/ai/agent/run, /api/v1/ai/skills (chỉ bản v1, luôn cần đăng nhập).
+  app.use(
+    '/api/v1/ai',
+    aiAgentRoutes(gemini, { ...v1, usageLog, agentMaxSteps: options.agentMaxSteps, statsTimezone }),
+  );
+
   // AI (Gemini): /api/v1/ai/* là đường dẫn chính, /api/* giữ cho app bản cũ. Một router nên chung giới hạn tần suất.
-  const ai = aiRoutes(gemini, options);
+  const ai = aiRoutes(gemini, { ...options, tokens, usageLog });
   app.use('/api/v1/ai', ai);
   app.use('/api', ai);
+
+  // Web Admin (bản build tĩnh) tại /admin. ADMIN_WEB_DIR=off khi đã deploy Web Admin riêng.
+  const web = adminWeb(options.adminWebDir ?? 'off');
+  if (web) app.use('/admin', web);
 
   app.use((req, res, next) => next(new ApiError(404, 'NOT_FOUND', 'Không tìm thấy API')));
   app.use(handleError);

@@ -54,6 +54,8 @@ function fakeDb() {
         updated_at: new Date(0),
         shared: false,
       };
+      // Kiểm tra tài khoản bị khóa (services/accounts.js) ở mọi request đã đăng nhập.
+      if (sql.includes('is_locked FROM users')) return { rows: [{ role: 'user', is_locked: false }] };
       if (sql.includes('plainto_tsquery')) return { rows: [{ ...row, excerpt: row.content }] };
       return { rows: params[1].includes(NOTE) ? [row] : [] };
     },

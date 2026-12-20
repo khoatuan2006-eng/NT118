@@ -2,6 +2,7 @@ const express = require('express');
 const limits = require('../config/limits');
 const {
   googleLoginSchema,
+  adminLoginSchema,
   refreshSchema,
   logoutBodySchema,
   profileSchema,
@@ -12,6 +13,9 @@ const { validate, requireJson } = require('../middleware/validate');
 const { withTransaction } = require('../config/db');
 const usersRepo = require('../repositories/users.repo');
 const sessionsRepo = require('../repositories/sessions.repo');
+const { accountLocked } = require('../services/accounts');
+const { verifyPassword } = require('../auth/passwords');
+const { createLoginThrottle } = require('../services/login-throttle');
 
 /**
  * Đăng nhập không dùng Firebase:
@@ -22,6 +26,8 @@ function authRoutes({
   db,
   tokens,
   verifyGoogle,
+  adminEmails = [],
+  loginThrottles,
   perIp = limits.auth.perIp,
   perMinute = limits.auth.perUidPerMinute,
 } = {}) {
@@ -30,6 +36,16 @@ function authRoutes({
   const ipGuard = limitRequests(perIp);
   const uidGuard = limitRequests(perMinute, (req) => req.uid);
   const auth = requireUser(tokens?.verifyAccess);
+  const throttles = loginThrottles ?? {
+    email: createLoginThrottle({
+      maxFailures: limits.adminLogin.maxFailuresPerEmail,
+      windowMs: limits.adminLogin.windowMs,
+    }),
+    ip: createLoginThrottle({
+      maxFailures: limits.adminLogin.maxFailuresPerIp,
+      windowMs: limits.adminLogin.windowMs,
+    }),
+  };
 
   const ready = (req, res, next) => {
     if (!db) return next(new ApiError(503, 'DB_UNAVAILABLE', 'Cơ sở dữ liệu chưa sẵn sàng.'));
@@ -59,9 +75,67 @@ function authRoutes({
       if (!verifyGoogle)
         throw new ApiError(503, 'AUTH_UNAVAILABLE', 'Máy chủ chưa cấu hình GOOGLE_CLIENT_IDS.');
       const identity = await verifyGoogle(req.valid.body.idToken);
-      const user = await usersRepo.upsertUser(db, identity);
+      const saved = await usersRepo.upsertUser(db, identity);
+      if (saved.isLocked) throw accountLocked();
+      // ADMIN_EMAILS chỉ áp cho email Google đã xác minh (email_verified = true trong ID token).
+      const { isLocked: _locked, ...user } = await usersRepo.promoteIfAdminEmail(
+        db,
+        saved,
+        identity.emailVerified === true ? adminEmails : [],
+      );
       const session = await issue(user.uid, req.valid.body.deviceName ?? null);
       res.json({ ...session, user, latestSyncSeq: await usersRepo.getLatestSyncSeq(db, user.uid) });
+    },
+  );
+
+  // POST /api/v1/auth/admin-login — Web Admin đăng nhập bằng email + mật khẩu (không qua Google).
+  // Chỉ tài khoản role = 'admin' đã đặt mật khẩu (npm run admin -- password <email>).
+  // Mọi trường hợp sai (không có email, không phải Admin, chưa đặt mật khẩu, sai mật khẩu) trả cùng một lỗi.
+  router.post(
+    '/auth/admin-login',
+    limitRequests(limits.adminLogin.perIp),
+    ready,
+    parseJson,
+    requireJson,
+    validate(adminLoginSchema),
+    async (req, res) => {
+      const { email, password, deviceName } = req.valid.body;
+      const emailKey = email.toLowerCase();
+      const wait = throttles.email.blockedFor(emailKey) || throttles.ip.blockedFor(req.ip);
+      if (wait) {
+        const err = new ApiError(
+          429,
+          'LOGIN_THROTTLED',
+          `Sai mật khẩu quá nhiều lần. Hãy thử lại sau ${Math.ceil(wait / 60)} phút.`,
+        );
+        err.headers = { 'Retry-After': String(wait) };
+        throw err;
+      }
+
+      const found = await db.query(
+        `SELECT uid, password_hash, is_locked FROM users
+          WHERE lower(email) = $1 AND role = 'admin' AND password_hash IS NOT NULL
+          ORDER BY created_at LIMIT 1`,
+        [emailKey],
+      );
+      const user = found.rows[0];
+      // verifyPassword vẫn băm khi không có tài khoản để thời gian trả lời không lộ email nào là Admin.
+      if (!(await verifyPassword(password, user?.password_hash ?? null))) {
+        throttles.email.fail(emailKey);
+        throttles.ip.fail(req.ip);
+        throw new ApiError(401, 'INVALID_CREDENTIALS', 'Email hoặc mật khẩu không đúng.');
+      }
+      throttles.email.reset(emailKey);
+      if (user.is_locked) throw accountLocked();
+
+      await db.query('UPDATE users SET last_login_at = NOW() WHERE uid = $1', [user.uid]);
+      await db.query(
+        `INSERT INTO admin_audit_logs (admin_uid, action, target_type, target_id, detail)
+         VALUES ($1, 'admin.login', 'user', $1, $2::jsonb)`,
+        [user.uid, JSON.stringify({ method: 'password', ip: req.ip })],
+      );
+      const session = await issue(user.uid, deviceName ?? 'Web Admin');
+      res.json(session);
     },
   );
 
@@ -74,6 +148,10 @@ function authRoutes({
     requireJson,
     validate(refreshSchema),
     async (req, res) => {
+      // Tài khoản bị khóa: báo rõ ACCOUNT_LOCKED (thay vì "phiên hết hạn") để app hiện đúng thông báo.
+      if (await usersRepo.isLockedByRefreshHash(db, tokens.hashRefresh(req.valid.body.refreshToken))) {
+        throw accountLocked();
+      }
       const next = tokens.newRefreshToken();
       const rotated = await withTransaction(
         (client) =>

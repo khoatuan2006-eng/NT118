@@ -1,0 +1,15 @@
+# Build context là thư mục gốc repo: chỉ gửi server/ và web-admin/, bỏ bí mật và thư mục sinh ra.
+*
+!server/package.json
+!server/package-lock.json
+!server/src/**
+!server/scripts/**
+!server/migrations/**
+!web-admin/**
+web-admin/node_modules
+web-admin/dist
+**/.env
+**/.env.*
+!web-admin/.env.example
+**/.tls
+**/*.log

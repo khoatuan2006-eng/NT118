@@ -25,7 +25,18 @@ function createQuota(models, limits, now = Date.now) {
     const until = now() + seconds * 1000;
     for (const item of projectWide ? buckets : [bucket]) item.until = Math.max(item.until, until);
   }
-  return { reserve, pause };
+
+  /** Trạng thái hạn mức hiện tại cho Web Admin (chỉ đọc, không thay đổi bộ đếm). */
+  function snapshot() {
+    const time = now();
+    return buckets.map((bucket) => ({
+      model: bucket.model,
+      rpm: bucket.rpm,
+      usedLastMinute: bucket.used.filter((t) => time - t < 60000).length,
+      pausedUntil: bucket.until > time ? bucket.until : null,
+    }));
+  }
+  return { reserve, pause, snapshot };
 }
 
 function retrySeconds(response, data) {

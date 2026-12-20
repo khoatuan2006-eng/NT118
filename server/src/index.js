@@ -4,8 +4,9 @@ const https = require('node:https');
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadEnv } = require('./config/env');
-const { createPool, pingDb, withTransaction } = require('./config/db');
-const { purgeExpiredTrash, TRASH_DAYS } = require('./services/notes.service');
+const { createPool, pingDb } = require('./config/db');
+const { scheduleMaintenance } = require('./services/jobs');
+const { resolveAdminWebDir } = require('./routes/admin-web');
 const { createGoogleVerifier } = require('./auth/google');
 const { createTokenService } = require('./auth/tokens');
 const { createApp } = require('./app');
@@ -63,18 +64,18 @@ function createServer(env = loadEnv()) {
   return { app, server, gemini, pool, env, tokens, verifyGoogle };
 }
 
-/** Dọn Thùng rác quá 30 ngày: lúc khởi động rồi mỗi 6 giờ. Lỗi chỉ ghi log, không làm sập server. */
-function scheduleTrashPurge(pool) {
-  const run = () =>
-    purgeExpiredTrash(pool, withTransaction)
-      .then((n) => n && console.log(`[Thùng rác] Đã xóa vĩnh viễn ${n} ghi chú quá ${TRASH_DAYS} ngày`))
-      .catch((err) => console.error('[Thùng rác] Lỗi dọn tự động:', err.message));
-  run();
-  setInterval(run, 6 * 60 * 60 * 1000).unref();
-}
-
 function buildAppOptions({ env, pool, tokens, verifyGoogle }) {
-  return { trustProxy: env.trustProxy, pgPool: pool, tokens, verifyGoogle };
+  return {
+    trustProxy: env.trustProxy,
+    pgPool: pool,
+    tokens,
+    verifyGoogle,
+    adminEmails: env.adminEmails,
+    corsOrigins: env.corsOrigins,
+    adminWebDir: env.adminWebDir,
+    statsTimezone: env.statsTimezone,
+    agentMaxSteps: env.agentMaxSteps,
+  };
 }
 
 function main() {
@@ -108,13 +109,15 @@ function main() {
     if (pool) {
       const dbStatus = await pingDb(pool);
       console.log(dbStatus.ok ? '[OK] Đã kết nối PostgreSQL' : `[!] Lỗi PostgreSQL: ${dbStatus.message}`);
-      scheduleTrashPurge(pool);
       const interrupted = await app.locals.agentExecutor?.recover().catch((err) => {
         console.error('[Agent] Lỗi kiểm tra run dở dang:', err.message);
         return 0;
       });
       if (interrupted)
         console.log(`[Agent] ${interrupted} lần chạy bị gián đoạn khi máy chủ tắt, đã đánh dấu failed`);
+      if (env.backgroundJobs) scheduleMaintenance(pool, { aiLogRetentionDays: env.aiLogRetentionDays });
+      else
+        console.log('[i] BACKGROUND_JOBS=false: dọn dẹp định kỳ do cron bên ngoài chạy (npm run jobs:once)');
     } else {
       console.log('[!] Chưa cấu hình DATABASE_URL (các API ghi chú/đồng bộ sẽ trả 503)');
     }
@@ -123,6 +126,20 @@ function main() {
       tokens && verifyGoogle
         ? `[OK] Đăng nhập Google sẵn sàng (${env.googleClientIds.length} client ID)`
         : `[!] Chưa cấu hình đăng nhập: thiếu ${[!tokens && 'JWT_SECRET', !verifyGoogle && 'GOOGLE_CLIENT_IDS'].filter(Boolean).join(', ')}`,
+    );
+
+    const webDir = resolveAdminWebDir(env.adminWebDir);
+    if (webDir) {
+      console.log(
+        fs.existsSync(path.join(webDir, 'index.html'))
+          ? `[OK] Web Admin: ${scheme}://localhost:${env.port}/admin/`
+          : `[!] Chưa build Web Admin (${webDir}): chạy "npm ci && npm run build" trong web-admin`,
+      );
+    }
+    console.log(
+      env.adminEmails.length
+        ? `[OK] ADMIN_EMAILS: ${env.adminEmails.length} email được cấp quyền Admin khi đăng nhập`
+        : '[i] Chưa đặt ADMIN_EMAILS: chỉ tài khoản đã cấp quyền bằng "npm run admin -- promote <email>" vào được Web Admin',
     );
 
     const status = await app.locals.checkModel();

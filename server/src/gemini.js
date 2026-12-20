@@ -76,10 +76,66 @@ function createGemini({
   }
 
   /**
-   * Gửi một body generateContent, tự đổi model dự phòng và tôn trọng hạn mức. Trả JSON thô của Gemini.
+   * @param {string} prompt câu hỏi/yêu cầu hiện tại
+   * @param {{role: 'user'|'model', text: string}[]} history các lượt trước
+   * @param {{model?: string}} meta nhận lại tên model đã trả lời (để ghi nhật ký)
    */
-  async function send(body) {
-    const total = AbortSignal.timeout(90000);
+  async function generate(prompt, history = [], meta = {}) {
+    if (mock) {
+      meta.model = 'mock';
+      return `**[Chế độ thử: máy chủ chưa có GEMINI_API_KEY]**\n\nMáy chủ đã nhận yêu cầu:\n\n> ${prompt.slice(0, 300).replace(/\n/g, '\n> ')}\n\nVí dụ công thức: $$E = mc^2$$`;
+    }
+
+    const contents = [
+      ...history.map((h) => ({
+        role: h.role === 'model' ? 'model' : 'user',
+        parts: [{ text: String(h.text) }],
+      })),
+      { role: 'user', parts: [{ text: prompt }] },
+    ];
+
+    const { data, model: used } = await send({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents,
+      generationConfig: { temperature: 0.4, maxOutputTokens: 3072 },
+    });
+    meta.model = used;
+    return readText(data);
+  }
+
+  /**
+   * Gọi generateContent mức thấp (có tools/function calling) cho vòng lặp Agent.
+   * Trả { parts, finishReason, model }: parts gồm { text } và/hoặc { functionCall: { name, args } }.
+   * Dùng chung hạn mức RPM, model dự phòng và khóa dự phòng với generate().
+   */
+  async function generateContent(
+    { systemInstruction, contents, tools, toolConfig, generationConfig },
+    { timeoutMs = 90000 } = {},
+  ) {
+    if (mock) throw new GeminiError('Chế độ thử không gọi được Gemini thật');
+    const { data, model: used } = await send(
+      {
+        ...(systemInstruction && { systemInstruction: { parts: [{ text: systemInstruction }] } }),
+        contents,
+        ...(tools && { tools }),
+        ...(toolConfig && { toolConfig }),
+        generationConfig: { temperature: 0.3, maxOutputTokens: 4096, ...generationConfig },
+      },
+      timeoutMs,
+    );
+    const candidate = data.candidates?.[0];
+    const parts = candidate?.content?.parts || [];
+    if (!parts.length) {
+      const reason = data.promptFeedback?.blockReason || candidate?.finishReason || 'không rõ';
+      throw new GeminiError(`Gemini không trả lời (lý do: ${reason})`);
+    }
+    return { parts, finishReason: candidate.finishReason ?? null, model: used };
+  }
+
+  /** Gửi một body generateContent, thử model dự phòng khi cần. Trả { data, model }. */
+  async function send(payload, timeoutMs = 90000) {
+    const body = JSON.stringify(payload);
+    const total = AbortSignal.timeout(timeoutMs);
     let previous;
     let failed;
     for (let attempt = 0; attempt < models.length; attempt++) {
@@ -110,7 +166,7 @@ function createGemini({
         if (total.aborted) throw failed;
         continue;
       }
-      if (res.ok) return data;
+      if (res.ok) return { data, model: bucket.model };
       if (res.status === 429) {
         const violations = data?.error?.details?.flatMap((d) => d.violations || []) || [];
         const scoped =
@@ -131,31 +187,6 @@ function createGemini({
   }
 
   /**
-   * @param {string} prompt câu hỏi/yêu cầu hiện tại
-   * @param {{role: 'user'|'model', text: string}[]} history các lượt trước
-   */
-  async function generate(prompt, history = []) {
-    if (mock) {
-      return `**[Chế độ thử: máy chủ chưa có GEMINI_API_KEY]**\n\nMáy chủ đã nhận yêu cầu:\n\n> ${prompt.slice(0, 300).replace(/\n/g, '\n> ')}\n\nVí dụ công thức: $$E = mc^2$$`;
-    }
-
-    const contents = [
-      ...history.map((h) => ({
-        role: h.role === 'model' ? 'model' : 'user',
-        parts: [{ text: String(h.text) }],
-      })),
-      { role: 'user', parts: [{ text: prompt }] },
-    ];
-
-    const body = JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents,
-      generationConfig: { temperature: 0.4, maxOutputTokens: 3072 },
-    });
-    return readText(await send(body));
-  }
-
-  /**
    * Một lượt trong vòng lặp gọi công cụ (function calling) của agent.
    * `contents` là toàn bộ lịch sử Gemini: người gọi phải đẩy lại nguyên `content` trả về
    * (kể cả thoughtSignature), nếu không lượt sau Gemini 3 trả 400.
@@ -167,14 +198,13 @@ function createGemini({
       const text = '**[Chế độ thử: máy chủ chưa có GEMINI_API_KEY]** Agent chưa gọi được Gemini.';
       return { content: { role: 'model', parts: [{ text }] }, calls: [], text };
     }
-    const body = JSON.stringify({
+    const { data, model: used } = await send({
       systemInstruction: { parts: [{ text: system }] },
       contents,
       tools: [{ functionDeclarations: tools }],
       toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
       generationConfig: { temperature: 0.3, maxOutputTokens: 4096 },
     });
-    const data = await send(body);
     const content = data.candidates?.[0]?.content;
     const parts = content?.parts || [];
     const calls = parts
@@ -186,7 +216,7 @@ function createGemini({
       .join('')
       .trim();
     if (!calls.length && !text) readText(data); // ném lỗi kèm lý do Gemini không trả lời
-    return { content: { role: 'model', parts }, calls, text };
+    return { content: { role: 'model', parts }, calls, text, model: used };
   }
 
   function readText(data) {
@@ -214,7 +244,19 @@ function createGemini({
     }
   }
 
-  return { generate, generateWithTools, check, mock, model };
+  /** Trạng thái cho Web Admin: khóa đang dùng (không lộ giá trị khóa) và hạn mức RPM của từng model. */
+  function status() {
+    return {
+      mock,
+      model,
+      fallback: fallback || null,
+      activeKey: mock ? null : activeKey === apiKey ? 'primary' : 'backup',
+      hasBackupKey: Boolean(backupKey),
+      buckets: quota.snapshot(),
+    };
+  }
+
+  return { generate, generateWithTools, generateContent, check, status, mock, model };
 }
 
 module.exports = { createGemini, GeminiError };
