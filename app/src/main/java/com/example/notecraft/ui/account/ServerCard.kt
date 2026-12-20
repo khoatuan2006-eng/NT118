@@ -54,7 +54,7 @@ class ServerViewModel(private val container: AppContainer) : ViewModel() {
     fun checkAndSave(input: String) = launchBusy {
         val normalized = ServerConfig.normalize(input)
         if (normalized.isEmpty()) {
-            fail("Hãy nhập địa chỉ máy chủ, ví dụ 192.168.137.1")
+            fail("Hãy nhập địa chỉ máy chủ, ví dụ notecraft.example.com hoặc 192.168.137.1")
             return@launchBusy
         }
         try {
@@ -131,8 +131,8 @@ fun ServerCard() {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Máy chủ AI", fontWeight = FontWeight.SemiBold)
             Text(
-                "Laptop chạy server NoteCraft, điện thoại kết nối hotspot của laptop " +
-                    "(hoặc laptop kết nối hotspot của điện thoại).",
+                "Nhập tên miền của máy chủ NoteCraft (ví dụ notecraft.example.com), " +
+                    "hoặc IP của laptop chạy server khi dùng chung hotspot.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -140,7 +140,7 @@ fun ServerCard() {
                 value = text,
                 onValueChange = { text = it },
                 label = { Text("Địa chỉ máy chủ") },
-                placeholder = { Text("192.168.137.1:3000") },
+                placeholder = { Text("notecraft.example.com") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth(),
