@@ -2,6 +2,7 @@
 
 Server: Node.js + Express 5, chạy trên laptop trong cùng mạng LAN (hotspot) với điện thoại, dữ liệu trong PostgreSQL.
 Tài liệu này mô tả đúng những gì code đang làm (`server/src/app.js`, `server/src/routes/*`).
+Phòng nhóm, Agent và Web Admin (`/api/v1/spaces`, `/api/v1/ai/agent/run`, `/api/v1/admin/*`): xem [api-phong-nhom-va-admin.md](api-phong-nhom-va-admin.md).
 
 ## 0. Nguyên tắc chung
 
@@ -229,7 +230,7 @@ App dựa vào `code` để xử lý (ví dụ `INVALID_TOKEN` thì gọi `/auth
 
 | Nhóm | Đường dẫn |
 |---|---|
-| Đăng nhập | `POST /api/v1/auth/google`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout` |
+| Đăng nhập | `POST /api/v1/auth/google`, `POST /api/v1/auth/admin-login` (Web Admin), `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout` |
 | Hồ sơ | `GET /api/v1/users/me`, `PATCH /api/v1/users/me` |
 | Đồng bộ | `POST /api/v1/sync` |
 | Thư mục | `GET`, `POST /api/v1/folders`; `PATCH`, `DELETE /api/v1/folders/{folderId}` |
