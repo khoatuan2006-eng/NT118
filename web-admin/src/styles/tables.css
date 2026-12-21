@@ -1,0 +1,101 @@
+/* ---------- Bảng ---------- */
+.table-wrap {
+  overflow-x: auto;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.table th,
+.table td {
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--grid);
+  vertical-align: top;
+}
+.table th {
+  font-weight: 500;
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.table tbody tr:hover {
+  background: var(--surface-2);
+}
+.table td {
+  white-space: nowrap;
+}
+.table td.wrap,
+.table td.detail {
+  white-space: normal;
+}
+.table.compact th,
+.table.compact td {
+  padding: 6px 8px;
+}
+.num {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.person {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: inherit;
+}
+.person > span {
+  display: flex;
+  flex-direction: column;
+}
+.person-name {
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.avatar {
+  border-radius: 50%;
+  flex: none;
+  object-fit: cover;
+}
+.avatar-fallback {
+  display: inline-grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+  font-size: 12px;
+}
+.detail {
+  min-width: 220px; /* các cột nowrap bên cạnh không được ép cột này hẹp lại */
+  max-width: 420px;
+  word-break: break-word;
+}
+.empty,
+.loading {
+  color: var(--text-secondary);
+  text-align: center;
+  padding: 24px 8px;
+  margin: 0;
+}
+.loading {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+}
+.load-more {
+  display: flex;
+  justify-content: center;
+  padding-top: 12px;
+}
+.error-box {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  border: 1px solid color-mix(in srgb, var(--critical) 40%, transparent);
+  background: color-mix(in srgb, var(--critical) 8%, var(--surface-1));
+  padding: 10px 12px;
+  border-radius: 10px;
+  margin-bottom: 16px;
+}
