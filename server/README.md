@@ -1,66 +1,134 @@
-# Dữ liệu NoteCraft
+# NoteCraft Server
 
-Android lưu trên Room, đăng nhập qua Firebase Authentication và gửi Firebase ID token qua HTTPS. Mọi truy cập Firestore của bản mới đi qua Express. Server chỉ dùng UID trong token đã xác minh. Gemini và đồng bộ dữ liệu dùng chung máy chủ, có giới hạn số yêu cầu riêng.
+REST API cho ứng dụng NoteCraft: đăng nhập, đồng bộ offline-first, ghi chú, thư mục, thùng rác, ảnh và ghi âm, chia sẻ,
+phòng nhóm, trợ lý AI (Gemini), Agent và API quản trị. Server cũng phục vụ bản build Web Admin tại `/admin/`.
 
-## Cấu hình và chuyển từ phiên bản cũ
+**Công nghệ:** Node.js 22+, Express 5, PostgreSQL 17 (`pg`), Zod (kiểm tra dữ liệu), `jose` (JWT),
+`google-auth-library` (kiểm tra Google ID token), `helmet`, `express-rate-limit`. Không dùng Firebase.
 
-1. Chuẩn bị HTTPS theo [hướng dẫn chạy trên laptop](../README.md). Giữ nguyên project và database mặc định. Server đọc project ID từ `app/google-services.json` hoặc `FIREBASE_PROJECT_ID` trong `server/.env`.
-2. Cấp [Application Default Credentials](https://firebase.google.com/docs/admin/setup) cho tiến trình Node.js. Dùng danh tính máy chủ có quyền đọc và ghi Firestore trong đúng project, chẳng hạn vai trò IAM `roles/datastore.user`. Với file JSON của tài khoản dịch vụ, lưu ngoài repo và đặt `GOOGLE_APPLICATION_CREDENTIALS=C:/Users/YourName/.config/notecraft/service-account.json` trong `server/.env`. File cấu hình Android chỉ cung cấp mã dự án. Giữ khóa riêng ngoài APK, Git và tin nhắn.
-3. Trong `server/`, chạy `npm ci`, `npm run check:db` rồi khởi động lại bằng `npm start`. Lệnh kiểm tra chỉ đọc một đường dẫn ngẫu nhiên. `GET /api/ping` chỉ xác nhận máy chủ đang nhận kết nối. `GET /api/health` kiểm tra Gemini.
-4. Đồng bộ hết ghi chú đang chờ trên các máy cũ. Cài đè APK mới để giữ Room và ảnh. Dùng **Tài khoản → Đồng bộ ngay** trên máy có ảnh gốc. Thử tạo và đọc lại một ghi chú từ máy thứ hai, đổi tên hiển thị và kiểm tra ảnh. Không cần di chuyển các ghi chú trên Firestore.
-5. Trước khi mở cho người dùng, so sánh Rules đang chạy với [firestore.rules](../firestore.rules) rồi Publish trong Firebase Console. File chặn mọi yêu cầu từ SDK client trên toàn database. Nếu project còn ứng dụng khác, rà soát phạm vi trước khi áp dụng. Bản cũ không thể đồng bộ sau khi khóa. Firebase Admin dùng IAM và không bị các Rules này chặn.
+## Chạy trên máy
 
-Khi laptop tắt hoặc không cùng mạng, ghi chú tiếp tục nằm trong Room. Đồng bộ chờ kết nối lại. Nếu gặp lỗi sau khi chuyển, giữ nguyên Room và sửa kết nối hoặc quyền Admin trước khi thử lại. Không gỡ ứng dụng để xử lý lỗi đồng bộ.
+```powershell
+cd server
+docker compose up -d          # PostgreSQL 17 tại 127.0.0.1:5432 (docker-compose.yml)
+Copy-Item .env.example .env   # rồi điền các biến ở mục "Biến môi trường"
+npm ci
+npm run db:migrate            # chạy các file trong migrations/ chưa áp dụng
+npm run cert                  # chỉ cần cho TLS_MODE=lan: tạo chứng chỉ tự ký trong .tls/
+npm start                     # hoặc npm run dev (tự khởi động lại khi sửa code)
+```
 
-## Hợp đồng REST
+Kiểm tra: `npm run check` (HTTPS, Gemini) và `npm run check:db` (PostgreSQL).
 
-Gửi `Authorization: Bearer <Firebase ID token>` cho các route dữ liệu, kể cả khi Gemini đang ở chế độ mẫu. JSON ghi chú gồm `id, title, content, category, pinned, createdAt, updatedAt, isDeleted`. Thời gian tạo và sửa là số mili giây Unix. UID, thời gian đồng bộ, lời nhắc cục bộ và quyền truy cập không nằm trong payload.
+### Hai chế độ mạng (`TLS_MODE`)
 
-| API                                                  | Cách dùng                                                                                                                                                                                                                                      |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET và PUT /api/users/me                             | Lấy hồ sơ, cập nhật bằng `{"name":"Khoa"}`. Chỉ tên tùy chỉnh được lưu vào `users/{uid}`.                                                                                                                                                      |
-| POST /api/notes                                      | Tạo ghi chú có ID duy nhất.                                                                                                                                                                                                                    |
-| GET /api/notes/:id                                   | Trả về `note` và `baseHash` của bản hiện tại.                                                                                                                                                                                                  |
-| PUT /api/notes/:id                                   | Gửi trường ghi chú trừ ID. Dùng header `If-Match` bằng baseHash mới nhất.                                                                                                                                                                      |
-| DELETE /api/notes/:id và POST /api/notes/:id/restore | Xóa mềm và khôi phục. Cùng yêu cầu If-Match. Phiên bản cũ trả 409.                                                                                                                                                                             |
-| POST /api/sync                                       | Android gửi từng `{note,baseHash}`. Chuỗi rỗng cho bản mới. Server trả `WRITE`, `ADOPT` hoặc `KEEP_BOTH` và bản đã xác nhận. Trường hợp cuối, Android tạo bản sao cục bộ và gửi bằng ID mới.                                                   |
-| GET /api/notes                                       | Trả `items` gồm cả thùng rác, `readSeconds` và `next`. Mặc định 20, tối đa 25 bản mỗi trang. Giữ nguyên `since` khi truy vấn thay đổi và truyền các trường trong `next` làm query tiếp theo. Sau trang cuối mới lưu readSeconds của trang đầu. |
-| POST /api/images                                     | Body nhị phân `image/jpeg`, header `X-Image-Name` dạng UUID.jpg chữ thường, tối đa 800 KiB. Tên đã tồn tại trả 409.                                                                                                                            |
-| GET /api/images/:name                                | Đọc ảnh cùng tài khoản. 404 nếu chưa có.                                                                                                                                                                                                       |
+| Chế độ           | Khi nào                                                                                    | Cách hoạt động                                                                                                                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lan` (mặc định) | Laptop chạy server, điện thoại dùng chung hotspot                                          | HTTPS với chứng chỉ tự ký `npm run cert` tạo ra. Lệnh này chép chứng chỉ công khai vào `app/src/main/res/raw/notecraft_lan.pem` để app ghim. Server trả lời gói dò UDP cổng 41234 để app tự tìm. Chạy `mo-firewall.bat` một lần để mở TCP 3000 và UDP 41234 |
+| `http`           | Chạy sau reverse proxy (Caddy, Nginx, Cloudflare Tunnel), kể cả khi triển khai bằng Docker | HTTP thuần; proxy lo HTTPS. Đặt `TRUST_PROXY` bằng số bước proxy để giới hạn tần suất theo IP đúng                                                                                                                                                          |
 
-Ghi chú nằm ở `users/{uid}/notes/{id}`. Ảnh ở `users/{uid}/photos/{name}` tính vào dung lượng và lưu lượng Firestore. Ảnh lớn được nén trên điện thoại, bản gốc trên máy giữ nguyên. Xóa liên kết ảnh chưa thu hồi dung lượng cloud. Thùng rác giữ ảnh để khôi phục. Dự án chưa dùng Cloud Storage.
+Chứng chỉ LAN có hạn 365 ngày. Không đưa khóa riêng trong `.tls/` lên Git.
 
-## Mã lỗi
+## Biến môi trường
 
-Mọi lỗi trả về dạng RFC 9457 (`type`, `title`, `status`, `detail`, `instance`) kèm `code`, `error` (câu thông báo cho người dùng, Android đọc trường này) và `requestId`. Thêm mã mới vào bảng này khi tạo lỗi mới.
+Mẫu đầy đủ kèm giải thích: [`.env.example`](.env.example). Bản cho máy chủ thật: [`infra/env/`](../infra/env/).
 
-| HTTP | code                | Ý nghĩa                                                        |
-| ---- | ------------------- | -------------------------------------------------------------- |
-| 400  | `VALIDATION_ERROR`  | Body, query, params hoặc header không đúng schema              |
-| 400  | `INVALID_JSON`      | Body không phải JSON hợp lệ                                    |
-| 401  | `AUTH_REQUIRED`     | Thiếu header `Authorization: Bearer`                           |
-| 401  | `INVALID_TOKEN`     | Token sai, hết hạn, bị thu hồi hoặc tài khoản bị khóa          |
-| 404  | `NOT_FOUND`         | Không có API hoặc tài nguyên (kể cả tài nguyên của người khác) |
-| 404  | `USER_NOT_FOUND`    | Chưa gọi `POST /api/v1/auth/session`                           |
-| 404  | `IMAGE_MISSING`     | Ảnh chưa được tải lên                                          |
-| 409  | `ALREADY_EXISTS`    | Tạo ghi chú trùng ID                                           |
-| 409  | `CONFLICT`          | Phiên bản cũ, hãy tải lại bản mới nhất                         |
-| 409  | `IMAGE_EXISTS`      | Tên ảnh đã tồn tại                                             |
-| 413  | `BODY_TOO_LARGE`    | Dữ liệu gửi lên vượt giới hạn                                  |
-| 415  | `UNSUPPORTED_MEDIA` | Có body nhưng không phải `application/json`                    |
-| 422  | `INVALID_RECORD`    | Bản ghi trên server không hợp lệ                               |
-| 429  | `RATE_LIMIT`        | Gửi quá nhiều yêu cầu trong một phút                           |
-| 429  | `DATA_QUOTA`        | Hết hạn mức Firestore                                          |
-| 429  | `GEMINI_QUOTA`      | Hết hạn mức Gemini, có header `Retry-After`                    |
-| 500  | `INTERNAL_ERROR`    | Lỗi chưa xử lý trên server                                     |
-| 502  | `GEMINI_ERROR`      | Gemini lỗi hoặc từ chối trả lời                                |
-| 503  | `AUTH_UNAVAILABLE`  | Chưa cấu hình hoặc tạm thời không xác thực được Firebase       |
-| 503  | `DB_UNAVAILABLE`    | Chưa cấu hình hoặc không kết nối được PostgreSQL               |
-| 503  | `DATA_UNAVAILABLE`  | Không kết nối được Firestore (API cũ)                          |
-| 504  | `GEMINI_TIMEOUT`    | Gemini phản hồi quá chậm                                       |
+| Biến                                                             | Ý nghĩa                                                                                                 |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `DB_SSL`, `DB_POOL_MAX`                          | Kết nối PostgreSQL                                                                                      |
+| `JWT_SECRET`                                                     | Khóa ký phiên đăng nhập, **bí mật**, ít nhất 32 ký tự, mỗi môi trường một khóa                          |
+| `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS`             | Thời hạn access token (mặc định 15 phút) và refresh token (30 ngày)                                     |
+| `GOOGLE_CLIENT_IDS`                                              | **Web client ID** của Google (giống `google_web_client_id` trong app), không phải Android client ID     |
+| `GEMINI_API_KEY`, `GEMINI_BACKUP_KEY`                            | Khóa Gemini. Để trống thì AI trả lời mẫu (chế độ thử)                                                   |
+| `NOTECRAFT_PRIMARY_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_RPM` | Model chính, model dự phòng, số lượt/phút của từng model (JSON)                                         |
+| `TLS_MODE`, `HOST`, `PORT`, `TRUST_PROXY`                        | Chế độ mạng, địa chỉ lắng nghe, cổng, số bước proxy phía trước                                          |
+| `ADMIN_EMAILS`                                                   | Email Google được tự cấp quyền Admin khi đăng nhập app                                                  |
+| `ADMIN_WEB_DIR`, `CORS_ORIGINS`                                  | Thư mục bản build Web Admin (`off` để tắt); origin được gọi API từ trình duyệt khi chạy Web Admin riêng |
+| `STATS_TIMEZONE`                                                 | Múi giờ chia ngày cho thống kê (mặc định `Asia/Ho_Chi_Minh`)                                            |
+| `AGENT_MAX_STEPS`                                                | Số bước tối đa của một lần chạy Agent                                                                   |
+| `BACKGROUND_JOBS`, `AI_LOG_RETENTION_DAYS`                       | Tác vụ nền mỗi 6 giờ: dọn thùng rác quá 30 ngày, phiên hết hạn, nhật ký AI cũ                           |
 
-## Kiểm thử
+## Lệnh npm
 
-- `npm test` chạy test không cần tài khoản thật. Bài tích hợp Firestore chỉ chạy khi có emulator.
-- Chạy Firestore Emulator cho `demo-notecraft` với file Rules trên. Trong PowerShell ở thư mục server, đặt `$env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8877"` theo cổng emulator và chạy `npm test`. Sau đó dùng `Remove-Item Env:FIRESTORE_EMULATOR_HOST` trước khi chạy server thật. Kiểm thử tích hợp dùng UID mô phỏng trong tiến trình test.
-- [Postman](NoteCraft.postman_collection.json) dùng biến môi trường riêng `firebaseIdToken`. Chỉ dùng dữ liệu thử cho các yêu cầu ghi.
+| Lệnh                                                     | Việc làm                                                                                                                                        |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm start` / `npm run dev`                              | Chạy server / chạy và tự khởi động lại khi sửa code                                                                                             |
+| `npm run db:migrate`                                     | Áp các migration mới trong `migrations/`                                                                                                        |
+| `npm run cert`                                           | Tạo chứng chỉ HTTPS cho chế độ LAN                                                                                                              |
+| `npm run check`, `npm run check:db`                      | Kiểm tra HTTPS + Gemini, kiểm tra PostgreSQL                                                                                                    |
+| `npm run admin -- <lệnh>`                                | Quản lý Admin: `list`, `create <email> "<tên>"`, `promote`, `demote`, `password`, `unlock`, `token` (`token` bị chặn khi `NODE_ENV=production`) |
+| `npm run jobs:once`                                      | Chạy tác vụ nền một lần (dùng với cron khi `BACKGROUND_JOBS=false`)                                                                             |
+| `npm test`                                               | Unit test, Gemini giả lập, không cần DB                                                                                                         |
+| `npm run test:db`                                        | Test tích hợp với PostgreSQL thật (đọc `DATABASE_URL`)                                                                                          |
+| `npm run lint`, `npm run format:check`, `npm run format` | ESLint và Prettier                                                                                                                              |
+
+## Đăng nhập và phân quyền
+
+1. App lấy Google ID token bằng Credential Manager và gửi tới `POST /api/v1/auth/google`.
+2. Server kiểm tra chữ ký và `audience` (phải nằm trong `GOOGLE_CLIENT_IDS`), lưu người dùng với uid `google:<sub>`,
+   rồi cấp **access token** (JWT, 15 phút) và **refresh token** (xoay vòng sau mỗi lần làm mới).
+3. Mọi API dữ liệu nhận `Authorization: Bearer <access token>`. Tài khoản bị khóa nhận `403 ACCOUNT_LOCKED`.
+4. Web Admin đăng nhập bằng email + mật khẩu qua `POST /api/v1/auth/admin-login`, chỉ dành cho `role = admin` đã đặt
+   mật khẩu. Sai 5 lần/email hoặc 20 lần/IP trong 15 phút thì bị chặn tạm.
+
+## API
+
+Mọi API nằm dưới `/api/v1`, trừ các đường dẫn kiểm tra sống.
+
+| Nhóm              | Endpoint                                                                                                                                                                           | Tài liệu                                                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Kiểm tra sống     | `GET /health` (DB), `GET /api/health` (Gemini), `GET /api/ping`                                                                                                                    | [thiet-ke-api.md §8](../docs/thiet-ke-api.md)                       |
+| Đăng nhập & hồ sơ | `POST /auth/google`, `/auth/refresh`, `/auth/logout`, `/auth/admin-login`; `GET, PATCH /users/me`                                                                                  | [§1](../docs/thiet-ke-api.md)                                       |
+| Đồng bộ           | `POST /sync`: gửi thay đổi `dirty`, nhận thay đổi sau `cursor`                                                                                                                     | [§2](../docs/thiet-ke-api.md)                                       |
+| Thư mục           | `GET, POST /folders`; `PATCH, DELETE /folders/:folderId`                                                                                                                           | [§3](../docs/thiet-ke-api.md)                                       |
+| Ghi chú           | `GET, POST /notes`; `GET, PATCH, DELETE /notes/:noteId`                                                                                                                            | [§4](../docs/thiet-ke-api.md)                                       |
+| Thùng rác         | `GET, DELETE /trash/notes`; `POST /trash/notes/:noteId/restore`; `DELETE /trash/notes/:noteId`                                                                                     | [§5](../docs/thiet-ke-api.md)                                       |
+| Ảnh, ghi âm       | `PUT, GET, DELETE /photos/:name`, `/audio/:name`                                                                                                                                   | [§6](../docs/thiet-ke-api.md)                                       |
+| Chia sẻ           | `GET, PUT /notes/:noteId/shares`; `DELETE /notes/:noteId/shares/:userUid`                                                                                                          |                                                                     |
+| AI                | `POST /ai/chat`, `/ai/summarize`, `/ai/explain`, `/ai/check`                                                                                                                       | [§7](../docs/thiet-ke-api.md)                                       |
+| Agent @Skill      | `POST /ai/agent/run`, `GET /ai/skills`                                                                                                                                             | [api-phong-nhom-va-admin.md §4](../docs/api-phong-nhom-va-admin.md) |
+| Agent nhiều bước  | `POST, GET /agent/runs`, `GET /agent/runs/:id/events`, `GET, PATCH /agent/outputs`, `GET /agent/assigned`                                                                          | [thiet-ke-subagent.md](../docs/thiet-ke-subagent.md)                |
+| Phòng nhóm        | `/spaces`, `/spaces/join`, `/spaces/:spaceId/...`, `/sessions/:sessionId/...` (Bản tổng hợp, sổ ghi chép), `/posts/:postId/...` (bình chọn, bình luận, sao về sổ), `POST /reports` | [api-phong-nhom-va-admin.md §3](../docs/api-phong-nhom-va-admin.md) |
+| Quản trị          | `/admin/*`: thống kê, người dùng, phòng, báo cáo, dung lượng, AI, @Skill, nhật ký                                                                                                  | [api-phong-nhom-va-admin.md §5](../docs/api-phong-nhom-va-admin.md) |
+
+### Đồng bộ và xung đột
+
+- Mỗi lượt `POST /sync`, app gửi tối đa 100 dòng `dirty` (thư mục trước, ghi chú sau) kèm `baseVersion`, và nhận mọi thay đổi
+  có `server_seq > cursor`. Toàn bộ lượt chạy trong một transaction, có khóa theo tài khoản.
+- Ghi chú sửa từ bản cũ hơn bản trên server: server giữ bản của nó và lưu bản của máy thành ghi chú mới
+  "(bản xung đột)". Sửa thắng xóa. Gửi lại cùng nội dung (mạng rớt) không tạo bản sao.
+- Thư mục: bản ghi đến sau thắng.
+
+### Định dạng lỗi
+
+Lỗi trả theo RFC 9457 (`type`, `title`, `status`, `detail`) kèm `code`, `error` (câu hiển thị cho người dùng, app đọc
+trường này) và `requestId` để đối chiếu log. Danh sách mã lỗi: [thiet-ke-api.md §8](../docs/thiet-ke-api.md) và
+[api-phong-nhom-va-admin.md §6](../docs/api-phong-nhom-va-admin.md).
+
+### Giới hạn
+
+Giới hạn tần suất theo IP và theo tài khoản, cấu hình trong [`src/config/limits.js`](src/config/limits.js). Bộ đếm
+nằm trong bộ nhớ tiến trình: **chỉ chạy một bản server**, hoặc chuyển sang kho đếm dùng chung (Redis) trước khi chạy
+nhiều bản.
+
+## Cấu trúc thư mục
+
+| Đường dẫn                         | Nội dung                                                                           |
+| --------------------------------- | ---------------------------------------------------------------------------------- |
+| `src/index.js`, `src/app.js`      | Khởi động server, gắn middleware và route                                          |
+| `src/config/`                     | Đọc biến môi trường (Zod), kết nối DB, giới hạn tần suất                           |
+| `src/auth/`                       | Kiểm tra Google ID token, JWT, băm mật khẩu Admin                                  |
+| `src/middleware/`                 | Xác thực, phân quyền Admin, CORS, kiểm tra dữ liệu, xử lý lỗi                      |
+| `src/routes/`                     | Định nghĩa endpoint theo nhóm                                                      |
+| `src/schemas/`                    | Schema Zod cho body, query, params                                                 |
+| `src/services/`                   | Nghiệp vụ: đồng bộ, ghi chú, chia sẻ, phòng nhóm, quản trị, hạn mức AI, tác vụ nền |
+| `src/agents/`                     | Agent: định nghĩa (`definitions/`), công cụ, bộ chạy nhiều bước                    |
+| `src/gemini.js`                   | Gọi Gemini: model dự phòng, giới hạn RPM, thời gian chờ                            |
+| `src/discovery.js`                | Trả lời gói dò UDP ở chế độ LAN                                                    |
+| `migrations/`                     | File SQL đánh số, chạy theo thứ tự tên bởi `scripts/migrate.js`                    |
+| `scripts/`                        | Migration, quản lý Admin, kiểm tra, tạo chứng chỉ, tác vụ nền                      |
+| `test/unit/`, `test/integration/` | Unit test và test tích hợp với PostgreSQL                                          |
+
+## Triển khai
+
+Máy chủ thật dùng Docker Compose (PostgreSQL + API/Web Admin + Caddy HTTPS): xem [infra/README.md](../infra/README.md).
