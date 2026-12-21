@@ -55,30 +55,36 @@ class SpaceRepository(
 
     suspend fun listSpaces(): List<SpaceSummary> {
         requireAccount()
-        return client.connect().data { api, token -> api.spaces(token) }.spaces
+        val raw = client.connect().data { api, token -> api.spaces(token) }
+        @Suppress("SENSELESS_COMPARISON")
+        if (raw == null || raw.spaces == null) throw AiException("Dữ liệu danh sách phòng không hợp lệ.")
+        return raw.spaces.map(::validateSpace).distinctBy { it.id }
     }
 
     suspend fun createSpace(name: String, description: String = ""): SpaceSummary {
         requireAccount()
         val cleanName = name.trim()
         if (cleanName.isEmpty()) throw AiException("Nhập tên phòng.")
-        return client.connect().data { api, token ->
+        val created = client.connect().data { api, token ->
             api.createSpace(token, CreateSpaceRequest(cleanName, description.trim()))
         }
+        return validateSpace(created)
     }
 
     suspend fun joinSpace(joinCode: String): SpaceSummary {
         requireAccount()
         val code = joinCode.trim().uppercase()
         if (code.length < 4) throw AiException("Mã phòng tối thiểu 4 ký tự.")
-        return client.connect().data { api, token ->
+        val joined = client.connect().data { api, token ->
             api.joinSpace(token, JoinSpaceRequest(code))
         }
+        return validateSpace(joined)
     }
 
     suspend fun getSpace(spaceId: String): SpaceDetailResponse {
         requireAccount()
-        return client.connect().data { api, token -> api.spaceDetail(token, spaceId) }
+        val detail = client.connect().data { api, token -> api.spaceDetail(token, spaceId) }
+        return validateSpaceDetail(detail)
     }
 
     suspend fun updateSpace(spaceId: String, name: String? = null, description: String? = null, isArchived: Boolean? = null): SpaceSummary {
@@ -303,6 +309,34 @@ class SpaceRepository(
         opts.inJustDecodeBounds = false
         opts.inSampleSize = sample
         return BitmapFactory.decodeFile(file.path, opts)
+    }
+
+    /**
+     * Gson dùng Java reflection nên có thể bỏ qua kiểu non-null của Kotlin nếu máy chủ chạy sai phiên bản.
+     * Kiểm tra sớm tại đây để chuyển thành AiException dễ hiểu thay vì văng NullPointerException trên UI.
+     */
+    @Suppress("SENSELESS_COMPARISON")
+    private fun validateSpace(space: SpaceSummary?): SpaceSummary {
+        if (space == null || space.id.isNullOrBlank() || space.name == null || space.joinCode == null) {
+            throw AiException("Phản hồi phòng từ máy chủ không khớp phiên bản ứng dụng. Hãy cập nhật máy chủ.")
+        }
+        return space.copy(
+            description = space.description ?: "",
+            myRole = space.myRole ?: "member",
+        )
+    }
+
+    @Suppress("SENSELESS_COMPARISON")
+    private fun validateSpaceDetail(detail: SpaceDetailResponse?): SpaceDetailResponse {
+        if (detail == null || detail.space == null) {
+            throw AiException("Phản hồi chi tiết phòng không khớp phiên bản ứng dụng. Hãy khởi động lại máy chủ mới nhất.")
+        }
+        return detail.copy(
+            space = validateSpace(detail.space),
+            myRole = detail.myRole ?: detail.space.myRole ?: "member",
+            members = detail.members?.distinctBy { it.uid } ?: emptyList(),
+            sessions = detail.sessions?.distinctBy { it.id } ?: emptyList(),
+        )
     }
 
     private fun requireAccount() {

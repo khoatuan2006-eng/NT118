@@ -40,7 +40,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -293,6 +295,9 @@ fun NoteEditorScreen(
             return@Scaffold
         }
 
+        val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val titleStyle = if (imeOpen) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall
+
         Column(
             Modifier
                 .padding(padding)
@@ -316,11 +321,11 @@ fun NoteEditorScreen(
                 placeholder = {
                     Text(
                         "Tiêu đề ghi chú",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = titleStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 },
-                textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                textStyle = titleStyle.copy(fontWeight = FontWeight.Bold),
                 singleLine = true,
                 readOnly = vm.readOnly,
                 colors = transparentFieldColors(),
@@ -329,84 +334,87 @@ fun NoteEditorScreen(
                     .padding(horizontal = 4.dp),
             )
 
-            if (vm.sharedWithOthers) SharedBanner(
-                text = if (vm.isShared) {
-                    "Được chia sẻ bởi ${vm.sharedBy ?: "người khác"} · " + if (vm.readOnly) "chỉ xem" else "bạn được sửa"
-                } else {
-                    "Đang chia sẻ với ${vm.shareUi.shares.orEmpty().size} người"
-                },
-                refreshing = vm.refreshing,
-                onRefresh = vm::refreshShared,
-            )
+            // Khi mở bàn phím ảo trên màn hình nhỏ, ẩn tạm các dải thông báo và hàng chip để ưu tiên vùng viết chữ.
+            if (!imeOpen) {
+                if (vm.sharedWithOthers) SharedBanner(
+                    text = if (vm.isShared) {
+                        "Được chia sẻ bởi ${vm.sharedBy ?: "người khác"} · " + if (vm.readOnly) "chỉ xem" else "bạn được sửa"
+                    } else {
+                        "Đang chia sẻ với ${vm.shareUi.shares.orEmpty().size} người"
+                    },
+                    refreshing = vm.refreshing,
+                    onRefresh = vm::refreshShared,
+                )
 
-            if (vm.assignedTasks.isNotEmpty()) SharedBanner(
-                text = "Bạn được giao: " + vm.assignedTasks.joinToString("; ") { t ->
-                    t.task + (assignedDue(t.due)?.let { " (hạn $it)" } ?: "")
-                } + (vm.assignedTasks.first().assignedBy?.let { " · bởi $it" } ?: ""),
-                refreshing = false,
-                onRefresh = { vm.assignedTasks = emptyList() },
-                actionLabel = "Ẩn",
-            )
-            // Thẻ gợi ý: agent đã xong (hoặc đang chạy) mà bảng agent đang đóng.
-            val agentState = vm.agent
-            if (!vm.agentOpen && agentState !is AgentUi.Idle && agentState !is AgentUi.Failed) SharedBanner(
-                text = if (agentState is AgentUi.Running) "${vm.agentKind.title} đang làm việc…" else "${vm.agentKind.title} có gợi ý cho ghi chú này",
-                refreshing = false,
-                onRefresh = { vm.agentOpen = true },
-                actionLabel = "Xem",
-            )
+                if (vm.assignedTasks.isNotEmpty()) SharedBanner(
+                    text = "Bạn được giao: " + vm.assignedTasks.joinToString("; ") { t ->
+                        t.task + (assignedDue(t.due)?.let { " (hạn $it)" } ?: "")
+                    } + (vm.assignedTasks.first().assignedBy?.let { " · bởi $it" } ?: ""),
+                    refreshing = false,
+                    onRefresh = { vm.assignedTasks = emptyList() },
+                    actionLabel = "Ẩn",
+                )
+                // Thẻ gợi ý: agent đã xong (hoặc đang chạy) mà bảng agent đang đóng.
+                val agentState = vm.agent
+                if (!vm.agentOpen && agentState !is AgentUi.Idle && agentState !is AgentUi.Failed) SharedBanner(
+                    text = if (agentState is AgentUi.Running) "${vm.agentKind.title} đang làm việc…" else "${vm.agentKind.title} có gợi ý cho ghi chú này",
+                    refreshing = false,
+                    onRefresh = { vm.agentOpen = true },
+                    actionLabel = "Xem",
+                )
 
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                item {
-                    val folder = folders.firstOrNull { it.id == vm.folderId }
-                    EditorFolderChip(
-                        folder = folder?.name.orEmpty(),
-                        color = folder?.color ?: 0,
-                        onClick = { categoryDialog = true },
-                    )
-                }
-                if (vm.canShare && vm.loaded && (linked.isNotEmpty() || vm.content.text.isNotBlank())) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     item {
-                        androidx.compose.material3.AssistChip(
-                            onClick = { prepareContribution() },
-                            shape = MaterialTheme.shapes.small,
-                            label = { Text(com.example.notecraft.ui.spaces.notebookLabel(linked), style = MaterialTheme.typography.labelMedium) },
-                            leadingIcon = {
-                                Icon(
-                                    rememberVectorPainter(NcIcons.People),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
+                        val folder = folders.firstOrNull { it.id == vm.folderId }
+                        EditorFolderChip(
+                            folder = folder?.name.orEmpty(),
+                            color = folder?.color ?: 0,
+                            onClick = { categoryDialog = true },
                         )
                     }
-                }
-                vm.reminderAt?.let { at ->
-                    item {
-                        InputChip(
-                            selected = true,
-                            onClick = { reminderDialog = true },
-                            shape = MaterialTheme.shapes.small,
-                            label = { Text("Nhắc: ${NoteText.formatTime(at)}", style = MaterialTheme.typography.labelMedium) },
-                            leadingIcon = { Icon(Icons.Filled.Notifications, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            trailingIcon = {
-                                // Vùng chạm 32dp (≥24dp theo WCAG 2.5.8), biểu tượng vẫn 16dp.
-                                Box(
-                                    Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .clickable(onClickLabel = "Tắt nhắc", role = Role.Button, onClick = vm::cancelReminder)
-                                        .semantics { contentDescription = "Tắt nhắc" },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                                }
-                            },
-                        )
+                    if (vm.canShare && vm.loaded && (linked.isNotEmpty() || vm.content.text.isNotBlank())) {
+                        item {
+                            androidx.compose.material3.AssistChip(
+                                onClick = { prepareContribution() },
+                                shape = MaterialTheme.shapes.small,
+                                label = { Text(com.example.notecraft.ui.spaces.notebookLabel(linked), style = MaterialTheme.typography.labelMedium) },
+                                leadingIcon = {
+                                    Icon(
+                                        rememberVectorPainter(NcIcons.People),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    vm.reminderAt?.let { at ->
+                        item {
+                            InputChip(
+                                selected = true,
+                                onClick = { reminderDialog = true },
+                                shape = MaterialTheme.shapes.small,
+                                label = { Text("Nhắc: ${NoteText.formatTime(at)}", style = MaterialTheme.typography.labelMedium) },
+                                leadingIcon = { Icon(Icons.Filled.Notifications, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                trailingIcon = {
+                                    // Vùng chạm 32dp (≥24dp theo WCAG 2.5.8), biểu tượng vẫn 16dp.
+                                    Box(
+                                        Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .clickable(onClickLabel = "Tắt nhắc", role = Role.Button, onClick = vm::cancelReminder)
+                                            .semantics { contentDescription = "Tắt nhắc" },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -594,6 +602,7 @@ private fun SharedBanner(text: String, refreshing: Boolean, onRefresh: () -> Uni
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(vertical = 8.dp),
             )
             if (refreshing) {
@@ -695,38 +704,55 @@ private fun EditorToolbar(
     onDiagram: () -> Unit,
     onInsertFormula: () -> Unit,
 ) {
-    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
+    val scrollState = rememberScrollState()
+    val bgColor = MaterialTheme.colorScheme.background
+    Surface(color = bgColor, modifier = Modifier.fillMaxWidth()) {
         Column {
             androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Tool(NcIcons.Undo, "Hoàn tác", enabled = vm.canUndo) { vm.navigateHistory(false) }
-                Tool(NcIcons.Redo, "Làm lại", enabled = vm.canRedo) { vm.navigateHistory(true) }
-                ToolDivider()
-                Tool(NcIcons.Formula, "Công thức toán", highlight = true, onClick = onInsertFormula)
-                Tool(NcIcons.Camera, "Chụp ảnh", onClick = onCapture)
-                Tool(NcIcons.Diagram, "Sơ đồ", onClick = onDiagram)
-                VoiceInput(enabled = vm.loaded, onInsert = vm::insertSpeech)
-                VoiceRecorder(enabled = vm.loaded, owner = vm.owner, onInsert = vm::attachAudio)
-                ToolDivider()
-                Tool(NcIcons.Heading, "Tiêu đề", onClick = vm::heading)
-                Tool(NcIcons.Bold, "In đậm", onClick = vm::bold)
-                Tool(NcIcons.Italic, "In nghiêng", onClick = vm::italic)
-                Tool(NcIcons.Strike, "Gạch ngang", onClick = vm::strike)
-                Tool(NcIcons.Link, "Liên kết", onClick = vm::link)
-                ToolDivider()
-                Tool(NcIcons.Bullet, "Danh sách chấm", onClick = vm::bullet)
-                Tool(NcIcons.Numbered, "Danh sách số", onClick = vm::numbered)
-                Tool(NcIcons.Checklist, "Việc cần làm", onClick = vm::checklist)
-                Tool(NcIcons.Quote, "Trích dẫn", onClick = vm::quote)
-                Tool(NcIcons.Code, "Mã", onClick = vm::code)
-                Tool(NcIcons.Table, "Bảng", onClick = vm::table)
-                Tool(NcIcons.Divider, "Đường kẻ", onClick = vm::divider)
+            Box(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(scrollState)
+                        .padding(start = 6.dp, end = 24.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Tool(NcIcons.Undo, "Hoàn tác", enabled = vm.canUndo) { vm.navigateHistory(false) }
+                    Tool(NcIcons.Redo, "Làm lại", enabled = vm.canRedo) { vm.navigateHistory(true) }
+                    ToolDivider()
+                    Tool(NcIcons.Formula, "Công thức toán", highlight = true, onClick = onInsertFormula)
+                    Tool(NcIcons.Checklist, "Việc cần làm", onClick = vm::checklist)
+                    Tool(NcIcons.Bold, "In đậm", onClick = vm::bold)
+                    Tool(NcIcons.Camera, "Chụp ảnh", onClick = onCapture)
+                    VoiceRecorder(enabled = vm.loaded, owner = vm.owner, onInsert = vm::attachAudio)
+                    VoiceInput(enabled = vm.loaded, onInsert = vm::insertSpeech)
+                    ToolDivider()
+                    Tool(NcIcons.Heading, "Tiêu đề", onClick = vm::heading)
+                    Tool(NcIcons.Italic, "In nghiêng", onClick = vm::italic)
+                    Tool(NcIcons.Bullet, "Danh sách chấm", onClick = vm::bullet)
+                    Tool(NcIcons.Numbered, "Danh sách số", onClick = vm::numbered)
+                    Tool(NcIcons.Diagram, "Sơ đồ", onClick = onDiagram)
+                    Tool(NcIcons.Link, "Liên kết", onClick = vm::link)
+                    Tool(NcIcons.Strike, "Gạch ngang", onClick = vm::strike)
+                    ToolDivider()
+                    Tool(NcIcons.Quote, "Trích dẫn", onClick = vm::quote)
+                    Tool(NcIcons.Code, "Mã", onClick = vm::code)
+                    Tool(NcIcons.Table, "Bảng", onClick = vm::table)
+                    Tool(NcIcons.Divider, "Đường kẻ", onClick = vm::divider)
+                }
+                if (scrollState.canScrollForward) {
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(28.dp)
+                            .height(44.dp)
+                            .background(
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    listOf(Color.Transparent, bgColor),
+                                ),
+                            ),
+                    )
+                }
             }
         }
     }
