@@ -22,10 +22,10 @@ Kiểm tra: `npm run check` (HTTPS, Gemini) và `npm run check:db` (PostgreSQL).
 
 ### Hai chế độ mạng (`TLS_MODE`)
 
-| Chế độ | Khi nào | Cách hoạt động |
-|---|---|---|
-| `lan` (mặc định) | Laptop chạy server, điện thoại dùng chung hotspot | HTTPS với chứng chỉ tự ký `npm run cert` tạo ra. Lệnh này chép chứng chỉ công khai vào `app/src/main/res/raw/notecraft_lan.pem` để app ghim. Server trả lời gói dò UDP cổng 41234 để app tự tìm. Chạy `mo-firewall.bat` một lần để mở TCP 3000 và UDP 41234 |
-| `http` | Chạy sau reverse proxy (Caddy, Nginx, Cloudflare Tunnel), kể cả khi triển khai bằng Docker | HTTP thuần; proxy lo HTTPS. Đặt `TRUST_PROXY` bằng số bước proxy để giới hạn tần suất theo IP đúng |
+| Chế độ           | Khi nào                                                                                    | Cách hoạt động                                                                                                                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lan` (mặc định) | Laptop chạy server, điện thoại dùng chung hotspot                                          | HTTPS với chứng chỉ tự ký `npm run cert` tạo ra. Lệnh này chép chứng chỉ công khai vào `app/src/main/res/raw/notecraft_lan.pem` để app ghim. Server trả lời gói dò UDP cổng 41234 để app tự tìm. Chạy `mo-firewall.bat` một lần để mở TCP 3000 và UDP 41234 |
+| `http`           | Chạy sau reverse proxy (Caddy, Nginx, Cloudflare Tunnel), kể cả khi triển khai bằng Docker | HTTP thuần; proxy lo HTTPS. Đặt `TRUST_PROXY` bằng số bước proxy để giới hạn tần suất theo IP đúng                                                                                                                                                          |
 
 Chứng chỉ LAN có hạn 365 ngày. Không đưa khóa riêng trong `.tls/` lên Git.
 
@@ -33,34 +33,34 @@ Chứng chỉ LAN có hạn 365 ngày. Không đưa khóa riêng trong `.tls/` l
 
 Mẫu đầy đủ kèm giải thích: [`.env.example`](.env.example). Bản cho máy chủ thật: [`infra/env/`](../infra/env/).
 
-| Biến | Ý nghĩa |
-|---|---|
-| `DATABASE_URL`, `DB_SSL`, `DB_POOL_MAX` | Kết nối PostgreSQL |
-| `JWT_SECRET` | Khóa ký phiên đăng nhập, **bí mật**, ít nhất 32 ký tự, mỗi môi trường một khóa |
-| `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS` | Thời hạn access token (mặc định 15 phút) và refresh token (30 ngày) |
-| `GOOGLE_CLIENT_IDS` | **Web client ID** của Google (giống `google_web_client_id` trong app), không phải Android client ID |
-| `GEMINI_API_KEY`, `GEMINI_BACKUP_KEY` | Khóa Gemini. Để trống thì AI trả lời mẫu (chế độ thử) |
-| `NOTECRAFT_PRIMARY_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_RPM` | Model chính, model dự phòng, số lượt/phút của từng model (JSON) |
-| `TLS_MODE`, `HOST`, `PORT`, `TRUST_PROXY` | Chế độ mạng, địa chỉ lắng nghe, cổng, số bước proxy phía trước |
-| `ADMIN_EMAILS` | Email Google được tự cấp quyền Admin khi đăng nhập app |
-| `ADMIN_WEB_DIR`, `CORS_ORIGINS` | Thư mục bản build Web Admin (`off` để tắt); origin được gọi API từ trình duyệt khi chạy Web Admin riêng |
-| `STATS_TIMEZONE` | Múi giờ chia ngày cho thống kê (mặc định `Asia/Ho_Chi_Minh`) |
-| `AGENT_MAX_STEPS` | Số bước tối đa của một lần chạy Agent |
-| `BACKGROUND_JOBS`, `AI_LOG_RETENTION_DAYS` | Tác vụ nền mỗi 6 giờ: dọn thùng rác quá 30 ngày, phiên hết hạn, nhật ký AI cũ |
+| Biến                                                             | Ý nghĩa                                                                                                 |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `DB_SSL`, `DB_POOL_MAX`                          | Kết nối PostgreSQL                                                                                      |
+| `JWT_SECRET`                                                     | Khóa ký phiên đăng nhập, **bí mật**, ít nhất 32 ký tự, mỗi môi trường một khóa                          |
+| `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS`             | Thời hạn access token (mặc định 15 phút) và refresh token (30 ngày)                                     |
+| `GOOGLE_CLIENT_IDS`                                              | **Web client ID** của Google (giống `google_web_client_id` trong app), không phải Android client ID     |
+| `GEMINI_API_KEY`, `GEMINI_BACKUP_KEY`                            | Khóa Gemini. Để trống thì AI trả lời mẫu (chế độ thử)                                                   |
+| `NOTECRAFT_PRIMARY_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_RPM` | Model chính, model dự phòng, số lượt/phút của từng model (JSON)                                         |
+| `TLS_MODE`, `HOST`, `PORT`, `TRUST_PROXY`                        | Chế độ mạng, địa chỉ lắng nghe, cổng, số bước proxy phía trước                                          |
+| `ADMIN_EMAILS`                                                   | Email Google được tự cấp quyền Admin khi đăng nhập app                                                  |
+| `ADMIN_WEB_DIR`, `CORS_ORIGINS`                                  | Thư mục bản build Web Admin (`off` để tắt); origin được gọi API từ trình duyệt khi chạy Web Admin riêng |
+| `STATS_TIMEZONE`                                                 | Múi giờ chia ngày cho thống kê (mặc định `Asia/Ho_Chi_Minh`)                                            |
+| `AGENT_MAX_STEPS`                                                | Số bước tối đa của một lần chạy Agent                                                                   |
+| `BACKGROUND_JOBS`, `AI_LOG_RETENTION_DAYS`                       | Tác vụ nền mỗi 6 giờ: dọn thùng rác quá 30 ngày, phiên hết hạn, nhật ký AI cũ                           |
 
 ## Lệnh npm
 
-| Lệnh | Việc làm |
-|---|---|
-| `npm start` / `npm run dev` | Chạy server / chạy và tự khởi động lại khi sửa code |
-| `npm run db:migrate` | Áp các migration mới trong `migrations/` |
-| `npm run cert` | Tạo chứng chỉ HTTPS cho chế độ LAN |
-| `npm run check`, `npm run check:db` | Kiểm tra HTTPS + Gemini, kiểm tra PostgreSQL |
-| `npm run admin -- <lệnh>` | Quản lý Admin: `list`, `create <email> "<tên>"`, `promote`, `demote`, `password`, `unlock`, `token` (`token` bị chặn khi `NODE_ENV=production`) |
-| `npm run jobs:once` | Chạy tác vụ nền một lần (dùng với cron khi `BACKGROUND_JOBS=false`) |
-| `npm test` | Unit test, Gemini giả lập, không cần DB |
-| `npm run test:db` | Test tích hợp với PostgreSQL thật (đọc `DATABASE_URL`) |
-| `npm run lint`, `npm run format:check`, `npm run format` | ESLint và Prettier |
+| Lệnh                                                     | Việc làm                                                                                                                                        |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm start` / `npm run dev`                              | Chạy server / chạy và tự khởi động lại khi sửa code                                                                                             |
+| `npm run db:migrate`                                     | Áp các migration mới trong `migrations/`                                                                                                        |
+| `npm run cert`                                           | Tạo chứng chỉ HTTPS cho chế độ LAN                                                                                                              |
+| `npm run check`, `npm run check:db`                      | Kiểm tra HTTPS + Gemini, kiểm tra PostgreSQL                                                                                                    |
+| `npm run admin -- <lệnh>`                                | Quản lý Admin: `list`, `create <email> "<tên>"`, `promote`, `demote`, `password`, `unlock`, `token` (`token` bị chặn khi `NODE_ENV=production`) |
+| `npm run jobs:once`                                      | Chạy tác vụ nền một lần (dùng với cron khi `BACKGROUND_JOBS=false`)                                                                             |
+| `npm test`                                               | Unit test, Gemini giả lập, không cần DB                                                                                                         |
+| `npm run test:db`                                        | Test tích hợp với PostgreSQL thật (đọc `DATABASE_URL`)                                                                                          |
+| `npm run lint`, `npm run format:check`, `npm run format` | ESLint và Prettier                                                                                                                              |
 
 ## Đăng nhập và phân quyền
 
@@ -75,21 +75,21 @@ Mẫu đầy đủ kèm giải thích: [`.env.example`](.env.example). Bản cho
 
 Mọi API nằm dưới `/api/v1`, trừ các đường dẫn kiểm tra sống.
 
-| Nhóm | Endpoint | Tài liệu |
-|---|---|---|
-| Kiểm tra sống | `GET /health` (DB), `GET /api/health` (Gemini), `GET /api/ping` | [thiet-ke-api.md §8](../docs/thiet-ke-api.md) |
-| Đăng nhập & hồ sơ | `POST /auth/google`, `/auth/refresh`, `/auth/logout`, `/auth/admin-login`; `GET, PATCH /users/me` | [§1](../docs/thiet-ke-api.md) |
-| Đồng bộ | `POST /sync`: gửi thay đổi `dirty`, nhận thay đổi sau `cursor` | [§2](../docs/thiet-ke-api.md) |
-| Thư mục | `GET, POST /folders`; `PATCH, DELETE /folders/:folderId` | [§3](../docs/thiet-ke-api.md) |
-| Ghi chú | `GET, POST /notes`; `GET, PATCH, DELETE /notes/:noteId` | [§4](../docs/thiet-ke-api.md) |
-| Thùng rác | `GET, DELETE /trash/notes`; `POST /trash/notes/:noteId/restore`; `DELETE /trash/notes/:noteId` | [§5](../docs/thiet-ke-api.md) |
-| Ảnh, ghi âm | `PUT, GET, DELETE /photos/:name`, `/audio/:name` | [§6](../docs/thiet-ke-api.md) |
-| Chia sẻ | `GET, PUT /notes/:noteId/shares`; `DELETE /notes/:noteId/shares/:userUid` | |
-| AI | `POST /ai/chat`, `/ai/summarize`, `/ai/explain`, `/ai/check` | [§7](../docs/thiet-ke-api.md) |
-| Agent @Skill | `POST /ai/agent/run`, `GET /ai/skills` | [api-phong-nhom-va-admin.md §4](../docs/api-phong-nhom-va-admin.md) |
-| Agent nhiều bước | `POST, GET /agent/runs`, `GET /agent/runs/:id/events`, `GET, PATCH /agent/outputs`, `GET /agent/assigned` | [thiet-ke-subagent.md](../docs/thiet-ke-subagent.md) |
-| Phòng nhóm | `/spaces`, `/spaces/join`, `/spaces/:spaceId/...`, `/sessions/:sessionId/...` (Bản tổng hợp, sổ ghi chép), `/posts/:postId/...` (bình chọn, bình luận, sao về sổ), `POST /reports` | [api-phong-nhom-va-admin.md §3](../docs/api-phong-nhom-va-admin.md) |
-| Quản trị | `/admin/*`: thống kê, người dùng, phòng, báo cáo, dung lượng, AI, @Skill, nhật ký | [api-phong-nhom-va-admin.md §5](../docs/api-phong-nhom-va-admin.md) |
+| Nhóm              | Endpoint                                                                                                                                                                           | Tài liệu                                                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Kiểm tra sống     | `GET /health` (DB), `GET /api/health` (Gemini), `GET /api/ping`                                                                                                                    | [thiet-ke-api.md §8](../docs/thiet-ke-api.md)                       |
+| Đăng nhập & hồ sơ | `POST /auth/google`, `/auth/refresh`, `/auth/logout`, `/auth/admin-login`; `GET, PATCH /users/me`                                                                                  | [§1](../docs/thiet-ke-api.md)                                       |
+| Đồng bộ           | `POST /sync`: gửi thay đổi `dirty`, nhận thay đổi sau `cursor`                                                                                                                     | [§2](../docs/thiet-ke-api.md)                                       |
+| Thư mục           | `GET, POST /folders`; `PATCH, DELETE /folders/:folderId`                                                                                                                           | [§3](../docs/thiet-ke-api.md)                                       |
+| Ghi chú           | `GET, POST /notes`; `GET, PATCH, DELETE /notes/:noteId`                                                                                                                            | [§4](../docs/thiet-ke-api.md)                                       |
+| Thùng rác         | `GET, DELETE /trash/notes`; `POST /trash/notes/:noteId/restore`; `DELETE /trash/notes/:noteId`                                                                                     | [§5](../docs/thiet-ke-api.md)                                       |
+| Ảnh, ghi âm       | `PUT, GET, DELETE /photos/:name`, `/audio/:name`                                                                                                                                   | [§6](../docs/thiet-ke-api.md)                                       |
+| Chia sẻ           | `GET, PUT /notes/:noteId/shares`; `DELETE /notes/:noteId/shares/:userUid`                                                                                                          |                                                                     |
+| AI                | `POST /ai/chat`, `/ai/summarize`, `/ai/explain`, `/ai/check`                                                                                                                       | [§7](../docs/thiet-ke-api.md)                                       |
+| Agent @Skill      | `POST /ai/agent/run`, `GET /ai/skills`                                                                                                                                             | [api-phong-nhom-va-admin.md §4](../docs/api-phong-nhom-va-admin.md) |
+| Agent nhiều bước  | `POST, GET /agent/runs`, `GET /agent/runs/:id/events`, `GET, PATCH /agent/outputs`, `GET /agent/assigned`                                                                          | [thiet-ke-subagent.md](../docs/thiet-ke-subagent.md)                |
+| Phòng nhóm        | `/spaces`, `/spaces/join`, `/spaces/:spaceId/...`, `/sessions/:sessionId/...` (Bản tổng hợp, sổ ghi chép), `/posts/:postId/...` (bình chọn, bình luận, sao về sổ), `POST /reports` | [api-phong-nhom-va-admin.md §3](../docs/api-phong-nhom-va-admin.md) |
+| Quản trị          | `/admin/*`: thống kê, người dùng, phòng, báo cáo, dung lượng, AI, @Skill, nhật ký                                                                                                  | [api-phong-nhom-va-admin.md §5](../docs/api-phong-nhom-va-admin.md) |
 
 ### Đồng bộ và xung đột
 
@@ -113,21 +113,21 @@ nhiều bản.
 
 ## Cấu trúc thư mục
 
-| Đường dẫn | Nội dung |
-|---|---|
-| `src/index.js`, `src/app.js` | Khởi động server, gắn middleware và route |
-| `src/config/` | Đọc biến môi trường (Zod), kết nối DB, giới hạn tần suất |
-| `src/auth/` | Kiểm tra Google ID token, JWT, băm mật khẩu Admin |
-| `src/middleware/` | Xác thực, phân quyền Admin, CORS, kiểm tra dữ liệu, xử lý lỗi |
-| `src/routes/` | Định nghĩa endpoint theo nhóm |
-| `src/schemas/` | Schema Zod cho body, query, params |
-| `src/services/` | Nghiệp vụ: đồng bộ, ghi chú, chia sẻ, phòng nhóm, quản trị, hạn mức AI, tác vụ nền |
-| `src/agents/` | Agent: định nghĩa (`definitions/`), công cụ, bộ chạy nhiều bước |
-| `src/gemini.js` | Gọi Gemini: model dự phòng, giới hạn RPM, thời gian chờ |
-| `src/discovery.js` | Trả lời gói dò UDP ở chế độ LAN |
-| `migrations/` | File SQL đánh số, chạy theo thứ tự tên bởi `scripts/migrate.js` |
-| `scripts/` | Migration, quản lý Admin, kiểm tra, tạo chứng chỉ, tác vụ nền |
-| `test/unit/`, `test/integration/` | Unit test và test tích hợp với PostgreSQL |
+| Đường dẫn                         | Nội dung                                                                           |
+| --------------------------------- | ---------------------------------------------------------------------------------- |
+| `src/index.js`, `src/app.js`      | Khởi động server, gắn middleware và route                                          |
+| `src/config/`                     | Đọc biến môi trường (Zod), kết nối DB, giới hạn tần suất                           |
+| `src/auth/`                       | Kiểm tra Google ID token, JWT, băm mật khẩu Admin                                  |
+| `src/middleware/`                 | Xác thực, phân quyền Admin, CORS, kiểm tra dữ liệu, xử lý lỗi                      |
+| `src/routes/`                     | Định nghĩa endpoint theo nhóm                                                      |
+| `src/schemas/`                    | Schema Zod cho body, query, params                                                 |
+| `src/services/`                   | Nghiệp vụ: đồng bộ, ghi chú, chia sẻ, phòng nhóm, quản trị, hạn mức AI, tác vụ nền |
+| `src/agents/`                     | Agent: định nghĩa (`definitions/`), công cụ, bộ chạy nhiều bước                    |
+| `src/gemini.js`                   | Gọi Gemini: model dự phòng, giới hạn RPM, thời gian chờ                            |
+| `src/discovery.js`                | Trả lời gói dò UDP ở chế độ LAN                                                    |
+| `migrations/`                     | File SQL đánh số, chạy theo thứ tự tên bởi `scripts/migrate.js`                    |
+| `scripts/`                        | Migration, quản lý Admin, kiểm tra, tạo chứng chỉ, tác vụ nền                      |
+| `test/unit/`, `test/integration/` | Unit test và test tích hợp với PostgreSQL                                          |
 
 ## Triển khai
 
