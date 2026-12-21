@@ -4,6 +4,19 @@ Trang quản trị cho NoteCraft: thống kê, người dùng, phòng nhóm, ki�
 @Skill và nhật ký quản trị. React 19 + Vite + TypeScript, CSS thuần, biểu đồ SVG tự vẽ (không thư viện ngoài).
 API dùng: [docs/api-phong-nhom-va-admin.md](../docs/api-phong-nhom-va-admin.md).
 
+## Các trang
+
+| Trang | Việc làm được |
+| --- | --- |
+| Tổng quan | KPI và biểu đồ 7/30 ngày: người dùng mới và hoạt động, ghi chú, thẻ trong phòng, lượt gọi AI và lỗi |
+| Người dùng | Tìm theo email/tên/UID, xem thiết bị đang đăng nhập và mức dùng AI, đổi quyền Admin, khóa/mở khóa, đăng xuất mọi thiết bị |
+| Phòng nhóm | Danh sách phòng kèm số thành viên, buổi, thẻ và báo cáo chờ; khóa hoặc lưu trữ phòng |
+| Báo cáo | Hàng đợi báo cáo vi phạm; bỏ qua, gỡ nội dung hoặc khóa phòng |
+| Dung lượng | Dung lượng DB và ảnh, bảng lớn nhất; dọn ảnh không còn được dùng, dọn thùng rác quá hạn |
+| Giám sát AI | Lượt gọi theo ngày, tính năng, model, tài khoản; mã lỗi; RPM và lỗi 429/504 của khóa Gemini |
+| @Skill | Tạo, sửa, bật/tắt mẫu prompt cho Agent |
+| Nhật ký | Mọi thao tác thay đổi dữ liệu của Admin, kể cả qua dòng lệnh |
+
 ## Chạy cùng server (khuyến nghị)
 
 ```powershell
@@ -12,8 +25,9 @@ npm ci
 npm run build
 ```
 
-Server NoteCraft tự phục vụ thư mục `web-admin/dist` tại `https://<máy chủ>:3000/admin/` (đổi bằng `ADMIN_WEB_DIR`).
-Cùng origin với API nên không cần CORS.
+Server NoteCraft tự phục vụ thư mục `web-admin/dist` tại `/admin/` (đổi bằng `ADMIN_WEB_DIR`): trên máy chủ thật là
+`https://<tên miền>/admin/`, khi chạy trên laptop là `https://localhost:3000/admin/`. Cùng origin với API nên không cần
+CORS. Khi triển khai bằng Docker, Web Admin được build sẵn trong image (xem [infra/README.md](../infra/README.md)).
 
 ## Chạy khi phát triển giao diện
 
