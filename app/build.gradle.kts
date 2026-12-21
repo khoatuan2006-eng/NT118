@@ -4,6 +4,12 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Máy chủ NoteCraft công khai mặc định (gradle.properties: notecraft.serverUrl). Trống = máy chủ LAN qua hotspot.
+val serverUrl = providers.gradleProperty("notecraft.serverUrl").getOrElse("").trim()
+require(serverUrl.isEmpty() || Regex("""^https://[A-Za-z0-9.-]+(:\d+)?/?$""").matches(serverUrl)) {
+    "notecraft.serverUrl phải có dạng https://ten-mien (không đường dẫn), đang là: $serverUrl"
+}
+
 android {
     namespace = "com.example.notecraft"
     compileSdk {
@@ -19,6 +25,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
         versionName = "1.0"
+
+        buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
 
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64") }
     }

@@ -39,18 +39,23 @@ class ServerClient(private val config: ServerConfig, private val auth: AuthRepos
             val address = url.toHttpUrl()
             require(address.isHttps && address.username.isEmpty() && address.password.isEmpty())
             require(address.encodedPath == "/" && address.query == null && address.fragment == null)
-            // IP thay đổi theo hotspot. TLS vẫn xác minh tên và chứng chỉ đã ghim của laptop.
-            val target = address.newBuilder().host("notecraft.invalid").build()
-            val lanClient = client.newBuilder()
-                .proxy(java.net.Proxy.NO_PROXY)
-                .dns(object : okhttp3.Dns {
-                    override fun lookup(hostname: String) = InetAddress.getAllByName(address.host).toList()
-                })
-                .connectionPool(okhttp3.ConnectionPool())
-                .build()
+            val (target, http) = if (ServerConfig.isIpAddress(address.host)) {
+                // Máy chủ LAN: IP thay đổi theo hotspot. TLS vẫn xác minh tên và chứng chỉ đã ghim của laptop
+                // (network_security_config.xml, tên notecraft.invalid).
+                address.newBuilder().host("notecraft.invalid").build() to client.newBuilder()
+                    .proxy(java.net.Proxy.NO_PROXY)
+                    .dns(object : okhttp3.Dns {
+                        override fun lookup(hostname: String) = InetAddress.getAllByName(address.host).toList()
+                    })
+                    .connectionPool(okhttp3.ConnectionPool())
+                    .build()
+            } else {
+                // Máy chủ công khai theo tên miền: DNS và chứng chỉ CA thông thường của hệ thống.
+                address to client
+            }
             Retrofit.Builder()
                 .baseUrl(target)
-                .client(lanClient)
+                .client(http)
                 .addConverterFactory(GsonConverterFactory.create())
                 .build()
                 .create(BackendApi::class.java)
@@ -65,7 +70,7 @@ class ServerClient(private val config: ServerConfig, private val auth: AuthRepos
 
     suspend fun connect(uid: String = auth.uid): Session {
         val url = discover() ?: throw AiException(
-            "Chưa kết nối được máy chủ NoteCraft. Kiểm tra server và mạng Wi-Fi."
+            "Chưa kết nối được máy chủ NoteCraft. Kiểm tra máy chủ và kết nối mạng."
         )
         if (uid != auth.uid) throw AiException("Tài khoản đã thay đổi.")
         return Session(uid, api(url))
@@ -73,7 +78,7 @@ class ServerClient(private val config: ServerConfig, private val auth: AuthRepos
 
     /** Đổi Google ID token lấy phiên đăng nhập NoteCraft (chưa cần token). */
     suspend fun login(idToken: String, deviceName: String?): LoginResponse {
-        val url = discover() ?: throw AiException("Chưa kết nối được máy chủ NoteCraft. Kiểm tra server và mạng Wi-Fi.")
+        val url = discover() ?: throw AiException("Chưa kết nối được máy chủ NoteCraft. Kiểm tra máy chủ và kết nối mạng.")
         return call { api(url).loginGoogle(GoogleLogin(idToken, deviceName)) }
     }
 
@@ -119,6 +124,7 @@ class ServerClient(private val config: ServerConfig, private val auth: AuthRepos
         var tlsFailed = false
         val url = chooseServer(
             saved = config.url.value,
+            preset = ServerConfig.PRESET,
             discover = { try { ServerDiscovery.find() } catch (_: IOException) { null } },
             reachable = { candidate ->
                 try {
@@ -148,9 +154,15 @@ class ServerClient(private val config: ServerConfig, private val auth: AuthRepos
     } catch (e: javax.net.ssl.SSLException) {
         throw AiException("Không xác minh được máy chủ HTTPS. Kiểm tra chứng chỉ và phiên bản ứng dụng.", e)
     } catch (e: IOException) {
+        val url = config.url.value
+        val lan = runCatching { ServerConfig.isIpAddress(url.toHttpUrl().host) }.getOrDefault(true)
         throw AiException(
-            "Không kết nối được máy chủ ${config.url.value}. Kiểm tra laptop đã chạy server, " +
-                "điện thoại và laptop chung hotspot, và đã mở firewall."
+            if (lan) {
+                "Không kết nối được máy chủ $url. Kiểm tra laptop đã chạy server, " +
+                    "điện thoại và laptop chung hotspot, và đã mở firewall."
+            } else {
+                "Không kết nối được máy chủ $url. Kiểm tra kết nối Internet rồi thử lại."
+            }
         )
     }
 }
