@@ -1,0 +1,133 @@
+/* NoteCraft Admin. Màu biểu đồ theo bảng màu đã kiểm định (dataviz reference palette):
+   chuỗi 1 = xanh, chuỗi 2 = cam; trạng thái good/warning/critical luôn kèm biểu tượng + chữ. */
+
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface-1: #ffffff;
+  --surface-2: #f3f3f3;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.1);
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --seq-track: #cce3fd;
+  --accent: #257de0;
+  --accent-text: #1b64be;
+  --accent-soft: #e8f1fd;
+  --good: #0aac23;
+  --good-text: #006c10;
+  --warning: #fbb315;
+  --warning-text: #8a5a00;
+  --critical: #dc3c3d;
+  --critical-text: #b3261e;
+  --neutral-text: #555555;
+  --focus: #1b64be;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04);
+  --radius: 12px;
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme='light'])) {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface-1: #191919;
+    --surface-2: #222222;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.1);
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --seq-track: #0e3d7e;
+    --accent: #338ced;
+    --accent-text: #6aabf1;
+    --accent-soft: #14273d;
+    --good-text: #53c556;
+    --warning-text: #fbb315;
+    --critical-text: #f28b82;
+    --neutral-text: #b5b5b5;
+    --focus: #6aabf1;
+    --shadow: none;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --page: #0b0b0b;
+  --surface-1: #191919;
+  --surface-2: #222222;
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --grid: #303030;
+  --axis: #474747;
+  --border: rgba(255, 255, 255, 0.1);
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --seq-track: #0e3d7e;
+  --accent: #338ced;
+  --accent-text: #6aabf1;
+  --accent-soft: #14273d;
+  --good-text: #53c556;
+  --warning-text: #fbb315;
+  --critical-text: #f28b82;
+  --neutral-text: #b5b5b5;
+  --focus: #6aabf1;
+  --shadow: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text-primary);
+  font: 14px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+code {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.92em;
+}
+h1,
+h2 {
+  margin: 0;
+  font-weight: 600;
+}
+h1 {
+  font-size: 22px;
+}
+h2 {
+  font-size: 15px;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.muted {
+  color: var(--text-secondary);
+}
+.small {
+  font-size: 12px;
+}
+.nowrap {
+  white-space: nowrap;
+}

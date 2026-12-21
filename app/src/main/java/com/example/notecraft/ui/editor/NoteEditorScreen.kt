@@ -125,7 +125,6 @@ fun NoteEditorScreen(
     val folders by vm.folders.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var tab by remember { mutableIntStateOf(0) }          // 0 = Soạn, 1 = Xem trước
-    var menuOpen by remember { mutableStateOf(false) }
     var printRequest by remember { mutableStateOf(false) }
     var outline by remember { mutableStateOf(false) }
     val showOutline = { tab = 1; outline = true }
@@ -199,93 +198,19 @@ fun NoteEditorScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                navigationIcon = {
-                    IconButton(onClick = close) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                },
-                title = {
-                    BoxWithConstraints {
-                        val scale = LocalDensity.current.fontScale
-                        if (vm.readOnly) {
-                            Text("Chỉ xem", style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        } else if (maxWidth < (85 * scale).dp) {
-                            TextButton(
-                                onClick = { tab = 1 - tab },
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                            ) {
-                                Text(if (tab == 0) "Xem" else "Soạn", maxLines = 1)
-                            }
-                        } else {
-                            EditorModePill(tab = tab, compact = maxWidth < (158 * scale).dp, onSelect = { tab = it })
-                        }
-                    }
-                },
-                actions = {
-                    AssistantButton(onClick = { vm.saveThen(onAskAi) })
-                    IconButton(onClick = vm::togglePin) {
-                        if (vm.pinned) Icon(Icons.Filled.Star, contentDescription = "Bỏ ghim", tint = PinnedTint)
-                        else Icon(Icons.Outlined.Star, contentDescription = "Ghim", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = {
-                        reminderDialog = true
-                    }) {
-                        Icon(
-                            Icons.Filled.Notifications,
-                            contentDescription = "Nhắc ôn tập",
-                            tint = if (vm.reminderAt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "Thêm")
-                        }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            if (vm.canShare) DropdownMenuItem(
-                                text = { Text("Chia sẻ") },
-                                leadingIcon = { Icon(rememberVectorPainter(NcIcons.People), null) },
-                                enabled = vm.loaded,
-                                onClick = { menuOpen = false; vm.openSharing() },
-                            )
-                            if (vm.canShare) DropdownMenuItem(
-                                text = { Text("Liên kết với buổi…") },
-                                leadingIcon = { Icon(rememberVectorPainter(NcIcons.People), null) },
-                                enabled = vm.loaded && vm.content.text.isNotBlank(),
-                                onClick = { menuOpen = false; prepareContribution() },
-                            )
-                            if (vm.canUseAgent) AgentKind.entries.forEach { kind ->
-                                DropdownMenuItem(
-                                    text = { Text(kind.title) },
-                                    enabled = vm.loaded,
-                                    onClick = { menuOpen = false; vm.openAgent(kind) },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("Mục lục") },
-                                enabled = vm.content.text.isNotBlank(),
-                                onClick = { menuOpen = false; showOutline() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Xuất PDF") },
-                                enabled = vm.loaded && (vm.title.isNotBlank() || vm.content.text.isNotBlank()),
-                                onClick = { menuOpen = false; tab = 1; printRequest = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Xuất file .md") },
-                                onClick = { menuOpen = false; exportLauncher.launch(vm.exportName()) },
-                            )
-                            if (vm.isShared) DropdownMenuItem(
-                                text = { Text("Rời khỏi ghi chú") },
-                                onClick = { menuOpen = false; confirmLeave = true },
-                            ) else DropdownMenuItem(
-                                text = { Text("Chuyển vào thùng rác") },
-                                onClick = { menuOpen = false; confirmDelete = true },
-                            )
-                        }
-                    }
-                },
+            EditorTopBar(
+                vm = vm,
+                tab = tab,
+                onTabChange = { tab = it },
+                onClose = close,
+                onAskAi = onAskAi,
+                onReminder = { reminderDialog = true },
+                onLinkSession = ::prepareContribution,
+                onOutline = showOutline,
+                onPrint = { tab = 1; printRequest = true },
+                onExportMarkdown = { exportLauncher.launch(vm.exportName()) },
+                onLeave = { confirmLeave = true },
+                onDelete = { confirmDelete = true },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -336,87 +261,17 @@ fun NoteEditorScreen(
 
             // Khi mở bàn phím ảo trên màn hình nhỏ, ẩn tạm các dải thông báo và hàng chip để ưu tiên vùng viết chữ.
             if (!imeOpen) {
-                if (vm.sharedWithOthers) SharedBanner(
-                    text = if (vm.isShared) {
-                        "Được chia sẻ bởi ${vm.sharedBy ?: "người khác"} · " + if (vm.readOnly) "chỉ xem" else "bạn được sửa"
-                    } else {
-                        "Đang chia sẻ với ${vm.shareUi.shares.orEmpty().size} người"
-                    },
-                    refreshing = vm.refreshing,
-                    onRefresh = vm::refreshShared,
+                EditorBanners(vm)
+                val folder = folders.firstOrNull { it.id == vm.folderId }
+                EditorChipsRow(
+                    vm = vm,
+                    folderName = folder?.name.orEmpty(),
+                    folderColor = folder?.color ?: 0,
+                    linked = linked,
+                    onPickFolder = { categoryDialog = true },
+                    onLinkSession = ::prepareContribution,
+                    onReminder = { reminderDialog = true },
                 )
-
-                if (vm.assignedTasks.isNotEmpty()) SharedBanner(
-                    text = "Bạn được giao: " + vm.assignedTasks.joinToString("; ") { t ->
-                        t.task + (assignedDue(t.due)?.let { " (hạn $it)" } ?: "")
-                    } + (vm.assignedTasks.first().assignedBy?.let { " · bởi $it" } ?: ""),
-                    refreshing = false,
-                    onRefresh = { vm.assignedTasks = emptyList() },
-                    actionLabel = "Ẩn",
-                )
-                // Thẻ gợi ý: agent đã xong (hoặc đang chạy) mà bảng agent đang đóng.
-                val agentState = vm.agent
-                if (!vm.agentOpen && agentState !is AgentUi.Idle && agentState !is AgentUi.Failed) SharedBanner(
-                    text = if (agentState is AgentUi.Running) "${vm.agentKind.title} đang làm việc…" else "${vm.agentKind.title} có gợi ý cho ghi chú này",
-                    refreshing = false,
-                    onRefresh = { vm.agentOpen = true },
-                    actionLabel = "Xem",
-                )
-
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    item {
-                        val folder = folders.firstOrNull { it.id == vm.folderId }
-                        EditorFolderChip(
-                            folder = folder?.name.orEmpty(),
-                            color = folder?.color ?: 0,
-                            onClick = { categoryDialog = true },
-                        )
-                    }
-                    if (vm.canShare && vm.loaded && (linked.isNotEmpty() || vm.content.text.isNotBlank())) {
-                        item {
-                            androidx.compose.material3.AssistChip(
-                                onClick = { prepareContribution() },
-                                shape = MaterialTheme.shapes.small,
-                                label = { Text(com.example.notecraft.ui.spaces.notebookLabel(linked), style = MaterialTheme.typography.labelMedium) },
-                                leadingIcon = {
-                                    Icon(
-                                        rememberVectorPainter(NcIcons.People),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                            )
-                        }
-                    }
-                    vm.reminderAt?.let { at ->
-                        item {
-                            InputChip(
-                                selected = true,
-                                onClick = { reminderDialog = true },
-                                shape = MaterialTheme.shapes.small,
-                                label = { Text("Nhắc: ${NoteText.formatTime(at)}", style = MaterialTheme.typography.labelMedium) },
-                                leadingIcon = { Icon(Icons.Filled.Notifications, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                trailingIcon = {
-                                    // Vùng chạm 32dp (≥24dp theo WCAG 2.5.8), biểu tượng vẫn 16dp.
-                                    Box(
-                                        Modifier
-                                            .size(32.dp)
-                                            .clip(CircleShape)
-                                            .clickable(onClickLabel = "Tắt nhắc", role = Role.Button, onClick = vm::cancelReminder)
-                                            .semantics { contentDescription = "Tắt nhắc" },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
             }
 
             if (tab == 0) {
@@ -479,18 +334,13 @@ fun NoteEditorScreen(
     }
 
     if (showSettings) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showSettings = false },
-            title = { Text("Thông báo đang tắt") },
-            text = { Text("Lịch mới chưa được lưu. Bật thông báo Nhắc ôn tập trong Cài đặt rồi đặt lại lịch.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showSettings = false
-                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
-                }) { Text("Mở cài đặt") }
+        NotificationsOffDialog(
+            onDismiss = { showSettings = false },
+            onOpenSettings = {
+                showSettings = false
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
             },
-            dismissButton = { TextButton(onClick = { showSettings = false }) { Text("Đóng") } },
         )
     }
     if (reminderDialog) {
@@ -538,34 +388,22 @@ fun NoteEditorScreen(
     }
 
     if (confirmLeave) {
-        AlertDialog(
-            onDismissRequest = { confirmLeave = false },
-            title = { Text("Rời khỏi ghi chú?") },
-            text = { Text("Ghi chú sẽ biến mất khỏi danh sách của bạn. Muốn xem lại, hãy nhờ ${vm.sharedBy ?: "người chia sẻ"} mời lại.") },
-            confirmButton = {
-                TextButton(
-                    onClick = { confirmLeave = false; vm.leave(onBack) },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Rời khỏi") }
-            },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Hủy") } },
+        DestructiveConfirmDialog(
+            title = "Rời khỏi ghi chú?",
+            text = "Ghi chú sẽ biến mất khỏi danh sách của bạn. Muốn xem lại, hãy nhờ ${vm.sharedBy ?: "người chia sẻ"} mời lại.",
+            confirmLabel = "Rời khỏi",
+            onConfirm = { confirmLeave = false; vm.leave(onBack) },
+            onDismiss = { confirmLeave = false },
         )
     }
 
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Chuyển vào thùng rác?") },
-            text = { Text("Bạn có thể khôi phục ghi chú từ Thùng rác trong ${TrashPolicy.DAYS} ngày, sau đó ghi chú tự xóa vĩnh viễn. Lời nhắc hiện tại sẽ bị hủy.") },
-            confirmButton = {
-                TextButton(
-                    onClick = { confirmDelete = false; vm.delete(onBack) },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Chuyển vào thùng rác") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("Hủy") }
-            },
+        DestructiveConfirmDialog(
+            title = "Chuyển vào thùng rác?",
+            text = "Bạn có thể khôi phục ghi chú từ Thùng rác trong ${TrashPolicy.DAYS} ngày, sau đó ghi chú tự xóa vĩnh viễn. Lời nhắc hiện tại sẽ bị hủy.",
+            confirmLabel = "Chuyển vào thùng rác",
+            onConfirm = { confirmDelete = false; vm.delete(onBack) },
+            onDismiss = { confirmDelete = false },
         )
     }
 
@@ -583,258 +421,6 @@ fun NoteEditorScreen(
     }
 }
 
-/** Dải chia sẻ: ai chia sẻ / đang chia sẻ cho bao nhiêu người, kèm nút nhận bản mới nhất. */
-@Composable
-private fun SharedBanner(text: String, refreshing: Boolean, onRefresh: () -> Unit, actionLabel: String? = null) {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        shape = MaterialTheme.shapes.small,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-    ) {
-        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (actionLabel == null) {
-                Icon(rememberVectorPainter(NcIcons.People), null, tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(
-                text,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
-            )
-            if (refreshing) {
-                androidx.compose.material3.CircularProgressIndicator(
-                    Modifier.padding(horizontal = 14.dp).size(18.dp), strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            } else {
-                TextButton(onClick = onRefresh) {
-                    if (actionLabel == null) {
-                        Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    Text(actionLabel ?: "Cập nhật")
-                }
-            }
-        }
-    }
-}
-
-/** Nút gạt Soạn / Xem trước: TalkBack đọc là thẻ (tab) kèm trạng thái đã chọn. */
-@Composable
-private fun EditorModePill(tab: Int, compact: Boolean, onSelect: (Int) -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Row(
-            Modifier.padding(3.dp).selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            listOf("Soạn", if (compact) "Xem" else "Xem trước").forEachIndexed { index, label ->
-                val selected = tab == index
-                Surface(
-                    color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
-                    shape = MaterialTheme.shapes.medium,
-                    shadowElevation = if (selected) 1.dp else 0.dp,
-                    modifier = Modifier
-                        .heightIn(min = 36.dp)
-                        .selectable(selected = selected, role = Role.Tab) { onSelect(index) },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = if (compact) 6.dp else Spacing.md, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EditorFolderChip(folder: String, color: Int, onClick: () -> Unit) {
-    val blank = folder.isBlank()
-    val tone = folderTone(color)
-    Surface(
-        onClick = onClick,
-        color = if (blank) MaterialTheme.colorScheme.surfaceContainer else tone.container,
-        shape = MaterialTheme.shapes.small,
-        border = if (blank) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
-    ) {
-        Row(
-            Modifier.heightIn(min = 32.dp).padding(start = 10.dp, end = Spacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                rememberVectorPainter(if (blank) NcIcons.FolderAdd else NcIcons.Folder),
-                contentDescription = null,
-                tint = if (blank) MaterialTheme.colorScheme.onSurfaceVariant else tone.content,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (blank) "Chọn thư mục" else folder,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = if (blank) MaterialTheme.colorScheme.onSurfaceVariant else tone.content,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-/**
- * Thanh định dạng dưới đáy (kiểu Material 3): cuộn ngang, nằm ngay trên bàn phím.
- * Nhóm: lịch sử | chèn (công thức, ảnh, sơ đồ, giọng nói) | định dạng chữ | khối.
- * Nhấn giữ một nút để xem tên của nó.
- */
-@Composable
-private fun EditorToolbar(
-    vm: NoteEditorViewModel,
-    onCapture: () -> Unit,
-    onDiagram: () -> Unit,
-    onInsertFormula: () -> Unit,
-) {
-    val scrollState = rememberScrollState()
-    val bgColor = MaterialTheme.colorScheme.background
-    Surface(color = bgColor, modifier = Modifier.fillMaxWidth()) {
-        Column {
-            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Box(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(scrollState)
-                        .padding(start = 6.dp, end = 24.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Tool(NcIcons.Undo, "Hoàn tác", enabled = vm.canUndo) { vm.navigateHistory(false) }
-                    Tool(NcIcons.Redo, "Làm lại", enabled = vm.canRedo) { vm.navigateHistory(true) }
-                    ToolDivider()
-                    Tool(NcIcons.Formula, "Công thức toán", highlight = true, onClick = onInsertFormula)
-                    Tool(NcIcons.Checklist, "Việc cần làm", onClick = vm::checklist)
-                    Tool(NcIcons.Bold, "In đậm", onClick = vm::bold)
-                    Tool(NcIcons.Camera, "Chụp ảnh", onClick = onCapture)
-                    VoiceRecorder(enabled = vm.loaded, owner = vm.owner, onInsert = vm::attachAudio)
-                    VoiceInput(enabled = vm.loaded, onInsert = vm::insertSpeech)
-                    ToolDivider()
-                    Tool(NcIcons.Heading, "Tiêu đề", onClick = vm::heading)
-                    Tool(NcIcons.Italic, "In nghiêng", onClick = vm::italic)
-                    Tool(NcIcons.Bullet, "Danh sách chấm", onClick = vm::bullet)
-                    Tool(NcIcons.Numbered, "Danh sách số", onClick = vm::numbered)
-                    Tool(NcIcons.Diagram, "Sơ đồ", onClick = onDiagram)
-                    Tool(NcIcons.Link, "Liên kết", onClick = vm::link)
-                    Tool(NcIcons.Strike, "Gạch ngang", onClick = vm::strike)
-                    ToolDivider()
-                    Tool(NcIcons.Quote, "Trích dẫn", onClick = vm::quote)
-                    Tool(NcIcons.Code, "Mã", onClick = vm::code)
-                    Tool(NcIcons.Table, "Bảng", onClick = vm::table)
-                    Tool(NcIcons.Divider, "Đường kẻ", onClick = vm::divider)
-                }
-                if (scrollState.canScrollForward) {
-                    Box(
-                        Modifier
-                            .align(Alignment.CenterEnd)
-                            .width(28.dp)
-                            .height(44.dp)
-                            .background(
-                                androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                    listOf(Color.Transparent, bgColor),
-                                ),
-                            ),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Tool(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    enabled: Boolean = true,
-    highlight: Boolean = false,
-    onClick: () -> Unit,
-) {
-    androidx.compose.material3.TooltipBox(
-        positionProvider = androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvider(androidx.compose.material3.TooltipAnchorPosition.Above),
-        tooltip = { PlainTooltip { Text(label) } },
-        state = androidx.compose.material3.rememberTooltipState(),
-    ) {
-        if (highlight) {
-            androidx.compose.material3.FilledTonalIconButton(
-                onClick = onClick,
-                enabled = enabled,
-                colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                ),
-            ) { Icon(icon, label, Modifier.size(22.dp)) }
-        } else {
-            IconButton(onClick = onClick, enabled = enabled) {
-                Icon(icon, label, Modifier.size(22.dp),
-                    tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ToolDivider() {
-    Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 24.dp).background(MaterialTheme.colorScheme.outlineVariant))
-}
-
-@Composable
-private fun transparentFieldColors() = TextFieldDefaults.colors(
-    focusedContainerColor = Color.Transparent,
-    unfocusedContainerColor = Color.Transparent,
-    focusedIndicatorColor = Color.Transparent,
-    unfocusedIndicatorColor = Color.Transparent,
-)
-
-// ---------- Preview ----------
-@Preview(name = "Nút gạt Soạn / Xem", showBackground = true, backgroundColor = 0xFFFFFFFF)
-@Composable
-private fun EditorModePillPreview() = PreviewSurface {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        EditorModePill(tab = 0, compact = false) {}
-        EditorModePill(tab = 1, compact = false) {}
-        EditorModePill(tab = 0, compact = true) {}
-    }
-}
-
-@ThemePreviews
-@Composable
-private fun EditorFolderChipPreview() = PreviewSurface {
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        EditorFolderChip(folder = "", color = 0) {}
-        EditorFolderChip(folder = PreviewData.folders[0].name, color = PreviewData.folders[0].color) {}
-    }
-}
-
-@Preview(name = "Nút thanh định dạng", showBackground = true, backgroundColor = 0xFFF8FAFC)
-@Composable
-private fun ToolPreview() = PreviewSurface {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Tool(NcIcons.Undo, "Hoàn tác", enabled = false) {}
-        Tool(NcIcons.Formula, "Công thức toán", highlight = true) {}
-        Tool(NcIcons.Bold, "In đậm") {}
-        ToolDivider()
-        Tool(NcIcons.Checklist, "Việc cần làm") {}
-    }
-}
-
-private fun assignedDue(due: String?): String? = due?.let {
+internal fun assignedDue(due: String?): String? = due?.let {
     runCatching { java.time.LocalDate.parse(it) }.getOrNull()?.let { d -> "%02d/%02d".format(d.dayOfMonth, d.monthValue) }
 }

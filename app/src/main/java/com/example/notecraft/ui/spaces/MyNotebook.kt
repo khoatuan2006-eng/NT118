@@ -52,7 +52,6 @@ internal fun MyNotebook(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var choices by remember { mutableStateOf<List<NoteEntity>?>(null) }
-    var query by remember { mutableStateOf("") }
     var showPrivacySheet by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var pending by remember(link?.id, link?.visibility) { mutableStateOf<String?>(null) }
@@ -89,7 +88,6 @@ internal fun MyNotebook(
     }
 
     fun choose() = perform {
-        query = ""
         choices = container.notes.observeNotes(owner, "", null).first().filter {
             !it.isShared && !it.isPurged && it.id != link?.noteId && !it.title.trim().equals("@Memory", true)
         }
@@ -111,55 +109,21 @@ internal fun MyNotebook(
         error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
 
         if (link == null) {
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        "Ghi chú của bạn",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        if (writable) "Gắn một ghi chú trong sổ cá nhân vào buổi này. Mặc định Riêng tư, bạn tự chọn khi nào góp tổng hợp hoặc chia sẻ phòng."
-                        else "Buổi đã kết thúc và bạn chưa gắn ghi chú nào. Bạn vẫn có thể xem tab Tổng hợp hoặc đối chiếu với sổ riêng.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (writable) {
-                        Button(
-                            enabled = !busy && online,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                perform {
-                                    val note = draftId?.let { container.notes.get(it) } ?: container.notes.save(
-                                        NoteEntity(userId = owner, title = (detail.spaceName + " · " + session.title).take(300))
-                                    )
-                                    draftId = note.id
-                                    attach(note, true)
-                                }
-                            },
-                        ) {
-                            Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (draftId == null) "Bắt đầu ghi chép" else "Thử liên kết lại")
-                        }
-                        OutlinedButton(
-                            enabled = !busy && online,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { choose() },
-                        ) {
-                            Text("Chọn ghi chú có sẵn từ sổ")
-                        }
+            NotebookEmptyCard(
+                writable = writable,
+                enabled = !busy && online,
+                hasDraft = draftId != null,
+                onStart = {
+                    perform {
+                        val note = draftId?.let { container.notes.get(it) } ?: container.notes.save(
+                            NoteEntity(userId = owner, title = (detail.spaceName + " · " + session.title).take(300))
+                        )
+                        draftId = note.id
+                        attach(note, true)
                     }
-                }
-            }
+                },
+                onChoose = { choose() },
+            )
         } else {
             val currentMode = ShareMode.of(link.visibility)
             val modeBg = when (link.visibility) {
@@ -266,112 +230,15 @@ internal fun MyNotebook(
                 )
             }
 
-            // Trang giấy xem trước ghi chú cá nhân — chạm để mở trình soạn thảo toàn màn hình
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !busy) { openLinkedNote() },
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        (localNote?.title ?: link.title).ifBlank { "Ghi chú không tiêu đề" },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    val content = localNote?.content.orEmpty()
-                    val photos = remember(content) { photoNames(listOf(content)).toList() }
-                    val audioCount = remember(content) { audioMarkdownPattern.findAll(content).count() }
-                    val preview = remember(content) {
-                        NoteText.snippet(content.replace(photoMarkdownLine, "").replace(audioMarkdownPattern, ""), max = 520)
-                    }
-                    val isEmptyNote = preview.isBlank() && photos.isEmpty() && audioCount == 0
-                    if (photos.isNotEmpty()) NotebookPhotos(photos)
-                    if (preview.isNotBlank()) {
-                        Text(
-                            preview,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 12,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (audioCount > 0) {
-                        IconLabel(
-                            NcIcons.Mic,
-                            "$audioCount bản ghi âm",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (isEmptyNote) {
-                        Text(
-                            "Chưa có nội dung. Chạm để bắt đầu ghi bài (hỗ trợ Markdown, công thức LaTeX, chụp ảnh bảng và ghi âm)…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Button(
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { openLinkedNote() },
-                    ) {
-                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (isEmptyNote) "Viết bài ngay" else "Mở để viết tiếp")
-                    }
-                }
-            }
+            NotebookPreviewCard(
+                title = localNote?.title ?: link.title,
+                content = localNote?.content.orEmpty(),
+                enabled = !busy,
+                onOpen = { openLinkedNote() },
+            )
 
             if (link.visibility == "private" && writable) {
-                Card(
-                    shape = MaterialTheme.shapes.medium,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            "Ghi chú đang Riêng tư: chỉ bạn thấy, chưa có trong bản tổng hợp của nhóm.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            FilledTonalButton(
-                                enabled = !busy && online,
-                                onClick = { pending = "ai" },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            ) {
-                                IconLabel(ShareMode.Summary.icon, ShareMode.Summary.label, style = MaterialTheme.typography.labelMedium, iconSize = 16.dp)
-                            }
-                            OutlinedButton(
-                                enabled = !busy && online,
-                                onClick = { pending = "room" },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            ) {
-                                IconLabel(ShareMode.Room.icon, ShareMode.Room.label, style = MaterialTheme.typography.labelMedium, iconSize = 16.dp)
-                            }
-                        }
-                    }
-                }
+                PrivateShareHint(enabled = !busy && online, onPick = { pending = it })
             } else {
                 Text(
                     if (session.isClosed) "Buổi đã kết thúc. Chỉnh sửa tiếp theo chỉ lưu trong sổ cá nhân của bạn."
@@ -395,89 +262,24 @@ internal fun MyNotebook(
     }
 
     if (showPrivacySheet && link != null) {
-        ModalBottomSheet(
-            onDismissRequest = { showPrivacySheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.lg, vertical = Spacing.sm)
-                    .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    "Ai có thể sử dụng ghi chú này?",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    "Ghi chú gốc luôn nằm trong sổ cá nhân của bạn. Bạn có thể thu hồi bất kỳ lúc nào.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                ShareMode.entries.forEach { option ->
-                    val selected = link.visibility == option.id
-                    OutlinedCard(
-                        onClick = {
-                            showPrivacySheet = false
-                            if (!selected) pending = option.id
-                        },
-                        enabled = !busy && (writable || option.id == "private" || selected),
-                        border = BorderStroke(
-                            if (selected) 1.5.dp else 1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            RadioButton(selected = selected, onClick = null)
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                IconLabel(option.icon, option.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    option.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(Spacing.md))
-            }
-        }
+        NotebookPrivacySheet(
+            visibility = link.visibility,
+            busy = busy,
+            writable = writable,
+            onPick = { pending = it },
+            onDismiss = { showPrivacySheet = false },
+        )
     }
 
     choices?.let { notes ->
-        ModalBottomSheet(onDismissRequest = { choices = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            LazyColumn(Modifier.fillMaxWidth().imePadding().navigationBarsPadding(), contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
-                    Text("Chọn ghi chú từ sổ cá nhân", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(6.dp))
-                    if (notes.isEmpty()) Text("Bạn chưa có ghi chú cá nhân khả dụng.")
-                    else OutlinedTextField(query, { query = it }, label = { Text("Tìm ghi chú") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-                items(notes.filter { it.title.contains(query, true) || it.content.contains(query, true) }, key = { it.id }) { note ->
-                    OutlinedCard(onClick = {
-                        choices = null
-                        perform { attach(note, false) }
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(note.title.ifBlank { "Không tiêu đề" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            val sn = NoteText.snippet(note.content, max = 100)
-                            if (sn.isNotEmpty()) {
-                                Text(sn, maxLines = 2, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        NotePickerSheet(
+            notes = notes,
+            onDismiss = { choices = null },
+            onPick = { note ->
+                choices = null
+                perform { attach(note, false) }
+            },
+        )
     }
 
     pending?.let { mode ->
@@ -519,7 +321,7 @@ internal fun notebookLabel(links: List<com.example.notecraft.data.remote.Noteboo
 
 /** Ảnh trong ghi chú của buổi: 1 ảnh hiện lớn, nhiều ảnh hiện dải thu nhỏ. Ảnh của mình có sẵn trên máy. */
 @Composable
-private fun NotebookPhotos(names: List<String>) {
+internal fun NotebookPhotos(names: List<String>) {
     val repo = appContainer().spaces
     val context = androidx.compose.ui.platform.LocalContext.current
     val shown = names.take(3)
