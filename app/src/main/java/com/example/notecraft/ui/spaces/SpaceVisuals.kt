@@ -35,7 +35,7 @@ private val SpacePalette = listOf(
 )
 
 internal fun spaceAccentColor(seed: String): Color {
-    val idx = abs(seed.hashCode()) % SpacePalette.size
+    val idx = (seed.hashCode() and Int.MAX_VALUE) % SpacePalette.size
     return SpacePalette[idx]
 }
 

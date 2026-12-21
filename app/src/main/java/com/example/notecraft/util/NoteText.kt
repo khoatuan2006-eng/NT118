@@ -9,6 +9,9 @@ import java.time.format.DateTimeFormatter
 object NoteText {
 
     private val listMarker = Regex("""^\s*([-+*]|\d+\.)\s+(\[[ xX]]\s*)?""", RegexOption.MULTILINE)
+    private val checkedTask = Regex("""^\s*[-+*]\s+\[[xX]]\s+""", RegexOption.MULTILINE)
+    private val uncheckedTask = Regex("""^\s*[-+*]\s+\[ ]\s+""", RegexOption.MULTILINE)
+    private val plainBullet = Regex("""^\s*([-+*]|\d+\.)\s+""", RegexOption.MULTILINE)
     private val symbols = Regex("[#>*_`~]")
     // Khối $$...$$ hoặc $...$ trên một dòng: giữ nguyên bên trong (_ và * là cú pháp LaTeX, không phải Markdown).
     private val math = Regex("""\$\$[\s\S]*?\$\$|\$[^$\n]+\$""")
@@ -30,6 +33,28 @@ object NoteText {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .joinToString(" ")
+            .take(max)
+
+    /**
+     * Xem trước thân thiện cho thẻ ghi chú trên giao diện:
+     * - Thay công thức LaTeX phức tạp (\int, \frac, nhiều dòng...) bằng "∑ Công thức"
+     * - Giữ ô ☐ / ☑ cho việc cần làm và ngăn cách từng dòng để không dính chữ.
+     */
+    fun cardPreview(markdown: String, max: Int = 160): String =
+        markdown
+            .replace(mediaLink) { it.groupValues[1] }
+            .replace(math) { m ->
+                val raw = m.value.trim('$').trim()
+                if (raw.contains('\\') || raw.contains('\n') || raw.length > 24) "∑ Công thức" else raw
+            }
+            .replace(checkedTask, "☑ ")
+            .replace(uncheckedTask, "☐ ")
+            .replace(plainBullet, "• ")
+            .replace(symbols, "")
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
             .take(max)
 
     /** Bỏ ký hiệu Markdown ở phần chữ thường, còn công thức giữ nguyên. */

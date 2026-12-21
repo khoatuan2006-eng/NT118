@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1004,6 +1005,41 @@ private fun MasterNoteCard(
     onFork: () -> Unit,
 ) {
     val hasContent = !markdown.isNullOrBlank()
+    // Khi đã có các thẻ ý (ideas), bỏ khung Card bọc ngoài để không lồng 3 lớp viền và giữ đủ chiều ngang cho công thức LaTeX.
+    if (hasContent && ideas.isNotEmpty()) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    IconLabel(
+                        NcIcons.Summary,
+                        "Bản tổng hợp",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        iconSize = 20.dp,
+                    )
+                    Text(
+                        "Từ ${posts.size} đóng góp · ${ideas.size} ý kiến thức",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (isHost) {
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Sửa bản tổng hợp", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            IdeaCards(ideas, posts)
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                OutlinedButton(onClick = onFork) { Text("Lưu về sổ") }
+                if (canSummarize) {
+                    TextButton(onClick = onSummarizeAi) { Text("Tổng hợp lại") }
+                }
+            }
+        }
+        return
+    }
+
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -1015,31 +1051,27 @@ private fun MasterNoteCard(
                 Column(Modifier.weight(1f)) {
                     IconLabel(
                         NcIcons.Summary,
-                        "Bản tổng hợp của buổi",
+                        "Bản tổng hợp",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         iconSize = 20.dp,
                     )
                     if (hasContent) {
                         Text(
-                            buildString {
-                                append("Từ ${posts.size} đóng góp")
-                                if (ideas.isNotEmpty()) append(" · ${ideas.size} ý kiến thức")
-                            },
+                            "Từ ${posts.size} đóng góp",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
                 if (isHost) {
-                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onEdit) {
                         Icon(Icons.Filled.Edit, contentDescription = "Sửa bản tổng hợp", modifier = Modifier.size(18.dp))
                     }
                 }
             }
             if (hasContent) {
-                if (ideas.isEmpty()) RichSessionContent(markdown = markdown!!, repo = repo)
-                else IdeaCards(ideas, posts)
+                RichSessionContent(markdown = markdown!!, repo = repo)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     OutlinedButton(onClick = onFork) { Text("Lưu về sổ") }
@@ -1531,7 +1563,21 @@ private fun PostCard(
                 Text(post.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(6.dp))
-            RichSessionContent(markdown = post.content, repo = repo)
+            val isLong = remember(post.content) { post.content.length > 360 || post.content.lines().size > 7 }
+            var expanded by remember(post.id) { mutableStateOf(false) }
+            val shownContent = remember(post.content, isLong, expanded) {
+                if (!isLong || expanded) post.content
+                else post.content.lines().take(7).joinToString("\n").take(360).trimEnd() + "…"
+            }
+            RichSessionContent(markdown = shownContent, repo = repo)
+            if (isLong) {
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                ) {
+                    Text(if (expanded) "Thu gọn" else "Xem thêm")
+                }
+            }
             Spacer(Modifier.height(8.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
@@ -1543,7 +1589,7 @@ private fun PostCard(
                     Text("Bình luận (${post.commentCount})")
                 }
                 TextButton(onClick = onFork) {
-                    Text("Lưu bản sao")
+                    Text("Lưu về sổ")
                 }
             }
         }
@@ -1563,7 +1609,7 @@ private fun EditMasterDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Bản tổng hợp chuẩn") },
+        title = { Text("Sửa bản tổng hợp") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 OutlinedTextField(
@@ -1622,7 +1668,13 @@ private fun CommentsSheet(
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
             Text(
                 post.title.ifBlank { "Bình luận về ghi chú" },
                 style = MaterialTheme.typography.titleMedium,
@@ -1631,7 +1683,7 @@ private fun CommentsSheet(
             )
             Spacer(Modifier.height(Spacing.sm))
             if (loading) {
-                Text("Đang tải bình luận...", style = MaterialTheme.typography.bodySmall)
+                Text("Đang tải bình luận…", style = MaterialTheme.typography.bodySmall)
             } else if (comments.isEmpty()) {
                 Text(
                     "Chưa có bình luận nào. Hỏi ngay chỗ chưa hiểu nhé.",
@@ -1639,12 +1691,19 @@ private fun CommentsSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                comments.forEach { c ->
-                    Column(Modifier.padding(vertical = 6.dp)) {
-                        Text(c.authorName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                        Text(c.content, style = MaterialTheme.typography.bodyMedium)
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(max = 320.dp),
+                ) {
+                    items(comments, key = { it.id }) { c ->
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            Text(c.authorName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text(c.content, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
             if (error != null) {
@@ -1656,7 +1715,7 @@ private fun CommentsSheet(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it; error = null },
-                    placeholder = { Text("Viết câu hỏi hoặc góp ý...") },
+                    placeholder = { Text("Viết câu hỏi hoặc góp ý…") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -1678,7 +1737,7 @@ private fun CommentsSheet(
                     },
                 ) { Text("Gửi") }
             }
-            Spacer(Modifier.height(Spacing.lg))
+            Spacer(Modifier.height(Spacing.md))
         }
     }
 }

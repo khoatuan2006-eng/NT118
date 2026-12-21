@@ -259,7 +259,13 @@ fun NoteListScreen(
                                     )
                                 }
                                 Text(
-                                    (if (loadedNotes == null) "" else "${notes.size} ghi chú · ") + (user?.email ?: "Lưu trên máy"),
+                                    buildString {
+                                        if (loadedNotes != null) append("${notes.size} ghi chú")
+                                        if (user == null) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append("Lưu trên máy")
+                                        }
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -356,6 +362,13 @@ fun NoteListScreen(
                         )
                     }
                     if (folders.isNotEmpty()) {
+                        item(key = "spaces-divider") {
+                            Box(
+                                Modifier
+                                    .size(width = 1.dp, height = 22.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant),
+                            )
+                        }
                         item(key = "all-folders") {
                             FolderFilterChip("Tất cả", null, selected = category == null) { vm.category.value = null }
                         }
@@ -747,7 +760,7 @@ private fun NoteCard(
                         Icon(Icons.Filled.Star, contentDescription = "Đã ghim", tint = PinnedTint, modifier = Modifier.size(18.dp))
                     }
                 }
-                val snippet = NoteText.snippet(note.content, max = if (compact) 120 else 160)
+                val snippet = NoteText.cardPreview(note.content, max = if (compact) 120 else 160)
                 if (snippet.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(

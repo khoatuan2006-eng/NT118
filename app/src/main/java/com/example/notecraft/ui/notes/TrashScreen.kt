@@ -253,7 +253,7 @@ private fun TrashCard(
                 // Ô chọn chỉ để hiển thị: cả thẻ mới là vùng chạm (toggleable ở trên).
                 if (selecting) Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(end = Spacing.sm))
             }
-            val snippet = NoteText.snippet(note.content, max = 160)
+            val snippet = NoteText.cardPreview(note.content, max = 160)
             if (snippet.isNotEmpty()) Text(
                 snippet,
                 maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,

@@ -339,52 +339,56 @@ fun SpaceDetailScreen(
             Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
                 Text("Thành viên (${current.members.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(Spacing.sm))
-                current.members.forEach { m ->
-                    val name = m.displayName?.takeIf(String::isNotBlank) ?: m.email ?: "Thành viên"
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        InitialAvatar(name = name, seed = m.uid, size = 36.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (!m.email.isNullOrBlank()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                ) {
+                    items(current.members, key = { it.uid }) { m ->
+                        val name = m.displayName?.takeIf(String::isNotBlank) ?: m.email ?: "Thành viên"
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            InitialAvatar(name = name, seed = m.uid, size = 36.dp)
+                            Column(Modifier.weight(1f)) {
                                 Text(
-                                    m.email,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                            }
-                        }
-                        if (m.role == "host") {
-                            StatusPill(
-                                text = "Chủ phòng",
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        } else if (current.myRole == "host") {
-                            IconButton(onClick = {
-                                scope.launch {
-                                    try {
-                                        repo.removeMember(spaceId, m.uid)
-                                        reload()
-                                    } catch (e: Exception) {
-                                        snackbar.showSnackbar(friendlyError(e))
-                                    }
+                                if (!m.email.isNullOrBlank()) {
+                                    Text(
+                                        m.email,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                            }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Mời rời phòng")
+                            }
+                            if (m.role == "host") {
+                                StatusPill(
+                                    text = "Chủ phòng",
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            } else if (current.myRole == "host") {
+                                IconButton(onClick = {
+                                    scope.launch {
+                                        try {
+                                            repo.removeMember(spaceId, m.uid)
+                                            reload()
+                                        } catch (e: Exception) {
+                                            snackbar.showSnackbar(friendlyError(e))
+                                        }
+                                    }
+                                }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Mời $name rời phòng")
+                                }
                             }
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 Spacer(Modifier.height(Spacing.lg))
             }

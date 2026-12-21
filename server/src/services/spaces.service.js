@@ -142,13 +142,20 @@ async function createSpace(client, uid, { name, description }) {
     created.id,
     uid,
   ]);
+  const firstSessionId = randomUUID();
   await client.query(`INSERT INTO space_sessions (id, space_id, created_by, title) VALUES ($1, $2, $3, $4)`, [
-    randomUUID(),
+    firstSessionId,
     created.id,
     uid,
     'Buổi 1',
   ]);
-  return spaceSummaryOut({ ...created, my_role: 'host', member_count: 1, session_count: 1 });
+  return spaceSummaryOut({
+    ...created,
+    my_role: 'host',
+    member_count: 1,
+    session_count: 1,
+    open_sessions: [{ id: firstSessionId, title: 'Buổi 1' }],
+  });
 }
 
 async function joinSpace(client, uid, { joinCode }) {

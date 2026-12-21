@@ -47,4 +47,13 @@ class NoteTextTest {
         assertEquals("a_b_c.md", NoteText.fileName("a/b:c"))
         assertEquals("ghi-chu.md", NoteText.fileName("  "))
     }
+
+    @Test
+    fun cardPreviewRutGonCongThucVaGiuChecklist() {
+        val raw = "## Đạo hàm\n\$\$\\int_a^b f(x)\\,dx = F(b) - F(a)\$\$\n- [ ] Thiết kế màn hình\n- [x] Dựng server"
+        assertEquals(
+            "Đạo hàm\n∑ Công thức\n☐ Thiết kế màn hình\n☑ Dựng server",
+            NoteText.cardPreview(raw),
+        )
+    }
 }

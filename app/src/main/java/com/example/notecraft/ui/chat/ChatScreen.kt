@@ -145,7 +145,7 @@ fun ChatScreen(onBack: () -> Unit, onInsert: ((String) -> Unit)?) {
                                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                                     Spacer(Modifier.width(Spacing.sm))
                                     Text(
-                                        "Gemini đang trả lời…",
+                                        "Trợ lý đang trả lời…",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

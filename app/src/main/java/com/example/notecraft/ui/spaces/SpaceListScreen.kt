@@ -74,6 +74,7 @@ import com.example.notecraft.ui.components.EmptyState
 import com.example.notecraft.ui.components.LoadingState
 import com.example.notecraft.ui.theme.Spacing
 import com.example.notecraft.util.NoteText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,7 +108,9 @@ fun SpaceListScreen(
         scope.launch {
             loading = true
             try {
-                spaces = repo.listSpaces()
+                spaces = repo.listSpaces().distinctBy { it.id }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 snackbar.showSnackbar(friendlyError(e))
             } finally {
@@ -196,7 +199,9 @@ fun SpaceListScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
-                    val open = spaces.flatMap { space -> space.openSessions.orEmpty().map { space to it } }
+                    val open = spaces
+                        .flatMap { space -> space.openSessions.orEmpty().map { space to it } }
+                        .distinctBy { it.second.id }
                     if (showGuide) {
                         item(key = "first-time-guide") {
                             FirstTimeSpaceGuideCard(
@@ -275,10 +280,12 @@ fun SpaceListScreen(
             onSubmit = { name, desc ->
                 try {
                     val created = repo.createSpace(name, desc)
+                    spaces = (listOf(created) + spaces).distinctBy { it.id }
                     showCreate = false
-                    spaces = listOf(created) + spaces
                     onOpenSpace(created.id)
                     null
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     friendlyError(e)
                 }
@@ -292,10 +299,13 @@ fun SpaceListScreen(
             onSubmit = { code ->
                 try {
                     val joined = repo.joinSpace(code)
+                    spaces = (listOf(joined) + spaces).distinctBy { it.id }
                     showJoin = false
                     reload()
                     onOpenSpace(joined.id)
                     null
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     friendlyError(e)
                 }
@@ -365,9 +375,12 @@ private fun ActiveSessionHeroCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Button(onClick = onContinue) {
-                    Text("Tiếp tục ghi bài")
-                }
+            }
+            Button(
+                onClick = onContinue,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Tiếp tục ghi bài", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -477,7 +490,7 @@ private fun CreateSpaceDialog(
     val scope = rememberCoroutineScope()
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         title = { Text("Tạo phòng mới") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -503,17 +516,20 @@ private fun CreateSpaceDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !saving,
+                enabled = !saving && name.isNotBlank(),
                 onClick = {
                     scope.launch {
                         saving = true
-                        error = onSubmit(name, description)
-                        saving = false
+                        try {
+                            error = onSubmit(name, description)
+                        } finally {
+                            saving = false
+                        }
                     }
                 },
-            ) { Text("Tạo phòng") }
+            ) { Text(if (saving) "Đang tạo…" else "Tạo phòng") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Hủy") } },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Hủy") } },
     )
 }
 
@@ -534,8 +550,15 @@ private fun JoinSpaceDialog(
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 OutlinedTextField(
                     value = code,
-                    onValueChange = { code = it.uppercase().take(12); error = null },
-                    label = { Text("Mã phòng (6 ký tự)") },
+                    onValueChange = { raw ->
+                        val extracted = if (raw.length > 12) {
+                            Regex("""\b([A-HJ-NP-Z2-9]{6})\b""", RegexOption.IGNORE_CASE)
+                                .find(raw)?.groupValues?.get(1)
+                        } else null
+                        code = (extracted ?: raw.filter { it.isLetterOrDigit() }).uppercase().take(12)
+                        error = null
+                    },
+                    label = { Text("Mã phòng (6 ký tự, có thể dán cả tin mời)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -598,19 +621,21 @@ private fun FirstTimeSpaceGuideCard(onDismiss: () -> Unit) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                IconLabel(
-                    com.example.notecraft.ui.components.NcIcons.Info,
-                    "Học & họp nhóm trong 3 bước",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
+                Box(Modifier.weight(1f)) {
+                    IconLabel(
+                        com.example.notecraft.ui.components.NcIcons.Info,
+                        "Học & họp nhóm trong 3 bước",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 TextButton(
                     onClick = onDismiss,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 ) {
-                    Text("Đã hiểu")
+                    Text("Đã hiểu", maxLines = 1)
                 }
             }
             Text(

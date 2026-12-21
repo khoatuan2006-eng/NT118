@@ -18,10 +18,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -178,14 +179,29 @@ fun SendToSessionSheet(
                 }
                 else -> {
                     Text("Chọn phòng", style = MaterialTheme.typography.labelLarge)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(spaces, key = { it.id }) { space ->
-                            FilterChip(
-                                selected = selectedSpaceId == space.id,
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        spaces.forEach { space ->
+                            val selected = selectedSpaceId == space.id
+                            OutlinedCard(
+                                onClick = { if (!sending && !creatingSession) selectedSpaceId = space.id },
                                 enabled = !sending && !creatingSession,
-                                onClick = { selectedSpaceId = space.id },
-                                label = { Text(space.name) },
-                            )
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    RadioButton(selected = selected, onClick = null)
+                                    Text(
+                                        space.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 2,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -214,14 +230,29 @@ fun SendToSessionSheet(
                             Text("Đang tải các buổi…", style = MaterialTheme.typography.bodySmall)
                         }
                     } else if (sessions.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(sessions, key = { it.id }) { session ->
-                                FilterChip(
-                                    selected = selectedSessionId == session.id,
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            sessions.forEach { session ->
+                                val selected = selectedSessionId == session.id
+                                OutlinedCard(
+                                    onClick = { if (!sending && !creatingSession) selectedSessionId = session.id },
                                     enabled = !sending && !creatingSession,
-                                    onClick = { selectedSessionId = session.id },
-                                    label = { Text(session.title) },
-                                )
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        RadioButton(selected = selected, onClick = null)
+                                        Text(
+                                            session.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 2,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
