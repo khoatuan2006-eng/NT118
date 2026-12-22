@@ -147,6 +147,26 @@ async function listOutputs(db, uid, { noteId, status }) {
 }
 
 async function decideOutput(db, uid, id, status, approvedIds = null) {
+  if (status === 'accepted' && approvedIds?.length) {
+    const { rows } = await db.query('SELECT content FROM agent_outputs WHERE id = $1 AND uid = $2', [
+      id,
+      uid,
+    ]);
+    if (!rows.length) throw new ApiError(404, 'OUTPUT_NOT_FOUND', 'Không tìm thấy kết quả này.');
+    const content = rows[0].content;
+    const known = new Set(
+      ['edits', 'tasks', 'reminders'].flatMap((k) => (content[k] ?? []).map((p) => p.id)),
+    );
+    for (const part of content.parts ?? []) {
+      if (part.agent !== 'hoc-tap' || part.status !== 'done') continue;
+      for (const q of part.output?.questions ?? []) {
+        if (q.noteId && q.approvalId) known.add(q.approvalId);
+      }
+    }
+    if (new Set(approvedIds).size !== approvedIds.length || approvedIds.some((id) => !known.has(id))) {
+      throw new ApiError(400, 'INVALID_APPROVAL', 'Lựa chọn không thuộc kết quả này hoặc bị lặp.');
+    }
+  }
   const res = await db.query(
     `UPDATE agent_outputs SET status = $3, decided_at = NOW(), approved_ids = $4::text[]
       WHERE id = $1 AND uid = $2 AND status = 'suggested' RETURNING *`,
@@ -156,7 +176,10 @@ async function decideOutput(db, uid, id, status, approvedIds = null) {
   const existing = await db.query('SELECT * FROM agent_outputs WHERE id = $1 AND uid = $2', [id, uid]);
   if (!existing.rowCount) throw new ApiError(404, 'OUTPUT_NOT_FOUND', 'Không tìm thấy kết quả này.');
   const row = existing.rows[0];
-  if (row.status === status) return outputOut(row); // gửi lại cùng quyết định: coi như thành công
+  const sameSelection =
+    status !== 'accepted' ||
+    JSON.stringify([...(row.approved_ids ?? [])].sort()) === JSON.stringify([...(approvedIds ?? [])].sort());
+  if (row.status === status && sameSelection) return outputOut(row);
   throw new ApiError(409, 'OUTPUT_DECIDED', 'Kết quả này đã được xử lý.');
 }
 
@@ -171,7 +194,7 @@ async function assignedTasks(db, uid, noteId) {
        JOIN notes n ON n.id = $2
        JOIN users u ON u.uid = $1
        JOIN users owner ON owner.uid = o.uid
-      WHERE o.agent = 'thu-ky' AND o.status = 'accepted' AND o.approved_ids IS NOT NULL
+      WHERE o.agent IN ('thu-ky', 'dieu-phoi') AND o.status = 'accepted' AND o.approved_ids IS NOT NULL
         AND n.is_deleted = FALSE AND n.is_purged = FALSE AND (n.owner_uid = $1 OR EXISTS (
           SELECT 1 FROM note_shares s WHERE s.note_id = n.id AND s.user_uid = $1 AND s.revoked_at IS NULL))
         AND o.content->'tasks' @> jsonb_build_array(jsonb_build_object('noteId', $2::text))

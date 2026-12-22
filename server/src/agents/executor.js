@@ -110,28 +110,51 @@ function createExecutor({ db, gemini, maxRunningPerUser = 2 }) {
 
     const proposals = [];
     const parts = [];
+    const completedIds = new Set();
+    let quizSeq = 0;
     // Chạy agent con cho điều phối viên: ngữ cảnh riêng, ngân sách chung (chừa 1 lượt để tổng hợp),
     // đề xuất gom vào cùng danh sách. Trả bản cô đọng cho điều phối viên; lỗi không làm sập run.
     const runSub = async ({ agent, objective, outputFormat, noteIds, boundaries }) => {
       const sub = AGENTS[agent];
-      const before = proposals.length;
+      // Shared validation and IDs, separate ownership even when delegates finish out of order.
+      const proposalIds = new Set();
       try {
         const r = await runAgent({
           gemini,
           def: sub,
           brief: { objective, outputFormat, sources: { noteIds }, boundaries },
-          ctx: { db, uid, memoryText, proposals: canPropose(sub) ? proposals : null },
+          ctx: { db, uid, memoryText, proposalIds, proposals: canPropose(sub) ? proposals : null },
           budget: childBudget(budget),
           onStep,
         });
         const status = r.status === 'done' && !r.output ? 'incomplete' : r.status;
+        if (agent === 'hoc-tap' && status === 'done' && r.output.questions.length) {
+          const { rows } = await db.query(
+            `SELECT n.id FROM notes n WHERE n.id = ANY($2::uuid[])
+              AND NOT n.is_deleted AND NOT n.is_purged AND (n.owner_uid = $1 OR EXISTS
+                (SELECT 1 FROM note_shares s WHERE s.note_id = n.id AND s.user_uid = $1
+                  AND s.revoked_at IS NULL AND s.role = 'edit'))`,
+            [uid, noteIds],
+          );
+          const writable = new Set(rows.map((n) => n.id));
+          for (const q of r.output.questions) {
+            const target = q.noteId || (noteIds.length === 1 ? noteIds[0] : null);
+            q.noteId = writable.has(target) ? target : null;
+            if (q.noteId) q.approvalId = 'q' + ++quizSeq;
+          }
+        }
+        if (status === 'done') {
+          for (const id of proposalIds) completedIds.add(id);
+        }
         parts.push({ agent, objective, status, reason: r.reason ?? null, output: r.output });
         return {
           agent,
           status,
           ...(r.reason && { reason: r.reason }),
           result: r.output,
-          proposals: proposals.slice(before).map((p) => `${p.type}: ${p.task || p.text || p.reason}`),
+          proposals: proposals
+            .filter((p) => status === 'done' && proposalIds.has(p.id))
+            .map((p) => `${p.type}: ${p.task || p.text || p.reason}`),
         };
       } catch (err) {
         parts.push({ agent, objective, status: 'failed', reason: err.code || 'error', output: null });
@@ -168,9 +191,12 @@ function createExecutor({ db, gemini, maxRunningPerUser = 2 }) {
       await writes;
       if (result.output) {
         // Đề xuất lấy từ công cụ (đã kiểm tra quyền và dữ liệu), không lấy từ chữ model viết.
+        const approvedSources = def.tools.includes('delegate')
+          ? proposals.filter((p) => completedIds.has(p.id))
+          : proposals;
         const content = {
           ...result.output,
-          ...(canPropose(def) && groupProposals(def, proposals)),
+          ...(canPropose(def) && groupProposals(def, approvedSources)),
           ...(def.tools.includes('delegate') && { parts }),
         };
         const noteId = await store.firstReadableNote(db, uid, [...run.noteIds, ...noteIdsIn(content)]);

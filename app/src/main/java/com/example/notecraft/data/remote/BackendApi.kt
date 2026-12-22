@@ -281,7 +281,7 @@ data class SessionMasterProposal(
     val conflicts: List<String>? = null,
 )
 /** Điều phối viên: mỗi phần việc đã giao cho một agent con. */
-data class AgentPart(val agent: String, val objective: String, val status: String, val reason: String?)
+data class AgentPart(val agent: String, val objective: String, val status: String, val reason: String?, val output: StudyResult? = null)
 /** Thư ký: việc rút ra từ ghi chú; tasks và reminders là đề xuất đã được máy chủ kiểm tra, chờ duyệt. */
 data class SecretaryAction(val task: String, val owner: String?, val due: String?)
 data class TaskProposal(val id: String, val noteId: String, val email: String, val name: String?, val task: String, val due: String?)
@@ -289,7 +289,7 @@ data class ReminderProposal(val id: String, val noteId: String, val at: String, 
 data class CheckIssue(val kind: String, val detail: String, val noteIds: List<String>?)
 data class NoteEdit(val id: String, val noteId: String, val find: String, val replace: String, val reason: String)
 data class StudyGap(val topic: String, val reason: String)
-data class StudyQuestion(val question: String, val answer: String, val level: String)
+data class StudyQuestion(val question: String, val answer: String, val level: String, val noteId: String? = null, val approvalId: String? = null)
 
 /** role: "view" (chỉ xem) hoặc "edit" (được sửa). */
 data class ShareRequest(val email: String, val role: String)
