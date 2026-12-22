@@ -3,6 +3,7 @@ package com.example.notecraft
 import com.example.notecraft.util.NetworkStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkStatusTest {
@@ -23,5 +24,12 @@ class NetworkStatusTest {
     fun khongBaoKhiTrangThaiKhongDoi() {
         assertNull(NetworkStatus.message(previous = true, online = true))
         assertNull(NetworkStatus.message(previous = false, online = false))
+    }
+
+    @Test
+    fun thongBaoDuNganDeToastKhongBiCat() {
+        for (text in listOf(NetworkStatus.OFFLINE_MESSAGE, NetworkStatus.ONLINE_MESSAGE)) {
+            assertTrue("\"$text\" dài ${text.length} ký tự", text.length <= NetworkStatus.MAX_TOAST_CHARS)
+        }
     }
 }

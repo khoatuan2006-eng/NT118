@@ -21,7 +21,10 @@ object NetworkStatus {
     /** Đổi mạng (Wi-Fi sang 4G) làm mạng mặc định mất rồi có lại trong chốc lát: chờ ổn định rồi mới báo. */
     const val SETTLE_MS = 2_000L
 
-    const val OFFLINE_MESSAGE = "Đang ngoại tuyến. Ghi chú được lưu trên máy và sẽ tự đồng bộ khi có mạng."
+    /** Toast từ Android 12 chỉ hiện tối đa 2 dòng (phần dư bị cắt "…"): giữ thông báo dưới [MAX_TOAST_CHARS] ký tự. */
+    const val MAX_TOAST_CHARS = 45
+
+    const val OFFLINE_MESSAGE = "Đang ngoại tuyến. Ghi chú vẫn lưu trên máy."
     const val ONLINE_MESSAGE = "Đã có mạng trở lại."
 
     /** Thông báo khi trạng thái đổi từ [previous] sang [online]; null nếu chưa biết trạng thái trước hoặc không đổi. */
