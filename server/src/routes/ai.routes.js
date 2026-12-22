@@ -3,6 +3,7 @@ const limits = require('../config/limits');
 const { requireUser, limitRequests } = require('../middleware/access');
 const { validate, requireJson } = require('../middleware/validate');
 const { aiSchemas } = require('../schemas/ai.schema');
+const { checkFormula } = require('../services/formula-check');
 
 function aiRoutes(
   gemini,
@@ -21,7 +22,6 @@ function aiRoutes(
   for (const [name, schema] of Object.entries(aiSchemas)) {
     routes.post('/' + name, guards, parse, requireJson, validate(schema), async (req, res) => {
       const body = req.valid.body;
-      const { prompt, output } = actions[name](body);
       // Ghi nhật ký vào ai_usage_logs (Web Admin: biểu đồ tải AI, tỉ lệ lỗi 429/504, tài khoản spam).
       const started = Date.now();
       const meta = {};
@@ -35,8 +35,13 @@ function aiRoutes(
           latencyMs: Date.now() - started,
         });
       try {
-        const text = await gemini.generate(prompt, body.history, meta);
-        res.json({ [output]: text });
+        if (name === 'check') {
+          // Trả JSON nhiều trường (đọc lại chữ viết + đánh giá ý nghĩa); `corrected` giữ cho app bản cũ.
+          res.json(await checkFormula(gemini, body, meta));
+        } else {
+          const { prompt, output } = actions[name](body);
+          res.json({ [output]: await gemini.generate(prompt, body.history, meta) });
+        }
         log(200);
       } catch (err) {
         log(err.status ?? 500, err.code ?? 'INTERNAL_ERROR');
