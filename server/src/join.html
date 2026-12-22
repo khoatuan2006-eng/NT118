@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Lời mời vào phòng · NoteCraft</title>
+    <style>
+      body {
+        margin: 0;
+        background: #f3f4ff;
+        color: #171931;
+        font: 16px/1.5 system-ui;
+      }
+      main {
+        background: white;
+        max-width: 24rem;
+        margin: 10vh auto;
+        padding: 2rem;
+        border-radius: 24px;
+      }
+      h1 {
+        font-size: 1.5rem;
+        margin: 1rem 0;
+      }
+      strong {
+        color: #5044d8;
+      }
+      output {
+        display: block;
+        font: bold 2rem monospace;
+        letter-spacing: 0.2em;
+        margin: 1.5rem 0;
+      }
+      a {
+        display: block;
+        background: #5044d8;
+        color: white;
+        padding: 0.9rem;
+        text-align: center;
+        border-radius: 2rem;
+        text-decoration: none;
+      }
+    </style>
+    <script src="/join.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <strong>NoteCraft</strong>
+      <h1>Lời mời tham gia phòng</h1>
+      <div id="invite" hidden>
+        Mã phòng
+        <output id="code"></output>
+        <a id="open">Mở NoteCraft</a>
+        <p>Bạn cũng có thể mở NoteCraft trên Android, chọn Phòng → QR hoặc mã rồi nhập mã trên.</p>
+        <p>Kiểm tra tên phòng trước khi chọn Tham gia.</p>
+      </div>
+      <p id="invalid">Liên kết chưa đủ thông tin. Hãy yêu cầu người mời gửi lại mã phòng.</p>
+    </main>
+  </body>
+</html>

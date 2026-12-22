@@ -58,6 +58,10 @@ function spacesRoutes({ db, tokens } = {}) {
     res.status(201).location(`/api/v1/spaces/${space.id}`).json(space);
   });
 
+  router.post('/spaces/preview-invite', guard, json, validate(schemas.joinSpaceBody), async (req, res) => {
+    res.set('Cache-Control', 'no-store').json(await spaces.previewInvite(db, req.valid.body));
+  });
+
   router.post('/spaces/join', guard, json, validate(schemas.joinSpaceBody), async (req, res) => {
     res.json(await tx((c) => spaces.joinSpace(c, req.uid, req.valid.body)));
   });

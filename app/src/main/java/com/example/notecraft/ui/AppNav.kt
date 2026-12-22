@@ -69,7 +69,7 @@ object Routes {
 }
 
 @Composable
-fun AppNav(openNoteId: MutableStateFlow<String?>) {
+fun AppNav(openNoteId: MutableStateFlow<String?>, invitation: MutableStateFlow<String?>) {
     val container = appContainer()
     val nav = rememberNavController()
     val pendingFolderId = remember { MutableStateFlow<String?>(null) }
@@ -90,9 +90,21 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
         }
     }
 
+    val pendingInvite by invitation.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingInvite) {
+        if (pendingInvite != null) {
+            if (container.spaces.isSignedIn) nav.navigate(Routes.SPACES) { launchSingleTop = true }
+            else nav.navigate(Routes.LOGIN) { launchSingleTop = true }
+        }
+    }
+
     NavHost(navController = nav, startDestination = start) {
         composable(Routes.LOGIN) {
-            LoginScreen(onDone = { nav.resetTo(Routes.NOTES) })
+            LoginScreen(onDone = {
+                nav.resetTo(Routes.NOTES)
+                if (invitation.value != null && container.spaces.isSignedIn) nav.navigate(Routes.SPACES)
+                else invitation.value = null
+            })
         }
         composable(Routes.NOTES) {
             NoteListScreen(
@@ -112,6 +124,8 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
             }
             androidx.activity.compose.BackHandler { returnToNotes() }
             SpaceListScreen(
+                inviteCode = pendingInvite,
+                consumeInvite = { invitation.value = null },
                 onOpenSession = { id -> nav.navigate(Routes.sessionFeed(id)) { launchSingleTop = true } },
                 onBack = ::returnToNotes,
                 onLogin = { nav.navigate(Routes.LOGIN) },

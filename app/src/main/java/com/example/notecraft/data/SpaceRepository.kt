@@ -229,6 +229,17 @@ class SpaceRepository(
         return validateSpace(created)
     }
 
+    suspend fun previewInvite(code: String): String {
+        requireAccount()
+        return try {
+            client.connect().data { api, token -> api.previewInvite(token, JoinSpaceRequest(code)).name }
+        } catch (e: AiException) {
+            // Older servers only support join. They still validate membership on confirmation.
+            if ((e.cause as? retrofit2.HttpException)?.code() != 404) throw e
+            "Máy chủ chưa hỗ trợ xem trước. Kiểm tra mã trước khi tham gia."
+        }
+    }
+
     suspend fun joinSpace(joinCode: String): SpaceSummary {
         requireAccount()
         val code = joinCode.trim().uppercase()

@@ -82,6 +82,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SpaceListScreen(
+    inviteCode: String? = null,
+    consumeInvite: () -> Unit = {},
     onOpenSession: (String) -> Unit,
     onBack: () -> Unit,
     onLogin: () -> Unit,
@@ -98,7 +100,8 @@ fun SpaceListScreen(
     var loading by remember { mutableStateOf(repo.isSignedIn) }
     var showAddMenu by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
-    var showJoin by remember { mutableStateOf(false) }
+    var showJoin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var inviteSpace by remember { mutableStateOf<SpaceSummary?>(null) }
     var folderPromptSpace by remember { mutableStateOf<SpaceSummary?>(null) }
     val folders by remember(repo.currentUid) {
         if (repo.isSignedIn) container.folders.observe(repo.currentUid) else flowOf(emptyList())
@@ -165,7 +168,7 @@ fun SpaceListScreen(
                                     onClick = { showAddMenu = false; showCreate = true },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Vào phòng bằng mã") },
+                                    text = { Text("Quét QR hoặc nhập mã") },
                                     onClick = { showAddMenu = false; showJoin = true },
                                 )
                             }
@@ -204,7 +207,7 @@ fun SpaceListScreen(
                     action = {
                         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             Button(onClick = { showCreate = true }) { Text("Tạo phòng") }
-                            OutlinedButton(onClick = { showJoin = true }) { Text("Vào bằng mã") }
+                            OutlinedButton(onClick = { showJoin = true }) { Text("QR hoặc mã") }
                         }
                     },
                 )
@@ -242,7 +245,7 @@ fun SpaceListScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             TextButton(onClick = { showJoin = true }) {
-                                Text("Vào bằng mã")
+                                Text("QR hoặc mã")
                             }
                         }
                     }
@@ -252,10 +255,7 @@ fun SpaceListScreen(
                             onOpenSession = onOpenSession,
                             linkedFolderName = space.linkedFolderId?.let(folderNames::get),
                             onClick = { onOpenSpace(space.id) },
-                            onCopyCode = {
-                                copyJoinCode(context, space.joinCode)
-                                scope.launch { snackbar.showSnackbar("Đã sao chép mã ${space.joinCode}") }
-                            },
+                            onInvite = { inviteSpace = space },
                         )
                     }
                 }
@@ -282,14 +282,19 @@ fun SpaceListScreen(
         )
     }
 
-    if (showJoin) {
-        JoinSpaceDialog(
-            onDismiss = { showJoin = false },
+    inviteSpace?.let { space ->
+        InviteSheet(space = space, onDismiss = { inviteSpace = null })
+    }
+    if (showJoin || (inviteCode != null && repo.isSignedIn)) {
+        InviteSheet(
+            initialCode = inviteCode.orEmpty(),
+            onDismiss = { showJoin = false; consumeInvite() },
             onSubmit = { code ->
                 try {
                     val joined = repo.joinSpace(code)
                     spaces = (listOf(joined) + spaces).distinctBy { it.id }
                     showJoin = false
+                    consumeInvite()
                     reload()
                     if (joined.linkedFolderId == null) {
                         folderPromptSpace = joined
