@@ -16,22 +16,41 @@ class MainActivity : ComponentActivity() {
     /** Ghi chú cần mở khi người dùng bấm vào thông báo nhắc ôn tập. */
     private val openNoteId = MutableStateFlow<String?>(null)
 
+    private val invitation = MutableStateFlow<String?>(null)
+
+    private fun readIntent(source: Intent) {
+        if (source.action == Intent.ACTION_VIEW) {
+            val value = source.dataString ?: return
+            if (value.startsWith("notecraft://join/")) {
+                invitation.value = com.example.notecraft.ui.spaces.SpaceInvite.parse(value)
+            }
+        } else {
+            source.getStringExtra(EXTRA_NOTE_ID)?.let { openNoteId.value = it }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("pendingInvite", invitation.value)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val light = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = light, navigationBarStyle = light)
-        if (savedInstanceState == null) openNoteId.value = intent.getStringExtra(EXTRA_NOTE_ID)
+        if (savedInstanceState == null) readIntent(intent)
+        else invitation.value = savedInstanceState.getString("pendingInvite")
 
         setContent {
             NoteCraftTheme {
-                AppNav(openNoteId)
+                AppNav(openNoteId, invitation)
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra(EXTRA_NOTE_ID)?.let { openNoteId.value = it }
+        readIntent(intent)
     }
 
     companion object {

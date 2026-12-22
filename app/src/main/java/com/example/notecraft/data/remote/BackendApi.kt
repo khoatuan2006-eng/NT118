@@ -91,6 +91,12 @@ interface BackendApi : AiApi {
         @Body body: CreateSpaceRequest,
     ): SpaceSummary
 
+    @POST("api/v1/spaces/preview-invite")
+    suspend fun previewInvite(
+        @Header("Authorization") token: String,
+        @Body body: JoinSpaceRequest,
+    ): InvitePreview
+
     @POST("api/v1/spaces/join")
     suspend fun joinSpace(
         @Header("Authorization") token: String,
@@ -414,6 +420,7 @@ data class SpaceFolderLinkDto(
 data class SpaceFolderLinksResponse(val links: List<SpaceFolderLinkDto>)
 data class CreateSpaceRequest(val name: String, val description: String = "")
 data class UpdateSpaceRequest(val name: String? = null, val description: String? = null, val isArchived: Boolean? = null)
+data class InvitePreview(val name: String)
 data class JoinSpaceRequest(val joinCode: String)
 
 data class SpaceMemberDto(

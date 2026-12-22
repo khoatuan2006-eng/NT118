@@ -72,6 +72,16 @@ async function createSpace(client, uid, { name, description }) {
   });
 }
 
+async function previewInvite(client, { joinCode }) {
+  const { rows } = await client.query(
+    'SELECT name, is_locked, is_archived FROM spaces WHERE upper(join_code) = $1',
+    [normalizeJoinCode(joinCode)],
+  );
+  if (!rows[0]) throw new ApiError(422, 'INVALID_INVITE', 'Không tìm thấy phòng với mã này.');
+  assertWritableSpace(rows[0]);
+  return { name: rows[0].name };
+}
+
 async function joinSpace(client, uid, { joinCode }) {
   const res = await client.query('SELECT * FROM spaces WHERE upper(join_code) = $1', [
     normalizeJoinCode(joinCode),
@@ -271,6 +281,7 @@ async function removeMember(client, uid, spaceId, targetUid) {
 module.exports = {
   listSpaces,
   createSpace,
+  previewInvite,
   joinSpace,
   getSpace,
   updateSpace,

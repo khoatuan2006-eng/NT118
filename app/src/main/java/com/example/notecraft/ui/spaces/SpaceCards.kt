@@ -83,7 +83,7 @@ internal fun SpaceCard(
     linkedFolderName: String? = null,
     onOpenSession: (String) -> Unit,
     onClick: () -> Unit,
-    onCopyCode: () -> Unit,
+    onInvite: () -> Unit,
 ) {
     val openCount = space.openSessions.orEmpty().size
     Card(
@@ -171,10 +171,10 @@ internal fun SpaceCard(
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = MaterialTheme.shapes.extraSmall,
-                        onClick = onCopyCode,
+                        onClick = onInvite,
                     ) {
                         Text(
-                            "Mã: ${space.joinCode}",
+                            "Mời · ${space.joinCode}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),

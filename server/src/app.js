@@ -25,6 +25,8 @@ function createApp(gemini, options = {}) {
     app.set('trust proxy', options.trustProxy);
   }
   app.use(helmet());
+  app.get('/join', (req, res) => res.sendFile('join.html', { root: __dirname }));
+  app.get('/join.js', (req, res) => res.sendFile('join.js', { root: __dirname }));
   // Web Admin chạy khác origin (Vite dev, CDN) mới cần; phục vụ tại /admin cùng server thì để trống.
   if (options.corsOrigins?.length) app.use(cors(options.corsOrigins));
   app.use((req, res, next) => {

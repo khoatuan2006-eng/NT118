@@ -17,6 +17,7 @@ const {
 const {
   listSpaces,
   createSpace,
+  previewInvite,
   joinSpace,
   getSpace,
   updateSpace,
@@ -43,6 +44,7 @@ module.exports = {
   noteSessions,
   listSpaces,
   createSpace,
+  previewInvite,
   joinSpace,
   getSpace,
   updateSpace,

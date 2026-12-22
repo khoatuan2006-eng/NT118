@@ -88,7 +88,7 @@ fun SpaceDetailScreen(
 ) {
     val container = appContainer()
     val repo = container.spaces
-    val context = LocalContext.current
+    var invite by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
@@ -127,6 +127,7 @@ fun SpaceDetailScreen(
     LaunchedEffect(spaceId) { reload() }
 
     val current = detail
+    if (invite && current != null) InviteSheet(space = current.space, onDismiss = { invite = false })
     val accent = spaceAccentColor(spaceId)
 
     Scaffold(
@@ -189,11 +190,10 @@ fun SpaceDetailScreen(
                                     onClick = { showMoreMenu = false; showMembers = true },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Sao chép mã mời (${current.space.joinCode})") },
+                                    text = { Text("Mời thành viên") },
                                     onClick = {
                                         showMoreMenu = false
-                                        copyJoinCode(context, current.space.joinCode)
-                                        scope.launch { snackbar.showSnackbar("Đã sao chép mã ${current.space.joinCode}") }
+                                        invite = true
                                     },
                                 )
                                 DropdownMenuItem(
@@ -258,11 +258,11 @@ fun SpaceDetailScreen(
                         }
                         FilledTonalButton(
                             onClick = {
-                                shareSpaceInvite(context, current.space.name, current.space.joinCode)
+                                invite = true
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text("Mời bạn · ${current.space.joinCode}", style = MaterialTheme.typography.labelMedium)
+                            Text("Mời thành viên", style = MaterialTheme.typography.labelMedium)
                         }
                     }
 
