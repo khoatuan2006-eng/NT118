@@ -128,10 +128,10 @@ class AgentRepository(
     }
 
     /** [approvedIds]: những đề xuất người dùng đã chọn (để người được giao việc thấy đúng việc đã duyệt). */
-    suspend fun decide(outputId: String, accepted: Boolean, approvedIds: List<String>? = null): AgentOutput {
+    suspend fun decide(outputId: String, accepted: Boolean, approvedIds: List<String>? = null, owner: String = auth.uid): AgentOutput {
         requireAccount()
         val status = if (accepted) "accepted" else "dismissed"
-        return client.connect().data { api, token -> api.decideAgentOutput(token, outputId, AgentDecision(status, approvedIds)) }
+        return client.connect(owner).data { api, token -> api.decideAgentOutput(token, outputId, AgentDecision(status, approvedIds)) }
     }
 
     /** Việc được giao cho mình trong ghi chú này. Chưa đăng nhập thì rỗng. */

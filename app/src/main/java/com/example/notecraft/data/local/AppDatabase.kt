@@ -13,11 +13,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FolderEntity::class,
         SpaceFolderLinkEntity::class,
         SessionComparisonEntity::class,
+        AgentReceipt::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun agentReceipts(): AgentReceiptDao
     abstract fun noteDao(): NoteDao
     abstract fun folderDao(): FolderDao
     abstract fun spaceLocalDao(): SpaceLocalDao
@@ -126,6 +128,17 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /** v6: ánh xạ cục bộ Thư mục ↔ Phòng và bộ nhớ đệm kết quả đối chiếu Buổi. */
+        internal val migration6To7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS agent_receipts (
+                        userId TEXT NOT NULL, outputId TEXT NOT NULL, ids TEXT NOT NULL,
+                        alarms TEXT NOT NULL, confirmed INTEGER NOT NULL, PRIMARY KEY(userId, outputId)
+                    )""".trimIndent(),
+                )
+            }
+        }
+
         internal val migration5To6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -169,7 +182,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "notecraft.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4(context.applicationContext), migration4To5, migration5To6)
+                .addMigrations(migration1To2, migration2To3, migration3To4(context.applicationContext), migration4To5, migration5To6, migration6To7)
                 .build()
     }
 }

@@ -22,6 +22,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val container = (applicationContext as NoteCraftApp).container
         return try {
             container.sync.sync(full = inputData.getBoolean("full", true))
+            container.approvals.retryPending()
             Result.success()
         } catch (e: CancellationException) {
             throw e

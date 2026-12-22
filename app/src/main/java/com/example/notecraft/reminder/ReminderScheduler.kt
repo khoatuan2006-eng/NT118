@@ -47,7 +47,29 @@ class ReminderScheduler(private val context: Context, private val dao: NoteDao, 
         if (dao.advance(uid, noteId, next, at) == 1) enqueue(uid, noteId, at, next)
     }
 
+    /** Wait for WorkManager persistence before acknowledging an agent decision. */
+    suspend fun applyApproved(uid: String, noteId: String, times: List<Long>) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            check(uid == auth.uid) { "Tài khoản đã thay đổi." }
+            val note = dao.getById(uid, noteId)
+            check(note != null && !note.isDeleted && !note.isPurged && !note.readOnly) { "Ghi chú không còn khả dụng." }
+            val upcoming = (upcoming(noteId, note.reminderAt) + times).distinct().sorted()
+            check(uid == auth.uid && times.all { it > System.currentTimeMillis() }) { "Lịch nhắc đã hết hạn hoặc tài khoản đã đổi." }
+            val requests = upcoming.mapIndexed { i, at -> request(uid, noteId, at, upcoming.getOrNull(i + 1)) }
+            workManager.enqueue(requests).result.get()
+            // Remove only older jobs, never the new ones. A retry reconstructs the same set of times.
+            val keep = requests.map { it.id }.toSet()
+            workManager.getWorkInfosByTag(tag(uid, noteId)).get()
+                .filter { it.id !in keep && !it.state.isFinished }
+                .forEach { workManager.cancelWorkById(it.id).result.get() }
+            dao.setReminder(uid, noteId, upcoming.first())
+        }
+
     private fun enqueue(uid: String, noteId: String, at: Long, next: Long?) {
+        workManager.enqueue(request(uid, noteId, at, next))
+    }
+
+    private fun request(uid: String, noteId: String, at: Long, next: Long?): androidx.work.OneTimeWorkRequest {
         val request = OneTimeWorkRequestBuilder<ReminderWorker>()
                 .setInitialDelay((at - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
                 .setInputData(
@@ -61,7 +83,7 @@ class ReminderScheduler(private val context: Context, private val dao: NoteDao, 
                 .addTag(tag(uid, noteId))
                 .addTag("$AT_TAG$at") // để đọc lại lịch (WorkInfo không trả input data)
                 .build()
-        workManager.enqueue(request)
+        return request
     }
 
     /**

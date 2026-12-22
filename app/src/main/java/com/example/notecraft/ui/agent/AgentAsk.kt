@@ -39,6 +39,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.notecraft.AppContainer
 import com.example.notecraft.data.AgentEvent
 import com.example.notecraft.data.local.NoteEntity
+import com.example.notecraft.ui.editor.QuestionChoice
 import com.example.notecraft.data.remote.AgentOutput
 import com.example.notecraft.data.remote.AgentStep
 import com.example.notecraft.ui.components.MarkdownText
@@ -65,10 +66,16 @@ data class SkillOption(
     val prompt: String? = null,
 )
 
+internal fun AgentOutput.quizChoices(): List<QuestionChoice> =
+    content.parts.orEmpty().filter { it.agent == "hoc-tap" && it.status == "done" }
+        .flatMap { it.output?.questions.orEmpty() }
+        .mapIndexed { index, q -> QuestionChoice(q.approvalId ?: "local:$index", q.noteId.orEmpty(), q) }
+
 private val AGENT_NAMES = mapOf("dieu-phoi" to "Điều phối", "hoc-tap" to "Học tập", "kiem-tra" to "Kiểm tra", "thu-ky" to "Thư ký")
 
 /** Hỏi agent từ danh sách ghi chú: yêu cầu mở, điều phối viên tự tìm ghi chú và chia việc cho agent con. */
 class AgentAskViewModel(private val container: AppContainer) : ViewModel() {
+    private val owner = container.auth.uid
     var request by mutableStateOf("")
     var state by mutableStateOf<AgentUi>(AgentUi.Idle)
         private set
@@ -150,44 +157,14 @@ class AgentAskViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun show(output: AgentOutput) {
         val c = output.content
-        val ids = (c.edits.orEmpty().map { it.noteId } + c.tasks.orEmpty().map { it.noteId } + c.reminders.orEmpty().map { it.noteId }).distinct()
+        val ids = (c.edits.orEmpty().map { it.noteId } + c.tasks.orEmpty().map { it.noteId } + c.reminders.orEmpty().map { it.noteId } + output.quizChoices().map { it.noteId }.filter { it.isNotBlank() }).distinct()
         titles = ids.associateWith { id -> container.notes.get(id)?.title?.ifBlank { "(Không có tiêu đề)" } ?: "Ghi chú không có trên máy" }
         state = AgentUi.Result(output)
     }
 
-    /**
-     * Duyệt: báo máy chủ trước, rồi áp dụng vào từng ghi chú trên máy (sửa, thêm checklist việc, đặt nhắc).
-     * Ghi chú chỉ được xem hoặc không có trên máy thì bỏ qua và báo lại.
-     */
     fun accept(output: AgentOutput, approval: AgentApproval) = viewModelScope.launch {
         try {
-            val ids = approval.edits.map { it.id } + approval.tasks.map { it.id } + approval.reminders.map { it.id }
-            container.agents.decide(output.id, accepted = true, approvedIds = ids)
-            var applied = 0
-            var skipped = 0
-            val noteIds = (approval.edits.map { it.noteId } + approval.tasks.map { it.noteId } + approval.reminders.map { it.noteId }).distinct()
-            for (noteId in noteIds) {
-                val edits = approval.edits.filter { it.noteId == noteId }
-                val tasks = approval.tasks.filter { it.noteId == noteId }
-                val times = approval.reminders.filter { it.noteId == noteId }.mapNotNull { parseInstant(it.at) }
-                val note = container.notes.get(noteId)
-                if (note == null || note.readOnly) { skipped += edits.size + tasks.size + times.size; continue }
-                var text = note.content
-                if (edits.isNotEmpty()) {
-                    val (next, miss) = applyEdits(text, edits)
-                    text = next; skipped += miss; applied += edits.size - miss
-                }
-                if (tasks.isNotEmpty()) {
-                    text = text.trimEnd() + "\n\n" + tasksMarkdown(tasks) + "\n"
-                    applied += tasks.size
-                }
-                if (text != note.content) container.notes.save(note.copy(content = text))
-                if (times.isNotEmpty()) {
-                    container.reminders.schedule(noteId, container.reminders.upcoming(noteId, note.reminderAt) + times)
-                    applied += times.size
-                }
-            }
-            message = if (skipped == 0) "Đã áp dụng $applied mục" else "Đã áp dụng $applied mục, bỏ qua $skipped (ghi chú đã đổi hoặc chỉ được xem)"
+            message = container.approvals.accept(owner, output, approval)
             reset()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -197,7 +174,7 @@ class AgentAskViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun dismiss(output: AgentOutput) = viewModelScope.launch {
-        runCatching { container.agents.decide(output.id, accepted = false) }
+        runCatching { container.approvals.dismiss(owner, output.id) }
             .onSuccess { reset() }
             .onFailure { message = it.message ?: "Chưa lưu được lựa chọn. Hãy thử lại." }
     }
@@ -282,7 +259,9 @@ private fun AskResult(
     val edits = c.edits.orEmpty()
     val tasks = c.tasks.orEmpty()
     val reminders = c.reminders.orEmpty().filter { parseInstant(it.at) != null }
-    val chosen = remember(output.id) { mutableStateListOf(*(edits.map { it.id } + tasks.map { it.id } + reminders.map { it.id }).toTypedArray()) }
+    val quiz = output.quizChoices()
+    val selectable = quiz.filter { it.noteId.isNotBlank() && titles.containsKey(it.noteId) && titles[it.noteId] != "Ghi chú không có trên máy" }
+    val chosen = remember(output.id) { mutableStateListOf(*(edits.map { it.id } + tasks.map { it.id } + reminders.map { it.id } + selectable.map { it.id }).toTypedArray()) }
     val toggle = { id: String, on: Boolean -> if (on) chosen.add(id) else chosen.remove(id); Unit }
     val where = { noteId: String -> "Trong \"${titles[noteId] ?: "ghi chú"}\"" }
 
@@ -294,6 +273,16 @@ private fun AskResult(
         )
     }
     c.unfinished?.takeIf { it.isNotEmpty() }?.let { MarkdownText("**Chưa làm được:**\n" + it.joinToString("\n") { u -> "- $u" }) }
+    if (quiz.isNotEmpty()) {
+        Text("Câu hỏi ôn tập", style = MaterialTheme.typography.titleMedium)
+        quiz.forEach { q ->
+            if (q in selectable) {
+                ApprovalCard(q.item.question, "Đáp án: ${q.item.answer}\n" + where(q.noteId), q.id in chosen) { toggle(q.id, it) }
+            } else {
+                Text("${q.item.question}\nĐáp án: ${q.item.answer}\nChưa xác định được ghi chú trên máy.")
+            }
+        }
+    }
     if (edits.isNotEmpty()) {
         Text("Đề xuất sửa", style = MaterialTheme.typography.titleMedium)
         edits.forEach { e ->
@@ -315,12 +304,12 @@ private fun AskResult(
         }
     }
     Spacer(Modifier.height(4.dp))
-    val any = edits.isNotEmpty() || tasks.isNotEmpty() || reminders.isNotEmpty()
+    val any = selectable.isNotEmpty() || edits.isNotEmpty() || tasks.isNotEmpty() || reminders.isNotEmpty()
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         TextButton(onClick = { onDismiss(output) }, modifier = Modifier.weight(1f)) { Text(if (any) "Bỏ qua" else "Xong") }
         if (any) Button(
             onClick = {
-                onAccept(output, AgentApproval(edits.filter { it.id in chosen }, tasks.filter { it.id in chosen }, reminders.filter { it.id in chosen }))
+                onAccept(output, AgentApproval(edits.filter { it.id in chosen }, tasks.filter { it.id in chosen }, reminders.filter { it.id in chosen }, selectable.filter { it.id in chosen }))
             },
             enabled = chosen.isNotEmpty(), modifier = Modifier.weight(2f),
         ) { Text("Duyệt ${chosen.size} mục") }

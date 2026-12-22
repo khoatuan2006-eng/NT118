@@ -125,10 +125,13 @@ internal fun tasksMarkdown(tasks: List<TaskProposal>): String = buildString {
 }.trim()
 
 /** Những gì người dùng duyệt từ kết quả agent. */
+data class QuestionChoice(val id: String, val noteId: String, val item: com.example.notecraft.data.remote.StudyQuestion)
+
 data class AgentApproval(
     val edits: List<NoteEdit> = emptyList(),
     val tasks: List<TaskProposal> = emptyList(),
     val reminders: List<ReminderProposal> = emptyList(),
+    val questions: List<QuestionChoice> = emptyList(),
 )
 
 /**

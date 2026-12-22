@@ -134,6 +134,7 @@ const proposeNoteEdit = {
     if (proposals.some((p) => p.type === 'edit' && p.noteId === noteId && start < p.end && p.start < end)) {
       return { error: 'Đoạn này chồng lên một đề xuất trước.' };
     }
+    if (proposals.length >= MAX_PROPOSALS) return { error: 'Đã đủ số đề xuất.' };
     const id = String(proposals.length + 1);
     proposals.push({ type: 'edit', id, noteId, find, replace, reason, start, end });
     return { proposed: true, id };
@@ -246,6 +247,7 @@ const shareTask = {
     ) {
       return { error: 'Đã đề xuất việc này rồi.' };
     }
+    if (proposals.length >= MAX_PROPOSALS * 2) return { error: 'Đã đủ số đề xuất.' };
     const id = String(proposals.length + 1);
     proposals.push({
       type: 'task',
@@ -296,6 +298,7 @@ const createReminder = {
     const time = Date.parse(`${deadline(date, before)}T${hm}:00+07:00`);
     if (!(time > now)) return { error: 'Thời điểm nhắc phải ở tương lai.' };
     if (time > now + 366 * 24 * 3600 * 1000) return { error: 'Chỉ nhắc trong vòng một năm.' };
+    if (proposals.length >= MAX_PROPOSALS * 2) return { error: 'Đã đủ số đề xuất.' };
     const id = String(proposals.length + 1);
     proposals.push({ type: 'reminder', id, noteId, at: new Date(time).toISOString(), text });
     return { proposed: true, id, needsApproval: true };
@@ -556,7 +559,9 @@ async function execute(call, allowed, ctx) {
     return { ok: false, response: { error: `Tham số không hợp lệ: ${issues.join('; ')}` } };
   }
   try {
-    return { ok: true, response: await tool.run(ctx, parsed.data) };
+    const response = await tool.run(ctx, parsed.data);
+    if (response?.proposed && response.id) ctx.proposalIds?.add(response.id);
+    return { ok: true, response };
   } catch (err) {
     console.error('agent tool', call.name, err);
     return {

@@ -522,54 +522,15 @@ class NoteEditorViewModel(
         }
     }
 
-    /**
-     * Chấp nhận: báo máy chủ trước, thành công mới đổi ghi chú. Học tập: thêm câu hỏi ôn vào cuối.
-     * Kiểm tra: áp dụng các đề xuất [edits] người dùng đã chọn (đoạn nào không còn khớp thì bỏ qua).
-     */
     fun acceptAgent(
         output: com.example.notecraft.data.remote.AgentOutput,
         approval: AgentApproval,
     ) = viewModelScope.launch {
         try {
-            val ids = (approval.edits.map { it.id } + approval.tasks.map { it.id } + approval.reminders.map { it.id })
-            container.agents.decide(output.id, accepted = true, approvedIds = ids)
-            val edits = approval.edits
-            val message = if (output.agent == AgentKind.Secretary.id) {
-                val parts = mutableListOf<String>()
-                if (approval.tasks.isNotEmpty()) {
-                    val markdown = tasksMarkdown(approval.tasks)
-                    edit { value ->
-                        val text = value.text.trimEnd() + "\n\n" + markdown + "\n"
-                        TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))
-                    }
-                    parts += "ghi ${approval.tasks.size} việc vào ghi chú"
-                }
-                val times = approval.reminders.mapNotNull { parseInstant(it.at) }
-                if (times.isNotEmpty()) {
-                    // schedule() thay cả bộ lịch: gộp với mọi mốc nhắc đang có của ghi chú.
-                    val keep = currentNoteId?.let { container.reminders.upcoming(it, reminderAt) }.orEmpty()
-                    setReminders(keep + times).join()
-                    parts += "đặt ${times.size} lời nhắc"
-                }
-                "Đã " + parts.joinToString(" và ")
-            } else if (output.agent == AgentKind.Check.id) {
-                var skipped = 0
-                edit { value ->
-                    val (text, miss) = applyEdits(value.text, edits)
-                    skipped = miss
-                    TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))
-                }
-                val applied = edits.size - skipped
-                if (skipped == 0) "Đã áp dụng $applied sửa"
-                else "Đã áp dụng $applied sửa, bỏ qua $skipped vì ghi chú đã đổi"
-            } else {
-                val markdown = output.content.toMarkdown()
-                edit { value ->
-                    val text = value.text.trimEnd() + "\n\n" + markdown + "\n"
-                    TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))
-                }
-                "Đã thêm câu hỏi ôn vào cuối ghi chú"
-            }
+            saveJob?.cancel()
+            val note = checkNotNull(saveNow()) { "Chưa lưu được ghi chú." }
+            check(!deleted && !readOnly && output.noteId == note.id) { "Ghi chú không còn phù hợp." }
+            val message = container.approvals.accept(owner, output, approval, note.id)
             agent = AgentUi.Idle
             agentOpen = false
             _messages.tryEmit(message)
@@ -582,7 +543,7 @@ class NoteEditorViewModel(
 
     fun dismissAgent(output: com.example.notecraft.data.remote.AgentOutput) = viewModelScope.launch {
         try {
-            container.agents.decide(output.id, accepted = false)
+            container.approvals.dismiss(owner, output.id)
             agent = AgentUi.Idle
             agentOpen = false
         } catch (e: kotlinx.coroutines.CancellationException) {
