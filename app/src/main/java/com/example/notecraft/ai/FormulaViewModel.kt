@@ -3,9 +3,12 @@ package com.example.notecraft.ai
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.PointF
+import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.notecraft.NoteCraftApp
+import com.example.notecraft.data.remote.CheckImage
+import com.example.notecraft.data.remote.CheckRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 sealed interface EngineStatus {
     data object Loading : EngineStatus
@@ -29,7 +33,8 @@ data class FormulaUiState(
     val modelView: Bitmap? = null,                   // ảnh 96x512 model thực sự nhận
     val latex: String = "",                          // chuỗi người dùng đang sửa, sẽ chèn vào ghi chú
     val checking: Boolean = false,
-    val suggestion: String? = null,                  // bản Gemini đề xuất sửa
+    val suggestion: String? = null,                  // bản Gemini đọc lại từ chữ viết (khác ô LaTeX)
+    val check: FormulaCheck? = null,                 // kết quả kiểm tra ý nghĩa của lần gọi gần nhất
     val explaining: Boolean = false,
     val explanation: String? = null,
     val message: String? = null,                     // lỗi/thông báo ngắn hiện ở Snackbar
@@ -90,7 +95,7 @@ class FormulaViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update {
                     it.copy(
                         recognizing = false, result = res, modelView = view,
-                        latex = res.latex, suggestion = null, explanation = null,
+                        latex = res.latex, suggestion = null, check = null, explanation = null,
                         message = res.warning,
                     )
                 }
@@ -102,28 +107,46 @@ class FormulaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun onLatexChange(value: String) = _state.update { it.copy(latex = value) }
+    /** Người dùng gõ/sửa: kết quả kiểm tra cũ không còn ứng với công thức nữa. */
+    fun onLatexChange(value: String) = _state.update {
+        it.copy(latex = value, check = it.check?.takeIf { c -> c.formula == value.trim() })
+    }
 
     fun clearResult() {
         recognizeJob?.cancel(); autoJob?.cancel()
-        _state.update { it.copy(recognizing = false, result = null, modelView = null, latex = "", suggestion = null, explanation = null) }
+        _state.update { it.copy(recognizing = false, result = null, modelView = null, latex = "", suggestion = null, check = null, explanation = null) }
     }
 
-    /** Gemini kiểm tra chuỗi LaTeX, ưu tiên các token mô hình không chắc chắn. */
-    fun checkWithGemini() {
-        val latex = _state.value.latex.trim()
+    /**
+     * Kiểm tra bằng AI, hai bước: Gemini đọc lại chữ viết (so ảnh với LaTeX, nhìn kỹ các ký hiệu tô vàng)
+     * rồi đánh giá ý nghĩa của đúng thứ người dùng đã viết; máy chủ thay số kiểm tra lại hằng đẳng thức.
+     * [context] (tiêu đề ghi chú) giúp AI biết môn học và quy ước ký hiệu.
+     */
+    fun checkWithGemini(context: String? = null) {
+        val current = _state.value
+        val latex = current.latex.trim()
         if (latex.isEmpty()) return
-        val uncertain = _state.value.result?.uncertain().orEmpty()
+        val res = current.result?.takeIf { it.tokens.isNotEmpty() }
+        // Chuỗi đánh dấu chỉ đúng khi người dùng chưa sửa kết quả nhận dạng.
+        val unedited = res != null && res.latex.trim() == latex
+        val bitmap = current.modelView
         aiJob?.cancel()
         aiJob = viewModelScope.launch {
-            _state.update { it.copy(checking = true, suggestion = null) }
+            _state.update { it.copy(checking = true, suggestion = null, check = null) }
             try {
-                val fixed = LatexPostProcess.cleanGeminiLatex(ai.check(latex, uncertain))
+                val request = CheckRequest(
+                    latex = latex,
+                    uncertain = if (unedited) emptyList() else res?.uncertain().orEmpty(),
+                    marked = if (unedited) FormulaCheck.marked(res!!.tokens, res.confidences, FormulaRecognizer.Result.LOW_CONFIDENCE) else null,
+                    image = bitmap?.let { withContext(Dispatchers.Default) { encodeImage(it) } },
+                    context = context?.trim()?.takeIf { it.isNotEmpty() }?.take(300),
+                )
+                val check = FormulaCheck.from(ai.check(request), latex)
                 _state.update {
                     it.copy(
                         checking = false,
-                        suggestion = fixed.takeIf { s -> s.isNotEmpty() && s != latex },
-                        message = if (fixed == latex) "AI không thấy lỗi cần sửa." else null,
+                        suggestion = check.formula.takeIf { f -> f != latex },
+                        check = check,
                     )
                 }
             } catch (e: CancellationException) {
@@ -134,8 +157,25 @@ class FormulaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Ảnh 96x512 mô hình đã nhận, PNG base64 (vài chục KB). Quá lớn thì không gửi ảnh. */
+    private fun encodeImage(bitmap: Bitmap): CheckImage? {
+        val bytes = ByteArrayOutputStream().use { out ->
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) return null
+            out.toByteArray()
+        }
+        val data = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        return if (data.length <= 200_000) CheckImage("image/png", data) else null
+    }
+
     fun acceptSuggestion() = _state.update { it.copy(latex = it.suggestion ?: it.latex, suggestion = null) }
     fun dismissSuggestion() = _state.update { it.copy(suggestion = null) }
+
+    /** Thay bằng công thức đúng AI đề xuất; nhận xét cũ không còn áp dụng. */
+    fun useCorrectFormula() = _state.update {
+        val fixed = it.check?.correctFormula ?: return@update it
+        it.copy(latex = fixed, suggestion = null, check = null)
+    }
+    fun dismissCheck() = _state.update { it.copy(check = null) }
 
     /** Giải thích công thức; [context] (tiêu đề ghi chú) giúp AI trả lời đúng môn học. */
     fun explain(context: String? = null) {

@@ -295,23 +295,41 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit, noteTitle: S
                     res,
                     fixing = state.checking,
                     canFix = state.latex.isNotBlank() && !state.checking,
-                    onFix = vm::checkWithGemini,
+                    onFix = { vm.checkWithGemini(noteTitle) },
                 )
             }
 
+            // Bước 1: AI đọc lại chữ viết. Chỉ là sửa lỗi NHẬN DẠNG, chưa nói công thức đúng hay sai.
             state.suggestion?.let { s ->
                 WhiteCard(border = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) {
-                    Text("AI đề xuất sửa thành", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("AI đọc lại chữ viết của bạn là", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Spacer(Modifier.height(6.dp))
                     SelectionContainer { Text(s, fontFamily = FontFamily.Monospace) }
                     MarkdownText("$$\n$s\n$$", Modifier.fillMaxWidth())
-                    Text("AI chỉ thấy chuỗi LaTeX, không thấy ảnh: hãy so với công thức bạn viết trước khi dùng.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    state.check?.changes?.takeIf { it.isNotEmpty() }?.let { changes ->
+                        changes.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    Text(
+                        if (state.modelView != null) "AI đã so với ảnh chữ viết, nhưng vẫn có thể đọc nhầm: hãy so với công thức bạn viết trước khi dùng."
+                        else "AI không có ảnh để so, chỉ sửa lỗi LaTeX hiển nhiên: hãy so với công thức bạn viết trước khi dùng.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     FlowRow {
                         TextButton(onClick = vm::acceptSuggestion) { Text("Dùng bản này") }
                         TextButton(onClick = vm::dismissSuggestion) { Text("Giữ bản của tôi") }
                     }
                 }
+            }
+
+            // Bước 2: đánh giá ý nghĩa của công thức (đúng/sai về toán học).
+            state.check?.let { check ->
+                MeaningCard(
+                    check,
+                    evaluatedOther = check.formula != state.latex.trim(),
+                    onUseCorrect = vm::useCorrectFormula,
+                    onDismiss = vm::dismissCheck,
+                )
             }
 
 
@@ -363,13 +381,23 @@ fun FormulaScreen(onCancel: () -> Unit, onResult: (String) -> Unit, noteTitle: S
                 else Text("Công thức hiển thị ở đây", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            // Học/hiểu công thức: nút phụ, cần mạng (Gemini qua máy chủ của nhóm). Gửi kèm tiêu đề ghi chú làm ngữ cảnh.
-            OutlinedButton(
-                onClick = { vm.explain(noteTitle) },
-                enabled = state.latex.isNotBlank() && !state.explaining,
-            ) {
-                if (state.explaining) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-                Text("Giải thích công thức bằng AI")
+            // Nút phụ, cần mạng (Gemini qua máy chủ của nhóm). Gửi kèm tiêu đề ghi chú làm ngữ cảnh.
+            // Kiểm tra cũng dùng được cho công thức gõ tay (không qua nhận dạng).
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                OutlinedButton(
+                    onClick = { vm.checkWithGemini(noteTitle) },
+                    enabled = state.latex.isNotBlank() && !state.checking,
+                ) {
+                    if (state.checking) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
+                    Text("Kiểm tra đúng/sai bằng AI")
+                }
+                OutlinedButton(
+                    onClick = { vm.explain(noteTitle) },
+                    enabled = state.latex.isNotBlank() && !state.explaining,
+                ) {
+                    if (state.explaining) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
+                    Text("Giải thích công thức bằng AI")
+                }
             }
 
             state.explanation?.let { text ->
@@ -432,17 +460,92 @@ private fun RecognizedCard(
         Spacer(Modifier.height(6.dp))
         Text(
             if (nLow == 0) "Mô hình khá chắc chắn với mọi ký hiệu."
-            else "$nLow ký hiệu tô vàng: mô hình không chắc. Sửa tay trong ô LaTeX hoặc nhờ AI sửa.",
+            else "$nLow ký hiệu tô vàng: mô hình không chắc. Sửa tay trong ô LaTeX hoặc nhờ AI đọc lại và kiểm tra.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(Spacing.sm))
         // Có ký hiệu không chắc: AI là bước nên làm tiếp (nút nổi bật). Không có: chỉ là lựa chọn kiểm tra lại.
         val label: @Composable () -> Unit = {
             if (fixing) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-            Text(if (nLow > 0) "Sửa lỗi bằng AI" else "Nhờ AI kiểm tra lại")
+            Text(if (nLow > 0) "Sửa lỗi & kiểm tra bằng AI" else "Nhờ AI kiểm tra lại")
         }
         if (nLow > 0) FilledTonalButton(onClick = onFix, enabled = canFix) { label() }
         else TextButton(onClick = onFix, enabled = canFix) { label() }
+    }
+}
+
+/** Màu xanh lá cho kết luận "đúng" (theme chưa có màu thành công). */
+private val CorrectGreen = androidx.compose.ui.graphics.Color(0xFF15803D)
+
+/**
+ * Kết quả đánh giá ý nghĩa: đúng / sai / chưa kết luận, các lỗi kèm đoạn LaTeX bị sai,
+ * công thức đúng (nếu sai) và kết quả thay số của máy chủ. Không tự đổi công thức của người dùng.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MeaningCard(
+    check: FormulaCheck,
+    evaluatedOther: Boolean,
+    onUseCorrect: () -> Unit = {},
+    onDismiss: () -> Unit = {},
+) {
+    val (title, color) = when (check.meaning) {
+        FormulaMeaning.CORRECT -> "Công thức đúng" to CorrectGreen
+        FormulaMeaning.INCORRECT -> "Công thức có thể sai" to MaterialTheme.colorScheme.error
+        FormulaMeaning.UNKNOWN -> "Chưa kết luận được" to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    WhiteCard(border = color.copy(alpha = 0.5f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Kiểm tra ý nghĩa · ${check.kindLabel}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Đóng kết quả kiểm tra") }
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = color)
+        if (evaluatedOther) {
+            Text("Đánh giá cho bản AI đọc lại:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SelectionContainer { Text(check.formula, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+        }
+        if (check.meaning == FormulaMeaning.UNKNOWN && check.issues.isEmpty() && check.numericDetail == null) {
+            Text("AI không đủ thông tin để nói đúng hay sai (ví dụ phương trình chưa biết đề, ký hiệu tự đặt).",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        check.issues.forEach { issue ->
+            Spacer(Modifier.height(Spacing.sm))
+            if (issue.part.isNotEmpty()) {
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(background = color.copy(alpha = 0.15f), fontFamily = FontFamily.Monospace)) { append(issue.part) }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Text(issue.problem, style = MaterialTheme.typography.bodyMedium)
+            if (issue.suggestion.isNotEmpty()) {
+                Text("→ ${issue.suggestion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        check.numericDetail?.let { detail ->
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                "Máy chủ thay số kiểm tra: $detail",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (check.numericHolds == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (check.meaning == FormulaMeaning.UNKNOWN && check.numericHolds == true && check.issues.isNotEmpty()) {
+                Text("AI cho là sai nhưng thay số thấy các vế bằng nhau: hãy tự xem lại nhận xét trên.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        check.correctFormula?.let { fixed ->
+            Spacer(Modifier.height(Spacing.sm))
+            Text("Công thức đúng nên là", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SelectionContainer { Text(fixed, fontFamily = FontFamily.Monospace) }
+            MarkdownText("$$\n$fixed\n$$", Modifier.fillMaxWidth())
+            TextButton(onClick = onUseCorrect) { Text("Dùng công thức đúng") }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text("Nhận xét của AI có thể sai. Công thức chỉ thay đổi khi bạn bấm dùng.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -490,6 +593,26 @@ private fun RecognizedCardPreview() = PreviewSurface {
             millis = 84,
         )
     )
+}
+
+@ThemePreviews
+@Composable
+private fun MeaningCardPreview() = PreviewSurface {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        MeaningCard(
+            FormulaCheck(
+                formula = "(a+b)^2=a^2+b^2",
+                kind = "identity",
+                meaning = FormulaMeaning.INCORRECT,
+                issues = listOf(FormulaCheck.Issue("a^2+b^2", "Thiếu hạng tử 2ab ở vế phải.", "Viết a^2+2ab+b^2")),
+                correctFormula = "(a+b)^2=a^2+2ab+b^2",
+                numericHolds = false,
+                numericDetail = "Với a = 1.2, b = 0.7: các vế ra 3.61 và 1.93, không bằng nhau.",
+            ),
+            evaluatedOther = false,
+        )
+        MeaningCard(FormulaCheck(formula = "v=\\frac{s}{t}", kind = "formula", meaning = FormulaMeaning.CORRECT), evaluatedOther = false)
+    }
 }
 
 @Preview(name = "Banner + menu bật/tắt", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360)
