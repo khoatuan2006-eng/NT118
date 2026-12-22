@@ -68,8 +68,10 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,6 +80,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -85,6 +88,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.key.*
@@ -115,16 +121,20 @@ fun NoteEditorScreen(
     insertedText: String?,
     onInsertedTextConsumed: () -> Unit,
     onAskAi: (String?) -> Unit,
+    onOpenSession: (sessionId: String, compare: Boolean) -> Unit = { _, _ -> },
+    editorModel: NoteEditorViewModel? = null,
+    active: Boolean = true,
+    workspaceHeader: (@Composable () -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val container = appContainer()
-    val vm: NoteEditorViewModel = viewModel(
+    val vm: NoteEditorViewModel = editorModel ?: viewModel(
         factory = viewModelFactory { initializer { NoteEditorViewModel(container, createSavedStateHandle()) } }
     )
     val context = LocalContext.current
     val folders by vm.folders.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    var tab by remember { mutableIntStateOf(0) }          // 0 = Soạn, 1 = Xem trước
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }          // 0 = Soạn, 1 = Xem trước
     var printRequest by remember { mutableStateOf(false) }
     var outline by remember { mutableStateOf(false) }
     val showOutline = { tab = 1; outline = true }
@@ -141,8 +151,18 @@ fun NoteEditorScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var showSendToSession by remember { mutableStateOf(false) }
+    var showLinkedList by remember { mutableStateOf(false) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var linked by remember(vm) { mutableStateOf(emptyList<com.example.notecraft.data.remote.NotebookLink>()) }
-    LaunchedEffect(vm.currentNoteId, showSendToSession) {
+    LaunchedEffect(vm.currentNoteId, showSendToSession, resumeTick) {
         val id = vm.currentNoteId
         if (vm.canShare && id != null && !showSendToSession) {
             runCatching { container.spaces.notebookLinks(id) }.onSuccess { linked = it }
@@ -151,22 +171,25 @@ fun NoteEditorScreen(
     fun prepareContribution() {
         vm.saveThen { if (it != null) showSendToSession = true }
     }
+    fun openSessionSafely(sessionId: String, compare: Boolean) {
+        vm.saveThen { onOpenSession(sessionId, compare) }
+    }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     // Ghi chú chỉ được xem: luôn ở chế độ Xem.
     LaunchedEffect(vm.loaded, vm.readOnly) { if (vm.readOnly) tab = 1 }
     // Bị thu hồi quyền, đã rời, hoặc chủ đã xóa ghi chú: báo rồi đóng.
-    LaunchedEffect(vm.gone) {
-        if (vm.gone) {
+    LaunchedEffect(vm.gone, active) {
+        if (vm.gone && active) {
             android.widget.Toast.makeText(context, "Ghi chú không còn được chia sẻ với bạn", android.widget.Toast.LENGTH_LONG).show()
             onBack()
         }
     }
 
     // Nhận LaTeX từ màn hình công thức
-    LaunchedEffect(formulaResult) {
-        if (formulaResult != null) {
+    LaunchedEffect(formulaResult, vm.loaded) {
+        if (vm.loaded && formulaResult != null) {
             vm.insertLatex(formulaResult)
             onFormulaConsumed()
             tab = 0
@@ -174,8 +197,8 @@ fun NoteEditorScreen(
     }
 
     // Nhận nội dung từ chatbot AI
-    LaunchedEffect(insertedText) {
-        if (insertedText != null) {
+    LaunchedEffect(insertedText, vm.loaded) {
+        if (vm.loaded && insertedText != null) {
             vm.insertText(insertedText)
             onInsertedTextConsumed()
             tab = 0
@@ -183,7 +206,7 @@ fun NoteEditorScreen(
     }
 
     val close = { vm.saveAndClose(onBack) }
-    BackHandler(onBack = close)
+    BackHandler(enabled = active, onBack = close)
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
         if (uri != null) vm.export(context.contentResolver, uri)
@@ -198,20 +221,24 @@ fun NoteEditorScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         topBar = {
-            EditorTopBar(
-                vm = vm,
-                tab = tab,
-                onTabChange = { tab = it },
-                onClose = close,
-                onAskAi = onAskAi,
-                onReminder = { reminderDialog = true },
-                onLinkSession = ::prepareContribution,
-                onOutline = showOutline,
-                onPrint = { tab = 1; printRequest = true },
-                onExportMarkdown = { exportLauncher.launch(vm.exportName()) },
-                onLeave = { confirmLeave = true },
-                onDelete = { confirmDelete = true },
-            )
+            Column {
+                EditorTopBar(
+                    vm = vm,
+                    tab = tab,
+                    onTabChange = { tab = it },
+                    onClose = close,
+                    onAskAi = onAskAi,
+                    onReminder = { reminderDialog = true },
+                    onPickFolder = if (workspaceHeader != null) ({ categoryDialog = true }) else null,
+                    onLinkSession = ::prepareContribution,
+                    onOutline = showOutline,
+                    onPrint = { tab = 1; printRequest = true },
+                    onExportMarkdown = { exportLauncher.launch(vm.exportName()) },
+                    onLeave = { confirmLeave = true },
+                    onDelete = { confirmDelete = true },
+                )
+                workspaceHeader?.invoke()
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -263,13 +290,15 @@ fun NoteEditorScreen(
             if (!imeOpen) {
                 EditorBanners(vm)
                 val folder = folders.firstOrNull { it.id == vm.folderId }
-                EditorChipsRow(
+                if (workspaceHeader == null) EditorChipsRow(
                     vm = vm,
                     folderName = folder?.name.orEmpty(),
                     folderColor = folder?.color ?: 0,
                     linked = linked,
                     onPickFolder = { categoryDialog = true },
                     onLinkSession = ::prepareContribution,
+                    onOpenSession = ::openSessionSafely,
+                    onShowLinkedList = { showLinkedList = true },
                     onReminder = { reminderDialog = true },
                 )
             }
@@ -280,7 +309,7 @@ fun NoteEditorScreen(
                     onValueChange = vm::onContentChange,
                     placeholder = {
                         Text(
-                            "Viết ghi chú bằng Markdown.\nChèn công thức toán trong cặp \$\$...\$\$ hoặc bấm ∑ Công thức bên dưới.",
+                            "Bắt đầu viết…",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     },
@@ -292,6 +321,7 @@ fun NoteEditorScreen(
                         .padding(horizontal = 4.dp),
                 )
                 EditorToolbar(
+                    active = active,
                     vm = vm,
                     onCapture = capture,
                     onDiagram = { diagrams = true },
@@ -304,7 +334,7 @@ fun NoteEditorScreen(
                         .weight(1f)
                         .fillMaxWidth(),
                 ) {
-                    if (vm.content.text.isBlank() && vm.title.isBlank()) {
+                    if (!active) Unit else if (vm.content.text.isBlank() && vm.title.isBlank()) {
                         Text("Chưa có nội dung", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else androidx.compose.runtime.key(vm.title, vm.content.text, vm.owner) {
                         NoteReader(vm.title, vm.content.text, vm.owner, printRequest,
@@ -407,15 +437,40 @@ fun NoteEditorScreen(
         )
     }
 
+    if (showLinkedList && linked.isNotEmpty()) {
+        LinkedSessionsDialog(
+            links = linked,
+            onOpenSession = { sid, compare ->
+                showLinkedList = false
+                openSessionSafely(sid, compare)
+            },
+            onLinkAnother = {
+                showLinkedList = false
+                prepareContribution()
+            },
+            onDismiss = { showLinkedList = false },
+        )
+    }
+
     if (showSendToSession) {
         com.example.notecraft.ui.spaces.SendToSessionSheet(
             noteTitle = vm.title,
+            noteFolderId = vm.folderId,
             linked = linked,
             sourceNoteId = vm.currentNoteId,
             onDismiss = { showSendToSession = false },
-            onSent = { sessionTitle ->
+            onSent = { sessionId, sessionTitle ->
                 showSendToSession = false
-                scope.launch { snackbar.showSnackbar("Đã liên kết riêng tư với \"$sessionTitle\"") }
+                scope.launch {
+                    val res = snackbar.showSnackbar(
+                        message = "Đã liên kết riêng tư với \"$sessionTitle\"",
+                        actionLabel = "Mở buổi",
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (res == SnackbarResult.ActionPerformed) {
+                        openSessionSafely(sessionId, false)
+                    }
+                }
             },
         )
     }

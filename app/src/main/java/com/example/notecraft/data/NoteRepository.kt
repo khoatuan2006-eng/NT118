@@ -106,7 +106,10 @@ class NoteRepository(
                 updatedAt = maxOf(System.currentTimeMillis(), current.updatedAt + 1),
             ).also { dao.upsert(it) }
         } ?: return null
-        if (trashed && auth.uid == note.userId) reminders.cancel(note.id)
+        if (trashed && auth.uid == note.userId) {
+            reminders.cancel(note.id)
+            db.spaceLocalDao().deleteComparisonsForNote(note.userId, note.id)
+        }
         onChanged()
         return changed
     }

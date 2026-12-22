@@ -43,7 +43,7 @@
                 android:layout_marginStart="5dp"
                 android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
-                android:text="Lịch ôn tập"
+                android:text="Lịch nhắc"
                 android:textColor="@color/widget_accent"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -73,7 +73,7 @@
                 android:layout_marginStart="5dp"
                 android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
-                android:text="Đến giờ ôn"
+                android:text="Đến giờ nhắc"
                 android:textColor="@color/widget_due"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -118,7 +118,7 @@
         android:fontFamily="sans-serif-medium"
         android:lineSpacingMultiplier="1.05"
         android:maxLines="2"
-        android:text="Chưa có lịch ôn nào"
+        android:text="Chưa có lịch nhắc"
         android:textColor="@color/widget_title"
         android:textSize="18sp" />
 
@@ -136,7 +136,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Mở một ghi chú, chạm chuông để hẹn giờ ôn"
+            android:text="Chạm biểu tượng chuông trong ghi chú để đặt lịch"
             android:textColor="@color/widget_text"
             android:textSize="13sp" />
 

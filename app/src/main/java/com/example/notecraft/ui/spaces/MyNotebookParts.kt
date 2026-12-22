@@ -40,7 +40,9 @@ internal fun NotebookEmptyCard(
     writable: Boolean,
     enabled: Boolean,
     hasDraft: Boolean,
+    linkedFolderName: String? = null,
     onStart: () -> Unit,
+    onOpenDraft: (() -> Unit)? = null,
     onChoose: () -> Unit,
 ) {
     Card(
@@ -59,8 +61,12 @@ internal fun NotebookEmptyCard(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                if (writable) "Gắn một ghi chú trong sổ cá nhân vào buổi này. Mặc định Riêng tư, bạn tự chọn khi nào góp tổng hợp hoặc chia sẻ phòng."
-                else "Buổi đã kết thúc và bạn chưa gắn ghi chú nào. Bạn vẫn có thể xem tab Tổng hợp hoặc đối chiếu với sổ riêng.",
+                when {
+                    !writable -> "Buổi đã kết thúc và bạn chưa gắn ghi chú nào. Bạn vẫn có thể xem tab Bản chung hoặc đối chiếu với sổ riêng."
+                    hasDraft -> "Bản nháp đã lưu trên máy. Khi có mạng, thử liên kết lại để dùng bản nháp này."
+                    !linkedFolderName.isNullOrBlank() -> "Ghi chú mới sẽ tự lưu vào thư mục \"$linkedFolderName\" và gắn với buổi ở chế độ Riêng tư."
+                    else -> "Tạo hoặc chọn một ghi chú. Chỉ bạn xem được cho đến khi bạn chọn chia sẻ hoặc góp vào bản chung."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -68,10 +74,15 @@ internal fun NotebookEmptyCard(
                 Button(enabled = enabled, modifier = Modifier.fillMaxWidth(), onClick = onStart) {
                     Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (hasDraft) "Thử liên kết lại" else "Bắt đầu ghi chép")
+                    Text(if (hasDraft) "Thử liên kết lại" else "Tạo ghi chú mới")
+                }
+                if (hasDraft && onOpenDraft != null) {
+                    FilledTonalButton(modifier = Modifier.fillMaxWidth(), onClick = onOpenDraft) {
+                        Text("Mở bản nháp trên máy để viết ngay")
+                    }
                 }
                 OutlinedButton(enabled = enabled, modifier = Modifier.fillMaxWidth(), onClick = onChoose) {
-                    Text("Chọn ghi chú có sẵn từ sổ")
+                    Text("Chọn ghi chú có sẵn")
                 }
             }
         }
@@ -127,7 +138,7 @@ internal fun NotebookPreviewCard(title: String, content: String, enabled: Boolea
             }
             if (isEmptyNote) {
                 Text(
-                    "Chưa có nội dung. Chạm để bắt đầu ghi bài (hỗ trợ Markdown, công thức LaTeX, chụp ảnh bảng và ghi âm)…",
+                    "Chạm để viết, chụp ảnh hoặc ghi âm…",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -136,7 +147,7 @@ internal fun NotebookPreviewCard(title: String, content: String, enabled: Boolea
             Button(enabled = enabled, modifier = Modifier.fillMaxWidth(), onClick = onOpen) {
                 Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (isEmptyNote) "Viết bài ngay" else "Mở để viết tiếp")
+                Text(if (isEmptyNote) "Viết ngay" else "Mở để viết tiếp")
             }
         }
     }

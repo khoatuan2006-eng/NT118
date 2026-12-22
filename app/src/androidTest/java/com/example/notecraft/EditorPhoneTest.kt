@@ -69,7 +69,7 @@ class EditorPhoneTest {
                 vm.viewModelScope.cancel()
                 vm.onContentChange(TextFieldValue(body))
                 vm.bold()
-                a.setContent { NoteEditorScreen(null, {}, {}, null, {}, {}, {}) }
+                a.setContent { NoteEditorScreen(null, {}, {}, null, {}, {}, onBack = {}) }
             }
             click("Hoàn tác")
             scenario.onActivity { check(vm.content.text == body && vm.canRedo) }

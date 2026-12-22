@@ -266,7 +266,7 @@ internal fun NoteCard(
                     }
                     note.reminderAt?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Notifications, contentDescription = "Có nhắc ôn tập", tint = MaterialTheme.colorScheme.primary,
+                            Icon(Icons.Filled.Notifications, contentDescription = "Có lịch nhắc", tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(2.dp))
                             Text(NoteText.reviewLabel(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)

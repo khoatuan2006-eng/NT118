@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.notecraft.data.local.NoteEntity
 import com.example.notecraft.data.remote.SessionDetailResponse
 import com.example.notecraft.ui.appContainer
@@ -33,6 +35,7 @@ import com.example.notecraft.util.NoteText
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,18 +47,52 @@ internal fun MyNotebook(
 ) {
     val container = appContainer()
     val repo = container.spaces
+    val context = androidx.compose.ui.platform.LocalContext.current
     val owner = remember { repo.currentUid }
     val session = detail.session
     val link = detail.notebook
     val writable = !session.isClosed && !session.isArchived && !session.isLocked
     val scope = rememberCoroutineScope()
+    val draftPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences("session_note_drafts", Context.MODE_PRIVATE)
+    }
+    val draftKey = remember(owner, session.id) { "draft_${owner}_${session.id}" }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var choices by remember { mutableStateOf<List<NoteEntity>?>(null) }
     var showPrivacySheet by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var pending by remember(link?.id, link?.visibility) { mutableStateOf<String?>(null) }
-    var draftId by rememberSaveable(session.id, owner) { mutableStateOf<String?>(null) }
+    var draftId by rememberSaveable(session.id, owner) {
+        mutableStateOf(draftPrefs.getString(draftKey, null))
+    }
+    // Xung đột khi thiết bị khác vừa gắn một bài khác vào cùng buổi: không thay ngầm, hỏi người dùng.
+    var conflictNote by remember { mutableStateOf<Pair<NoteEntity, Boolean>?>(null) }
+
+    val folders by remember(owner) {
+        if (owner.isNotEmpty()) container.folders.observe(owner) else flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val localFolderLink by remember(owner, session.spaceId) {
+        if (owner.isNotEmpty()) repo.observeFolderLinkForSpace(owner, session.spaceId) else flowOf(null)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val linkedFolder = remember(folders, localFolderLink, detail.linkedFolderId) {
+        val fid = localFolderLink?.folderId ?: detail.linkedFolderId
+        folders.firstOrNull { it.id == fid }
+    }
+
+    LaunchedEffect(link?.noteId, draftKey) {
+        if (link != null) {
+            draftPrefs.edit().remove(draftKey).apply()
+            draftId = null
+        } else {
+            val savedDraft = draftPrefs.getString(draftKey, null)
+            val valid = savedDraft?.let { container.notes.get(it) }?.takeIf { !it.isDeleted && !it.isPurged }
+            if (savedDraft != null && valid == null) {
+                draftPrefs.edit().remove(draftKey).apply()
+            }
+            draftId = valid?.id
+        }
+    }
     // Theo dõi trực tiếp để biết bản trên máy đã đồng bộ chưa (nhóm chỉ thấy bản đã đồng bộ).
     val localNote by remember(link?.noteId, owner) {
         link?.noteId?.let { container.notes.observe(owner, it) } ?: flowOf(null)
@@ -79,12 +116,24 @@ internal fun MyNotebook(
         }
     }
 
-    suspend fun attach(note: NoteEntity, edit: Boolean) {
+    suspend fun attach(note: NoteEntity, edit: Boolean, forceLatestLink: Boolean = false) {
         require(note.userId == owner && !note.isShared && !note.isDeleted)
-        repo.setNotebook(session.id, note.id, link)
-        draftId = null
-        reload()
-        if (edit) open(note.id)
+        try {
+            val prev = if (forceLatestLink) repo.getSession(session.id).notebook else link
+            repo.setNotebook(session.id, note.id, prev)
+            draftPrefs.edit().remove(draftKey).apply()
+            draftId = null
+            reload()
+            if (edit) open(note.id)
+        } catch (e: Exception) {
+            val http = (e as? HttpException) ?: (e.cause as? HttpException)
+            if (!forceLatestLink && http?.code() == 409) {
+                reload()
+                conflictNote = note to edit
+            } else {
+                throw e
+            }
+        }
     }
 
     fun choose() = perform {
@@ -113,15 +162,26 @@ internal fun MyNotebook(
                 writable = writable,
                 enabled = !busy && online,
                 hasDraft = draftId != null,
+                linkedFolderName = linkedFolder?.name,
                 onStart = {
                     perform {
-                        val note = draftId?.let { container.notes.get(it) } ?: container.notes.save(
-                            NoteEntity(userId = owner, title = (detail.spaceName + " · " + session.title).take(300))
+                        val existing = (draftId ?: draftPrefs.getString(draftKey, null))
+                            ?.let { container.notes.get(it) }
+                            ?.takeIf { !it.isDeleted && !it.isPurged }
+                        val targetFolderId = repo.resolveLinkedFolderId(session.spaceId, detail.linkedFolderId)
+                        val note = existing ?: container.notes.save(
+                            NoteEntity(
+                                userId = owner,
+                                title = session.title.take(300),
+                                folderId = targetFolderId,
+                            ),
                         )
+                        draftPrefs.edit().putString(draftKey, note.id).apply()
                         draftId = note.id
-                        attach(note, true)
+                        attach(note, edit = true)
                     }
                 },
+                onOpenDraft = draftId?.let { id -> { open(id) } },
                 onChoose = { choose() },
             )
         } else {
@@ -308,13 +368,46 @@ internal fun MyNotebook(
             },
         )
     }
+    conflictNote?.let { (candidate, shouldOpen) ->
+        val currentTitle = link?.title?.ifBlank { "Ghi chú không tiêu đề" } ?: "một ghi chú khác"
+        AlertDialog(
+            onDismissRequest = { if (!busy) conflictNote = null },
+            title = { Text("Buổi đã gắn ghi chú khác") },
+            text = {
+                Text(
+                    "Buổi này hiện đang gắn với \"$currentTitle\" (có thể từ thiết bị khác). " +
+                        "Bạn muốn giữ liên kết hiện hành hay thay bằng \"${candidate.title.ifBlank { "Ghi chú không tiêu đề" }}\"?",
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        conflictNote = null
+                    },
+                ) { Text("Giữ liên kết hiện hành") }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        conflictNote = null
+                        perform { attach(candidate, shouldOpen, forceLatestLink = true) }
+                    },
+                ) { Text("Thay bằng ghi chú này") }
+            },
+        )
+    }
 }
+
+internal fun notebookShortMode(visibility: String): String = ShareMode.of(visibility).label
 
 internal fun notebookLabel(links: List<com.example.notecraft.data.remote.NotebookLink>): String = when {
     links.isEmpty() -> "Liên kết với buổi"
+    links.any { it.hasMaster } -> "Đã có bản chung · Đối chiếu ngay"
     links.any { !it.isClosed && it.visibility == "room" } -> "Đã liên kết · " + ShareMode.Room.label
     links.any { !it.isClosed && it.visibility == "ai" } -> "Đã liên kết · " + ShareMode.Summary.label
-    links.all { it.isClosed } -> "Buổi đã kết thúc"
+    links.all { it.isClosed } -> "Buổi đã kết thúc · Đang chờ bản chung"
     else -> "Đã liên kết · " + ShareMode.Private.label
 }
 

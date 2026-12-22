@@ -7,10 +7,20 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [NoteEntity::class, FolderEntity::class], version = 5, exportSchema = true)
+@Database(
+    entities = [
+        NoteEntity::class,
+        FolderEntity::class,
+        SpaceFolderLinkEntity::class,
+        SessionComparisonEntity::class,
+    ],
+    version = 6,
+    exportSchema = true,
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun folderDao(): FolderDao
+    abstract fun spaceLocalDao(): SpaceLocalDao
 
     companion object {
         private val migration1To2 = object : Migration(1, 2) {
@@ -115,12 +125,51 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v6: ánh xạ cục bộ Thư mục ↔ Phòng và bộ nhớ đệm kết quả đối chiếu Buổi. */
+        internal val migration5To6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `space_folder_links` (
+                        `userId` TEXT NOT NULL,
+                        `spaceId` TEXT NOT NULL,
+                        `spaceName` TEXT NOT NULL,
+                        `memberCount` INTEGER NOT NULL,
+                        `folderId` TEXT NOT NULL,
+                        `pendingSync` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`userId`, `spaceId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_space_folder_links_userId_folderId` ON `space_folder_links` (`userId`, `folderId`)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `session_comparisons` (
+                        `userId` TEXT NOT NULL,
+                        `sessionId` TEXT NOT NULL,
+                        `noteId` TEXT NOT NULL,
+                        `noteVersion` INTEGER NOT NULL,
+                        `noteHash` TEXT NOT NULL,
+                        `masterVersion` INTEGER NOT NULL,
+                        `masterHash` TEXT NOT NULL,
+                        `matchesJson` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`userId`, `sessionId`, `noteId`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         /** Màu chữ của bảng màu thư mục (khớp FolderPalette), dùng làm colorHex khi gửi lên server. */
         val FOLDER_COLORS = listOf("#2E6B34", "#AD1F55", "#B93E0C", "#8A5F00", "#0F6E66", "#1D4FC4", "#6A2BCB", "#475569")
 
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "notecraft.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4(context.applicationContext), migration4To5)
+                .addMigrations(migration1To2, migration2To3, migration3To4(context.applicationContext), migration4To5, migration5To6)
                 .build()
     }
 }

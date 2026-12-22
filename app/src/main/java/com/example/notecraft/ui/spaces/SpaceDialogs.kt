@@ -97,7 +97,7 @@ internal fun CreateSpaceDialog(
                     value = name,
                     onValueChange = { name = it; error = null },
                     label = { Text("Tên phòng") },
-                    placeholder = { Text("VD: NT118 - Nhóm 1") },
+                    placeholder = { Text("Ví dụ: Nhóm dự án, Lớp NT118") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -132,67 +132,16 @@ internal fun CreateSpaceDialog(
     )
 }
 
-@Composable
-internal fun JoinSpaceDialog(
-    onDismiss: () -> Unit,
-    onSubmit: suspend (code: String) -> String?,
-) {
-    var code by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Vào phòng bằng mã") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { raw ->
-                        val extracted = if (raw.length > 12) {
-                            Regex("""\b([A-HJ-NP-Z2-9]{6})\b""", RegexOption.IGNORE_CASE)
-                                .find(raw)?.groupValues?.get(1)
-                        } else null
-                        code = (extracted ?: raw.filter { it.isLetterOrDigit() }).uppercase().take(12)
-                        error = null
-                    },
-                    label = { Text("Mã phòng (6 ký tự, có thể dán cả tin mời)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (error != null) {
-                    Text(error!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !saving,
-                onClick = {
-                    scope.launch {
-                        saving = true
-                        error = onSubmit(code)
-                        saving = false
-                    }
-                },
-            ) { Text("Tham gia") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Hủy") } },
-    )
-}
-
 internal fun copyJoinCode(context: Context, code: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("NoteCraft join code", code))
 }
 
 internal fun shareSpaceInvite(context: Context, spaceName: String, code: String) {
-    copyJoinCode(context, code)
     val message = buildString {
-        appendLine("Mời bạn tham gia phòng học/họp \"$spaceName\" trên NoteCraft!")
+        appendLine("Mời bạn tham gia phòng \"$spaceName\" trên NoteCraft!")
         appendLine("• Mã phòng: $code")
-        append("• Cách vào: Mở NoteCraft → Phòng nhóm → Vào bằng mã")
+        append(SpaceInvite.link(code))
     }
     val sendIntent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"

@@ -60,6 +60,10 @@ const createReportBody = z.strictObject({
   reason: z.string().trim().min(3, 'Hãy nêu ngắn gọn lý do báo cáo.').max(500),
 });
 
+const spaceFolderBody = z.strictObject({
+  folderId: z.uuid().nullish(),
+});
+
 module.exports = {
   noteParams: z.strictObject({ noteId: z.uuid() }),
   notebookBody: z.strictObject({
@@ -67,6 +71,7 @@ module.exports = {
     visibility: z.enum(['private', 'room', 'ai']).default('private'),
     previousId: z.uuid().optional(),
   }),
+  spaceFolderBody,
   spaceParams,
   memberParams,
   sessionParams,

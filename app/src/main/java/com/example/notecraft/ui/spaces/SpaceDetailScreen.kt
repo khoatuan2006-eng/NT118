@@ -65,14 +65,17 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.notecraft.R
 import com.example.notecraft.data.remote.SessionSummary
 import com.example.notecraft.data.remote.SpaceDetailResponse
 import com.example.notecraft.ui.appContainer
 import com.example.notecraft.ui.components.EmptyState
 import com.example.notecraft.ui.components.LoadingState
+import com.example.notecraft.ui.notes.FolderIcon
 import com.example.notecraft.ui.theme.Spacing
 import com.example.notecraft.util.NoteText
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,10 +84,11 @@ fun SpaceDetailScreen(
     spaceId: String,
     onBack: () -> Unit,
     onOpenSession: (String) -> Unit,
+    onOpenFolder: (String) -> Unit = {},
 ) {
     val container = appContainer()
     val repo = container.spaces
-    val context = LocalContext.current
+    var invite by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
@@ -94,6 +98,18 @@ fun SpaceDetailScreen(
     var showMembers by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
+    var showFolderLink by remember { mutableStateOf(false) }
+
+    val folders by remember(repo.currentUid) {
+        if (repo.isSignedIn) container.folders.observe(repo.currentUid) else flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val localFolderLink by remember(repo.currentUid, spaceId) {
+        if (repo.isSignedIn) repo.observeFolderLinkForSpace(repo.currentUid, spaceId) else flowOf(null)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val linkedFolder = remember(folders, localFolderLink, detail?.space?.linkedFolderId) {
+        val fid = localFolderLink?.folderId ?: detail?.space?.linkedFolderId
+        folders.firstOrNull { it.id == fid }
+    }
 
     fun reload() {
         scope.launch {
@@ -111,6 +127,7 @@ fun SpaceDetailScreen(
     LaunchedEffect(spaceId) { reload() }
 
     val current = detail
+    if (invite && current != null) InviteSheet(space = current.space, onDismiss = { invite = false })
     val accent = spaceAccentColor(spaceId)
 
     Scaffold(
@@ -160,15 +177,23 @@ fun SpaceDetailScreen(
                             }
                             DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
                                 DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (linkedFolder != null) "Đổi thư mục liên kết (${linkedFolder.name})"
+                                            else "Liên kết thư mục cá nhân…",
+                                        )
+                                    },
+                                    onClick = { showMoreMenu = false; showFolderLink = true },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Xem thành viên (${current.members.size})") },
                                     onClick = { showMoreMenu = false; showMembers = true },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Sao chép mã mời (${current.space.joinCode})") },
+                                    text = { Text("Mời thành viên") },
                                     onClick = {
                                         showMoreMenu = false
-                                        copyJoinCode(context, current.space.joinCode)
-                                        scope.launch { snackbar.showSnackbar("Đã sao chép mã ${current.space.joinCode}") }
+                                        invite = true
                                     },
                                 )
                                 DropdownMenuItem(
@@ -233,18 +258,53 @@ fun SpaceDetailScreen(
                         }
                         FilledTonalButton(
                             onClick = {
-                                shareSpaceInvite(context, current.space.name, current.space.joinCode)
+                                invite = true
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text("Mời bạn · ${current.space.joinCode}", style = MaterialTheme.typography.labelMedium)
+                            Text("Mời thành viên", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    // Dải liên kết Sổ cá nhân (Thư mục ↔ Phòng)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.lg, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (linkedFolder != null) {
+                            androidx.compose.material3.AssistChip(
+                                onClick = { onOpenFolder(linkedFolder.id) },
+                                leadingIcon = { FolderIcon(linkedFolder.color, Modifier.size(16.dp)) },
+                                label = {
+                                    Text(
+                                        "Sổ cá nhân: ${linkedFolder.name}",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
+                            TextButton(
+                                onClick = { showFolderLink = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text("Đổi")
+                            }
+                        } else {
+                            androidx.compose.material3.AssistChip(
+                                onClick = { showFolderLink = true },
+                                leadingIcon = { FolderIcon(null, Modifier.size(16.dp)) },
+                                label = { Text("Liên kết thư mục cá nhân") },
+                            )
                         }
                     }
 
                     if (current.sessions.isEmpty()) {
                         EmptyState(
                             icon = rememberVectorPainter(NcIcons.Notes),
-                            title = "Chưa có buổi học / cuộc họp",
+                            title = "Chưa có buổi nào",
                             body = "Mỗi người ghi chép trong sổ cá nhân rồi chọn nội dung muốn chia sẻ với nhóm.",
                             action = {
                                 FilledTonalButton(onClick = { showCreateSession = true }) {
@@ -399,7 +459,7 @@ fun SpaceDetailScreen(
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
             title = { Text("Rời khỏi phòng?") },
-            text = { Text("Bạn sẽ không còn xem được các buổi và ghi chú trong phòng này. Những bài bạn đã lưu về sổ riêng vẫn được giữ nguyên.") },
+            text = { Text("Bạn sẽ không còn xem được các buổi và ghi chú trong phòng này. Thư mục và ghi chú cá nhân của bạn vẫn được giữ nguyên.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmLeave = false
@@ -414,6 +474,26 @@ fun SpaceDetailScreen(
                 }) { Text("Rời phòng", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Hủy") } },
+        )
+    }
+
+    if (showFolderLink && current != null) {
+        SpaceFolderLinkDialog(
+            spaceId = current.space.id,
+            spaceName = current.space.name,
+            memberCount = current.members.size,
+            currentFolderId = linkedFolder?.id,
+            isAfterJoin = false,
+            onDismiss = { showFolderLink = false },
+            onSaved = { fid ->
+                detail = current.copy(space = current.space.copy(linkedFolderId = fid))
+                showFolderLink = false
+                scope.launch {
+                    snackbar.showSnackbar(
+                        if (fid == null) "Đã bỏ liên kết thư mục" else "Đã cập nhật thư mục liên kết",
+                    )
+                }
+            },
         )
     }
 }
@@ -468,7 +548,7 @@ private fun OpenSessionHeroCard(
                 onClick = onClick,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Tiếp tục ghi bài")
+                Text(if (session.myNoteId != null) "Viết tiếp" else "Vào buổi")
             }
         }
     }
@@ -559,8 +639,8 @@ private fun CreateSessionDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it; error = null },
-                    label = { Text("Tên buổi học / cuộc họp") },
-                    placeholder = { Text("VD: Buổi 5 - Đồng bộ Offline") },
+                    label = { Text("Tên buổi") },
+                    placeholder = { Text("Ví dụ: Kế hoạch tuần, Chương 3") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

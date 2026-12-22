@@ -2,6 +2,8 @@ package com.example.notecraft.ui.spaces
 
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import com.example.notecraft.ui.components.NcIcons
 import android.content.Intent
@@ -116,10 +118,42 @@ import kotlinx.coroutines.launch
 internal val photoMarkdownLine = Regex("""!\[[^\]\r\n]*]\(photos/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.jpg\)""")
 internal val audioMarkdownPattern = Regex("""\[([^\]\r\n]*)]\(audio/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.m4a)\)""")
 
+internal val LocalSessionPaneVisible = androidx.compose.runtime.compositionLocalOf { true }
+
+// An unplaced pane retains Compose state without drawing or receiving touch events.
+@Composable
+private fun SessionPane(visible: Boolean, content: @Composable () -> Unit) {
+    val entrance = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(visible) {
+        if (visible) entrance.animateTo(1f, androidx.compose.animation.core.tween(140))
+        else entrance.snapTo(0f)
+    }
+    androidx.compose.ui.layout.Layout(content = {
+        androidx.compose.runtime.CompositionLocalProvider(LocalSessionPaneVisible provides visible) {
+            Box(Modifier.fillMaxSize()) { content() }
+        }
+    }) { children, constraints ->
+        // Reuse the previous measurement when constraints haven't changed.
+        val pane = children.single().measure(constraints)
+        layout(pane.width, pane.height) {
+            if (visible) pane.placeRelativeWithLayer(0, 0) {
+                alpha = 0.88f + 0.12f * entrance.value
+                translationY = 5.dp.toPx() * (1f - entrance.value)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionFeedScreen(
     sessionId: String,
+    startInCompare: Boolean = false,
+    initialCompareNoteId: String? = null,
+    requestedTab: Int,
+    consumeTab: () -> Unit,
+    onHome: () -> Unit,
+    editor: @Composable (String, Boolean, @Composable (com.example.notecraft.ui.editor.NoteEditorViewModel) -> Unit, (Boolean) -> Unit) -> Unit,
     onOpenNote: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -133,12 +167,13 @@ fun SessionFeedScreen(
     var loading by remember { mutableStateOf(true) }
     // Đang xem bản tải gần nhất vì không gọi được máy chủ.
     var offline by remember { mutableStateOf(false) }
+    var lostAccess by remember { mutableStateOf(false) }
     val personalList = androidx.compose.foundation.lazy.rememberLazyListState()
     val feedList = androidx.compose.foundation.lazy.rememberLazyListState()
     val summaryList = androidx.compose.foundation.lazy.rememberLazyListState()
-    var tab by rememberSaveable(sessionId) { mutableStateOf(0) }
-    var autoSelectedTab by rememberSaveable(sessionId) { mutableStateOf(false) }
-    var compare by remember { mutableStateOf(false) }
+    var tab by rememberSaveable(sessionId) { mutableStateOf(if (startInCompare) 2 else 0) }
+    var summaryMode by rememberSaveable(sessionId) { mutableStateOf(if (startInCompare) 1 else 0) }
+    var autoSelectedTab by rememberSaveable(sessionId) { mutableStateOf(startInCompare) }
     var showEditMaster by remember { mutableStateOf(false) }
     var showAgentSheet by remember { mutableStateOf(false) }
     var autoStartAgent by remember { mutableStateOf(false) }
@@ -152,9 +187,17 @@ fun SessionFeedScreen(
         try {
             detail = repo.getSession(sessionId)
             offline = false
+            lostAccess = false
         } catch (e: Exception) {
             // Máy chủ trả lời (vd. bị mời khỏi phòng) thì không dùng bản cũ; chỉ mất kết nối mới xem bản lưu.
-            val reachedServer = e.cause is retrofit2.HttpException
+            val http = (e as? retrofit2.HttpException) ?: (e.cause as? retrofit2.HttpException)
+            val reachedServer = http != null
+            if (http != null && (http.code() == 403 || http.code() == 404)) {
+                detail = null
+                offline = false
+                lostAccess = true
+                return
+            }
             if (!reachedServer && detail == null) detail = repo.cachedSession(sessionId)
             offline = !reachedServer && detail != null
             if (!offline && (showSpinner || detail == null)) snackbar.showSnackbar(friendlyError(e))
@@ -168,16 +211,18 @@ fun SessionFeedScreen(
         fetchQuietly(showSpinner = true)
         while (true) {
             delay(15_000L)
-            fetchQuietly(showSpinner = false)
+            if (!lostAccess) fetchQuietly(showSpinner = false)
         }
     }
 
-    // Tự chọn tab Tổng hợp khi buổi đã kết thúc (buổi đang diễn ra vẫn mở tab Ghi chú để ghi bài ngay).
-    LaunchedEffect(detail?.session?.id, detail?.session?.isClosed) {
+    // Vào buổi lần đầu: ưu tiên Ghi chú nếu đang học, ưu tiên Bản chung nếu đã công bố (không tự đổi khi đang thao tác).
+    LaunchedEffect(detail?.session?.id) {
         val loaded = detail ?: return@LaunchedEffect
         if (!autoSelectedTab) {
             autoSelectedTab = true
-            if (loaded.session.isClosed) {
+            val hasPublished = !loaded.session.masterMarkdown.isNullOrBlank() ||
+                loaded.session.review.orEmpty().any { it.answer() != null }
+            if (hasPublished || loaded.session.isClosed) {
                 tab = 2
             }
         }
@@ -187,13 +232,96 @@ fun SessionFeedScreen(
     val isHost = current?.myRole == "host"
     val spaceWritable = current != null && !current.session.isArchived && !current.session.isLocked
     val summaryTab = tab == 2
+    val link = current?.notebook
+    val linkedId = link?.noteId
+    val comparison = remember(container.auth.uid, sessionId, initialCompareNoteId, linkedId) {
+        ComparisonDraft(initialCompareNoteId ?: linkedId)
+    }
+    val savedEditor = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    var settings by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var available by remember(linkedId) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(linkedId) {
+        if (linkedId != null) {
+            available = container.notes.get(linkedId)?.isDeleted == false
+        }
+    }
+    LaunchedEffect(requestedTab) {
+        if (requestedTab >= 0) {
+            tab = requestedTab
+            settings = requestedTab == 0
+            summaryMode = if (requestedTab == 2) 1 else 0
+            consumeTab()
+        }
+    }
+    fun showNote(id: String) {
+        if (id == detail?.notebook?.noteId) {
+            available = true
+            settings = false
+            tab = 0
+        } else onOpenNote(id)
+    }
+    fun selectTab(index: Int) {
+        if (index == 0) settings = false
+        tab = index
+    }
+    fun back() {
+        if (summaryTab && summaryMode == 1) summaryMode = 0
+        else if (tab == 0 && settings && available == true) settings = false
+        else onBack()
+    }
+    androidx.activity.compose.BackHandler(enabled = (summaryTab && summaryMode == 1) || (tab == 0 && settings && available == true)) {
+        back()
+    }
+    val writing = tab == 0 && !settings && current != null && linkedId != null && available == true
+    var editorVisited by remember(linkedId) { mutableStateOf(false) }
+    var lastFeed by remember(sessionId) { mutableStateOf<Int?>(null) }
+    androidx.compose.runtime.SideEffect {
+        if (writing) editorVisited = true
+        else if (tab != 0) lastFeed = tab
+    }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    if ((writing || editorVisited) && current != null && link != null && linkedId != null && available == true) {
+        SessionPane(writing) {
+            savedEditor.SaveableStateProvider(linkedId) {
+                editor(linkedId, writing, { model ->
+                    SessionTabs(current, 0) { next ->
+                        if (next != 0) {
+                            focusManager.clearFocus(force = true)
+                            model.saveThen { selectTab(next) }
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = { focusManager.clearFocus(force = true); model.saveThen { settings = true } },
+                        ) {
+                            Text(
+                                current.spaceName + " · " + notebookShortMode(link.visibility) +
+                                    if (offline) " · Ngoại tuyến" else if (current.session.isClosed) " · Đã đóng" else "",
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        }
+                        TextButton(onClick = { model.saveThen { onHome() } }) { Text("Về sổ") }
+                    }
+                }, { compare ->
+                    if (compare) {
+                        summaryMode = 1
+                        tab = 2
+                    } else settings = true
+                })
+            }
+        }
+    }
 
     fun reopenSession() {
         scope.launch {
             try {
                 repo.setSessionClosed(sessionId, false)
                 fetchQuietly(showSpinner = false)
-                snackbar.showSnackbar("Đã mở lại buổi học / họp.")
+                snackbar.showSnackbar("Đã mở lại buổi.")
             } catch (e: Exception) {
                 snackbar.showSnackbar(friendlyError(e))
             }
@@ -241,154 +369,195 @@ fun SessionFeedScreen(
         )
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            SessionTopBar(
-                current = current,
-                isHost = isHost,
-                spaceWritable = spaceWritable,
-                offline = offline,
-                loading = loading,
-                onBack = onBack,
-                onOpenAgent = { autoStartAgent = false; showAgentSheet = true },
-                onRefresh = { scope.launch { fetchQuietly(showSpinner = true) } },
-                onRequestClose = { showCloseDialog = true },
-                onReopen = ::reopenSession,
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (current != null) {
-                SessionTabs(current, tab, onSelect = { tab = it })
-            }
-            when {
-                loading && current == null -> LoadingState("Đang tải buổi")
-                current == null -> EmptyState(
-                    icon = rememberVectorPainter(NcIcons.Notes),
-                    title = "Không tải được buổi này",
-                    body = "Kiểm tra kết nối mạng hoặc thử tải lại.",
-                    action = {
-                        FilledTonalButton(onClick = { scope.launch { fetchQuietly(true) } }) {
-                            Text("Thử lại")
-                        }
-                    },
-                )
-                else -> LazyColumn(
-                    state = when (tab) { 0 -> personalList; 1 -> feedList; else -> summaryList },
-                    contentPadding = PaddingValues(
-                        start = Spacing.lg,
-                        end = Spacing.lg,
-                        top = Spacing.sm,
-                        bottom = 96.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                ) {
-                    if (offline) {
-                        item(key = "offline_banner") {
-                            SessionOfflineBanner(onRetry = { scope.launch { fetchQuietly(true) } })
-                        }
+    // Keep only the last feed, never run comparisons while the user is writing.
+    if (!writing || (lastFeed != null && (lastFeed != 2 || summaryMode == 0))) {
+        SessionPane(!writing) {
+            val feedTab = if (writing) lastFeed ?: tab else tab
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    SessionTopBar(
+                        current = current,
+                        isHost = isHost,
+                        spaceWritable = spaceWritable,
+                        offline = offline,
+                        loading = loading,
+                        onBack = ::back,
+                        onHome = onHome,
+                        onOpenAgent = { autoStartAgent = false; showAgentSheet = true },
+                        onRefresh = { scope.launch { fetchQuietly(showSpinner = true) } },
+                        onRequestClose = { showCloseDialog = true },
+                        onReopen = ::reopenSession,
+                    )
+                },
+                snackbarHost = { SnackbarHost(snackbar) },
+            ) { padding ->
+                Column(Modifier.padding(padding).fillMaxSize()) {
+                    if (current != null) {
+                        SessionTabs(current, feedTab, onSelect = ::selectTab)
                     }
-                    if (current.session.isClosed) {
-                        item(key = "closed_banner") {
-                            SessionClosedBanner(canReopen = isHost && spaceWritable, onReopen = ::reopenSession)
-                        }
-                    }
-
-                    if (summaryTab) item(key = "master") {
-                        val approved = current.session.review.orEmpty()
-                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                            val approvedCount = approved.count { it.answer() != null }
-                            if (approvedCount > 0) {
-                                CompareCallout(approvedCount, onCompare = { compare = true })
-                            }
-                            MasterNoteCard(
-                                markdown = current.session.masterMarkdown,
-                                ideas = approved,
-                                posts = current.posts,
-                                repo = repo,
-                                isHost = isHost && spaceWritable,
-                                canSummarize = isHost && spaceWritable && current.posts.isNotEmpty(),
-                                onEdit = { showEditMaster = true },
-                                onSummarizeAi = { autoStartAgent = false; showAgentSheet = true },
-                                onFork = {
-                                    scope.launch {
-                                        try {
-                                            val forked = repo.forkMaster(sessionId)
-                                            val res = snackbar.showSnackbar(
-                                                "Đã lưu bản tổng hợp về sổ riêng",
-                                                actionLabel = "Mở ngay",
-                                                duration = SnackbarDuration.Short,
-                                            )
-                                            if (res == SnackbarResult.ActionPerformed) onOpenNote(forked.noteId)
-                                        } catch (e: Exception) {
-                                            snackbar.showSnackbar(friendlyError(e))
-                                        }
-                                    }
-                                },
-                            )
-                        }
-                    }
-
-                    if (tab == 0) {
-                        item(key = "mine") {
-                            MyNotebook(current, onOpenNote, online = !offline) { fetchQuietly(true) }
-                        }
-                    } else if (tab == 1) {
-                        val members = current.members.orEmpty()
-                        val postsByAuthor = current.posts.groupBy { it.authorUid }
-                        val memberUids = members.map { it.uid }.toSet()
-                        val sortedMembers = members.sortedWith(
-                            compareBy<com.example.notecraft.data.remote.SpaceMemberDto> { it.uid != repo.currentUid }
-                                .thenBy {
-                                    val list = postsByAuthor[it.uid].orEmpty()
-                                    when {
-                                        list.any { p -> p.visibility != "ai" } -> 0
-                                        list.any { p -> p.visibility == "ai" } -> 1
-                                        else -> 2
-                                    }
-                                },
+                    when {
+                        loading && current == null -> LoadingState("Đang tải buổi")
+                        lostAccess -> EmptyState(
+                            icon = rememberVectorPainter(NcIcons.People),
+                            title = "Không còn quyền mở buổi này",
+                            body = "Bạn đã rời phòng, không còn trong danh sách thành viên hoặc buổi đã bị gỡ. Các ghi chú trong sổ cá nhân của bạn vẫn được giữ nguyên.",
+                            action = {
+                                Button(onClick = onBack) {
+                                    Text("Quay lại sổ cá nhân")
+                                }
+                            },
                         )
-                        val orphanPosts = current.posts.filter { it.authorUid !in memberUids }
-
-                        item(key = "roster-header") {
-                            RosterHeader(memberCount = members.size, sharedCount = postsByAuthor.keys.size)
-                        }
-
-                        items(sortedMembers, key = { "member-${it.uid}" }) { member ->
-                            val memberPosts = postsByAuthor[member.uid].orEmpty()
-                            val memberName = member.displayName?.takeIf(String::isNotBlank) ?: member.email ?: "Thành viên"
-                            val isMemberHost = member.role == "host"
-
-                            if (memberPosts.isEmpty()) {
-                                SilentMemberCard(
-                                    memberName = memberName,
-                                    uid = member.uid,
-                                    isMe = member.uid == repo.currentUid,
-                                    isHost = isMemberHost,
-                                )
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                    memberPosts.forEach { post -> FeedPostCard(post, isAuthorHost = isMemberHost) }
+                        current == null -> EmptyState(
+                            icon = rememberVectorPainter(NcIcons.Notes),
+                            title = "Không tải được buổi này",
+                            body = "Kiểm tra kết nối mạng hoặc thử tải lại.",
+                            action = {
+                                FilledTonalButton(onClick = { scope.launch { fetchQuietly(true) } }) {
+                                    Text("Thử lại")
+                                }
+                            },
+                        )
+                        !autoSelectedTab || (tab == 0 && linkedId != null && available == null) ->
+                            LoadingState("Đang mở ghi chú")
+                        else -> LazyColumn(
+                            state = when (feedTab) { 0 -> personalList; 1 -> feedList; else -> summaryList },
+                            contentPadding = PaddingValues(
+                                start = Spacing.lg,
+                                end = Spacing.lg,
+                                top = Spacing.sm,
+                                bottom = 96.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                        ) {
+                            if (offline) {
+                                item(key = "offline_banner") {
+                                    SessionOfflineBanner(onRetry = { scope.launch { fetchQuietly(true) } })
                                 }
                             }
-                        }
+                            if (current.session.isClosed) {
+                                item(key = "closed_banner") {
+                                    SessionClosedBanner(canReopen = isHost && spaceWritable, onReopen = ::reopenSession)
+                                }
+                            }
 
-                        if (orphanPosts.isNotEmpty()) {
-                            items(orphanPosts, key = { it.id }) { post -> FeedPostCard(post, isAuthorHost = false) }
+                            if (feedTab == 2) item(key = "master") {
+                                val approved = current.session.review.orEmpty()
+                                val approvedCount = approved.count { it.answer() != null }
+                                Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                        SegmentedButton(
+                                            selected = summaryMode == 0,
+                                            onClick = { summaryMode = 0 },
+                                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                                            label = { Text("Tất cả") },
+                                        )
+                                        SegmentedButton(
+                                            selected = summaryMode == 1,
+                                            onClick = { summaryMode = 1 },
+                                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                                            label = { Text("Đối chiếu với tôi") },
+                                        )
+                                    }
+                                    if (summaryMode == 0) {
+                                        if (approvedCount > 0) {
+                                            CompareCallout(approvedCount, onCompare = { summaryMode = 1 })
+                                        }
+                                        MasterNoteCard(
+                                            markdown = current.session.masterMarkdown,
+                                            ideas = approved,
+                                            posts = current.posts,
+                                            repo = repo,
+                                            isHost = isHost && spaceWritable,
+                                            canSummarize = isHost && spaceWritable && current.posts.isNotEmpty(),
+                                            onEdit = { showEditMaster = true },
+                                            onSummarizeAi = { autoStartAgent = false; showAgentSheet = true },
+                                            onFork = {
+                                                scope.launch {
+                                                    try {
+                                                        val forked = repo.forkMaster(sessionId)
+                                                        val res = snackbar.showSnackbar(
+                                                            "Đã lưu bản tổng hợp về sổ riêng",
+                                                            actionLabel = "Mở ngay",
+                                                            duration = SnackbarDuration.Short,
+                                                        )
+                                                        if (res == SnackbarResult.ActionPerformed) onOpenNote(forked.noteId)
+                                                    } catch (e: Exception) {
+                                                        snackbar.showSnackbar(friendlyError(e))
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    } else {
+                                        SessionCompareInline(
+                                            draft = comparison,
+                                            detail = current,
+                                            preferredNoteId = initialCompareNoteId,
+                                            online = !offline,
+                                            onReloadSession = { fetchQuietly(showSpinner = false) },
+                                            onSwitchToAll = { summaryMode = 0 },
+                                            open = ::showNote,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (feedTab == 0) {
+                                item(key = "mine") {
+                                    MyNotebook(current, ::showNote, online = !offline) { fetchQuietly(true) }
+                                }
+                            } else if (feedTab == 1) {
+                                val members = current.members.orEmpty()
+                                val postsByAuthor = current.posts.groupBy { it.authorUid }
+                                val memberUids = members.map { it.uid }.toSet()
+                                val sortedMembers = members.sortedWith(
+                                    compareBy<com.example.notecraft.data.remote.SpaceMemberDto> { it.uid != repo.currentUid }
+                                        .thenBy {
+                                            val list = postsByAuthor[it.uid].orEmpty()
+                                            when {
+                                                list.any { p -> p.visibility != "ai" } -> 0
+                                                list.any { p -> p.visibility == "ai" } -> 1
+                                                else -> 2
+                                            }
+                                        },
+                                )
+                                val orphanPosts = current.posts.filter { it.authorUid !in memberUids }
+
+                                item(key = "roster-header") {
+                                    RosterHeader(memberCount = members.size, sharedCount = postsByAuthor.keys.size)
+                                }
+
+                                items(sortedMembers, key = { "member-${it.uid}" }) { member ->
+                                    val memberPosts = postsByAuthor[member.uid].orEmpty()
+                                    val memberName = member.displayName?.takeIf(String::isNotBlank) ?: member.email ?: "Thành viên"
+                                    val isMemberHost = member.role == "host"
+
+                                    if (memberPosts.isEmpty()) {
+                                        SilentMemberCard(
+                                            memberName = memberName,
+                                            uid = member.uid,
+                                            isMe = member.uid == repo.currentUid,
+                                            isHost = isMemberHost,
+                                        )
+                                    } else {
+                                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                            memberPosts.forEach { post -> FeedPostCard(post, isAuthorHost = isMemberHost) }
+                                        }
+                                    }
+                                }
+
+                                if (orphanPosts.isNotEmpty()) {
+                                    items(orphanPosts, key = { it.id }) { post -> FeedPostCard(post, isAuthorHost = false) }
+                                }
+                            }
                         }
                     }
                 }
             }
+
         }
     }
 
-    if (compare && current != null) {
-        androidx.compose.runtime.key(current.session.masterUpdatedAt, repo.currentUid) {
-            SessionCompare(current, close = { compare = false }, open = onOpenNote)
-        }
-    }
     if (showEditMaster && current != null) {
         val previous = current.session.review.orEmpty()
         if (previous.isNotEmpty()) {

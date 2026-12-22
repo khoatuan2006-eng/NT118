@@ -203,6 +203,7 @@ internal fun RichSessionContent(markdown: String, repo: SpaceRepository) {
 
 @Composable
 internal fun SessionAudioCard(label: String, fileName: String, repo: SpaceRepository) {
+    if (!LocalSessionPaneVisible.current) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var loading by remember(fileName) { mutableStateOf(false) }

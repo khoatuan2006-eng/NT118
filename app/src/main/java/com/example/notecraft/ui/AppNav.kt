@@ -9,9 +9,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
+import androidx.navigation.NavBackStackEntry
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.notecraft.ui.editor.NoteEditorViewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -38,11 +44,18 @@ object Routes {
     const val CHAT = "chat?noteId={noteId}"
     const val SPACES = "spaces"
     const val SPACE_DETAIL = "spaces/{spaceId}"
-    const val SESSION_FEED = "sessions/{sessionId}"
+    const val SESSION_FEED = "sessions/{sessionId}?compare={compare}&noteId={noteId}"
     const val INSERT_KEY = "chat_insert_text"
 
     fun spaceDetail(spaceId: String) = "spaces/$spaceId"
-    fun sessionFeed(sessionId: String) = "sessions/$sessionId"
+    fun sessionFeed(sessionId: String, compare: Boolean = false, noteId: String? = null): String {
+        if (!compare && noteId.isNullOrBlank()) return "sessions/$sessionId"
+        val params = buildList {
+            if (compare) add("compare=true")
+            if (!noteId.isNullOrBlank()) add("noteId=${android.net.Uri.encode(noteId)}")
+        }
+        return "sessions/$sessionId?${params.joinToString("&")}"
+    }
 
     fun editor(noteId: String?, folder: String? = null) = when {
         noteId != null -> "editor?noteId=$noteId"
@@ -56,9 +69,11 @@ object Routes {
 }
 
 @Composable
-fun AppNav(openNoteId: MutableStateFlow<String?>) {
+fun AppNav(openNoteId: MutableStateFlow<String?>, invitation: MutableStateFlow<String?>) {
     val container = appContainer()
     val nav = rememberNavController()
+    val pendingFolderId = remember { MutableStateFlow<String?>(null) }
+    val folderToOpen by pendingFolderId.collectAsStateWithLifecycle()
     val start = remember {
         if (container.auth.uid.isNotEmpty() || container.auth.guestChosen) Routes.NOTES else Routes.LOGIN
     }
@@ -75,9 +90,21 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
         }
     }
 
+    val pendingInvite by invitation.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingInvite) {
+        if (pendingInvite != null) {
+            if (container.spaces.isSignedIn) nav.navigate(Routes.SPACES) { launchSingleTop = true }
+            else nav.navigate(Routes.LOGIN) { launchSingleTop = true }
+        }
+    }
+
     NavHost(navController = nav, startDestination = start) {
         composable(Routes.LOGIN) {
-            LoginScreen(onDone = { nav.resetTo(Routes.NOTES) })
+            LoginScreen(onDone = {
+                nav.resetTo(Routes.NOTES)
+                if (invitation.value != null && container.spaces.isSignedIn) nav.navigate(Routes.SPACES)
+                else invitation.value = null
+            })
         }
         composable(Routes.NOTES) {
             NoteListScreen(
@@ -85,13 +112,22 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
                 onNewNote = { folder -> nav.navigate(Routes.editor(null, folder)) },
                 onAccount = { nav.navigate(Routes.ACCOUNT) },
                 onChat = { nav.navigate(Routes.chat(null)) },
-                onSpaces = { nav.navigate(Routes.SPACES) },
+                onSpaces = { nav.navigate(Routes.SPACES) { launchSingleTop = true; restoreState = true } },
+                onOpenSpace = { spaceId -> nav.navigate(Routes.spaceDetail(spaceId)) },
+                pendingFolderId = folderToOpen,
+                onFolderConsumed = { pendingFolderId.value = null },
             )
         }
         composable(Routes.SPACES) {
+            fun returnToNotes() {
+                nav.popBackStack(Routes.NOTES, inclusive = false, saveState = true)
+            }
+            androidx.activity.compose.BackHandler { returnToNotes() }
             SpaceListScreen(
-                onOpenSession = { id -> nav.navigate(Routes.sessionFeed(id)) },
-                onBack = { nav.popBackStack() },
+                inviteCode = pendingInvite,
+                consumeInvite = { invitation.value = null },
+                onOpenSession = { id -> nav.navigate(Routes.sessionFeed(id)) { launchSingleTop = true } },
+                onBack = ::returnToNotes,
                 onLogin = { nav.navigate(Routes.LOGIN) },
                 onOpenSpace = { id -> nav.navigate(Routes.spaceDetail(id)) },
             )
@@ -104,17 +140,53 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
             SpaceDetailScreen(
                 spaceId = spaceId,
                 onBack = { nav.popBackStack() },
-                onOpenSession = { id -> nav.navigate(Routes.sessionFeed(id)) },
+                onOpenSession = { id -> nav.navigate(Routes.sessionFeed(id)) { launchSingleTop = true } },
+                onOpenFolder = { folderId ->
+                    pendingFolderId.value = folderId
+                    if (!nav.popBackStack(Routes.NOTES, inclusive = false)) {
+                        nav.navigate(Routes.NOTES) { launchSingleTop = true }
+                    }
+                },
             )
         }
         composable(
             Routes.SESSION_FEED,
-            arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
+            arguments = listOf(
+                navArgument("sessionId") { type = NavType.StringType },
+                navArgument("compare") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
+                navArgument("noteId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
         ) { entry ->
             val sessionId = entry.arguments?.getString("sessionId").orEmpty()
+            val startInCompare = entry.arguments?.getBoolean("compare") == true
+            val compareNoteId = entry.arguments?.getString("noteId")
+            val previous = remember(entry) { nav.previousBackStackEntry }
+            val requestedTab by entry.savedStateHandle.getStateFlow("sessionTab", -1).collectAsStateWithLifecycle()
             SessionFeedScreen(
+                requestedTab = requestedTab,
+                consumeTab = { entry.savedStateHandle["sessionTab"] = -1 },
+                onHome = { nav.popBackStack(Routes.NOTES, false) },
+                editor = { id, active, header, showSummary ->
+                    val owner = previous?.takeIf {
+                        it.destination.route == Routes.EDITOR && it.savedStateHandle.get<String>("editingId") == id
+                    } ?: entry
+                    EditorRoute(nav, entry, owner, id, header, showSummary, active)
+                },
                 sessionId = sessionId,
-                onOpenNote = { id -> nav.navigate(Routes.editor(id)) },
+                startInCompare = startInCompare,
+                initialCompareNoteId = compareNoteId,
+                onOpenNote = { id ->
+                    if (previous?.destination?.route == Routes.EDITOR && previous.savedStateHandle.get<String>("editingId") == id) {
+                        nav.popBackStack()
+                    } else nav.navigate(Routes.editor(id)) { launchSingleTop = true }
+                },
                 onBack = { nav.popBackStack() },
             )
         }
@@ -128,23 +200,7 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
                 }
             },
         ) { entry ->
-            // Kết quả LaTeX do màn hình công thức (phần của Người 2) trả về
-            val latex by entry.savedStateHandle
-                .getStateFlow<String?>(FormulaContract.RESULT_KEY, null)
-                .collectAsStateWithLifecycle()
-            // Văn bản chatbot trả về khi người dùng bấm "Chèn vào ghi chú"
-            val inserted by entry.savedStateHandle
-                .getStateFlow<String?>(Routes.INSERT_KEY, null)
-                .collectAsStateWithLifecycle()
-            NoteEditorScreen(
-                formulaResult = latex,
-                onFormulaConsumed = { entry.savedStateHandle[FormulaContract.RESULT_KEY] = null },
-                onInsertFormula = { title -> nav.navigate(Routes.formula(title)) },
-                insertedText = inserted,
-                onInsertedTextConsumed = { entry.savedStateHandle[Routes.INSERT_KEY] = null },
-                onAskAi = { id -> nav.navigate(Routes.chat(id)) },
-                onBack = { nav.popBackStack() },
-            )
+            EditorRoute(nav, entry, entry)
         }
         composable(
             Routes.CHAT,
@@ -192,8 +248,9 @@ fun AppNav(openNoteId: MutableStateFlow<String?>) {
 
 /** Xóa toàn bộ back stack rồi mở [route]. */
 private fun NavHostController.resetTo(route: String) {
+    clearBackStack(Routes.SPACES)
     navigate(route) {
-        popUpTo(graph.findStartDestination().id) { inclusive = true }
+        popUpTo(graph.id) { inclusive = false }
         launchSingleTop = true
     }
 }
@@ -205,4 +262,74 @@ fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+
+@Composable
+private fun EditorRoute(
+    nav: NavHostController,
+    entry: NavBackStackEntry,
+    owner: NavBackStackEntry,
+    linkedId: String? = null,
+    header: (@Composable (NoteEditorViewModel) -> Unit)? = null,
+    showSummary: ((Boolean) -> Unit)? = null,
+    active: Boolean = true,
+) {
+    val container = appContainer()
+    val embedded = owner.destination.route == Routes.SESSION_FEED
+    val vm: NoteEditorViewModel = viewModel(
+        viewModelStoreOwner = owner,
+        key = if (embedded) "session-editor:$linkedId" else null,
+        factory = viewModelFactory {
+            initializer {
+                val state = if (embedded) SavedStateHandle(mapOf("noteId" to requireNotNull(linkedId))) else createSavedStateHandle()
+                NoteEditorViewModel(container, state)
+            }
+        },
+    )
+    val handle = entry.savedStateHandle
+    val latex by handle.getStateFlow<String?>(FormulaContract.RESULT_KEY, null).collectAsStateWithLifecycle()
+    val inserted by handle.getStateFlow<String?>(Routes.INSERT_KEY, null).collectAsStateWithLifecycle()
+    NoteEditorScreen(
+        editorModel = vm,
+        workspaceHeader = if (header == null) null else ({ header(vm) }),
+        active = active,
+        formulaResult = latex,
+        onFormulaConsumed = { handle[FormulaContract.RESULT_KEY] = null },
+        onInsertFormula = { nav.navigate(Routes.formula(it)) },
+        insertedText = inserted,
+        onInsertedTextConsumed = { handle[Routes.INSERT_KEY] = null },
+        onAskAi = { nav.navigate(Routes.chat(it)) },
+        onOpenSession = { sid, compare ->
+            if (nav.currentBackStackEntry === entry) {
+                val previous = nav.previousBackStackEntry
+                val id = vm.currentNoteId
+                if (!embedded) owner.savedStateHandle["editingId"] = id
+                when (sessionJump(sid, entry.arguments?.getString("sessionId"), previous?.arguments?.getString("sessionId"))) {
+                    SessionJump.STAY -> showSummary?.invoke(compare)
+                    SessionJump.RETURN -> {
+                        requireNotNull(previous).savedStateHandle["sessionTab"] = if (compare) 2 else 0
+                        nav.popBackStack()
+                    }
+                    SessionJump.OPEN -> nav.navigate(Routes.sessionFeed(sid, compare, id))
+                }
+            }
+        },
+        onBack = {
+            if (nav.currentBackStackEntry === entry) {
+                // The standalone and embedded editors are displaying the very same draft.
+                if (owner !== entry && nav.previousBackStackEntry === owner) {
+                    nav.popBackStack(Routes.EDITOR, inclusive = true)
+                } else nav.popBackStack()
+            }
+        },
+    )
+}
+
+internal enum class SessionJump { STAY, RETURN, OPEN }
+
+internal fun sessionJump(target: String, active: String?, previous: String?) = when (target) {
+    active -> SessionJump.STAY
+    previous -> SessionJump.RETURN
+    else -> SessionJump.OPEN
 }

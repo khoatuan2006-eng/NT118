@@ -20,6 +20,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.example.notecraft.ui.theme.Spacing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -165,7 +167,7 @@ fun ChatScreen(onBack: () -> Unit, onInsert: ((String) -> Unit)?) {
                 OutlinedTextField(
                     value = vm.input,
                     onValueChange = { vm.input = it },
-                    placeholder = { Text("Hỏi về công thức, khái niệm…") },
+                    placeholder = { Text("Nhập câu hỏi hoặc yêu cầu…") },
                     maxLines = 4,
                     shape = MaterialTheme.shapes.extraLarge,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -191,22 +193,27 @@ private fun Welcome(vm: ChatViewModel) {
     Column(
         Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         AssistantIcon(Modifier.padding(bottom = Spacing.md).size(48.dp))
-        Text("Xin chào! Mình là trợ lý học tập.", style = MaterialTheme.typography.titleMedium,
+        Text(if (vm.hasNote) "Bạn muốn làm gì với ghi chú?" else "Mình có thể giúp gì?", style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.semantics { heading() })
         Text(
-            if (vm.hasNote) "Mình đọc được ghi chú này, cứ hỏi về nội dung trong đó."
-            else "Hỏi mình về công thức, khái niệm hoặc bài tập bạn đang học.",
+            if (vm.hasNote) "Hỏi về nội dung hoặc chọn một gợi ý bên dưới."
+            else "Mình có thể giúp bạn lên kế hoạch, sắp xếp ý tưởng hoặc giải thích khái niệm.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.lg),
         )
         if (vm.hasNote) {
             AssistChip(onClick = vm::summarize, label = { Text("Tóm tắt ghi chú") })
+            AssistChip(
+                onClick = { vm.send("Liệt kê việc cần làm trong ghi chú, kèm người phụ trách và thời hạn nếu có. Không tự suy đoán.") },
+                label = { Text("Liệt kê việc cần làm") },
+            )
             AssistChip(
                 onClick = { vm.send("Giải thích từng công thức trong ghi chú này") },
                 label = { Text("Giải thích các công thức") },
@@ -217,8 +224,8 @@ private fun Welcome(vm: ChatViewModel) {
             )
         } else {
             AssistChip(
-                onClick = { vm.send("Giải thích đạo hàm là gì, cho ví dụ") },
-                label = { Text("Đạo hàm là gì?") },
+                onClick = { vm.send("Tạo mẫu ghi chú cho một buổi thảo luận, gồm ý chính, câu hỏi và việc cần làm") },
+                label = { Text("Tạo mẫu ghi chú thảo luận") },
             )
         }
     }

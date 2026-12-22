@@ -20,7 +20,7 @@ class StudyScheduleTest {
         fun at(text: String) = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
         val now = at("2026-12-16T09:00") // thứ Tư
         fun label(text: String) = NoteText.reviewLabel(at(text), now, zone)
-        assertEquals("Đến giờ ôn", label("2026-12-16T08:59"))
+        assertEquals("Đến giờ nhắc", label("2026-12-16T08:59"))
         assertEquals("Hôm nay · 20:00", label("2026-12-16T20:00"))
         assertEquals("Ngày mai · 08:30", label("2026-12-17T08:30"))
         assertEquals("Thứ 6 · 20:00", label("2026-12-18T20:00"))

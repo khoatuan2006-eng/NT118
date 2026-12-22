@@ -116,6 +116,7 @@ internal fun EditorTopBar(
     onClose: () -> Unit,
     onAskAi: (String?) -> Unit,
     onReminder: () -> Unit,
+    onPickFolder: (() -> Unit)?,
     onLinkSession: () -> Unit,
     onOutline: () -> Unit,
     onPrint: () -> Unit,
@@ -157,7 +158,7 @@ internal fun EditorTopBar(
             IconButton(onClick = onReminder) {
                 Icon(
                     Icons.Filled.Notifications,
-                    contentDescription = "Nhắc ôn tập",
+                    contentDescription = "Nhắc nhở",
                     tint = if (vm.reminderAt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -166,6 +167,10 @@ internal fun EditorTopBar(
                     Icon(Icons.Filled.MoreVert, contentDescription = "Thêm")
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (onPickFolder != null) DropdownMenuItem(
+                        text = { Text("Đổi thư mục") },
+                        onClick = { menuOpen = false; onPickFolder() },
+                    )
                     if (vm.canShare) DropdownMenuItem(
                         text = { Text("Chia sẻ") },
                         leadingIcon = { Icon(rememberVectorPainter(NcIcons.People), null) },
@@ -175,7 +180,7 @@ internal fun EditorTopBar(
                     if (vm.canShare) DropdownMenuItem(
                         text = { Text("Liên kết với buổi…") },
                         leadingIcon = { Icon(rememberVectorPainter(NcIcons.People), null) },
-                        enabled = vm.loaded && vm.content.text.isNotBlank(),
+                        enabled = vm.loaded && (vm.title.isNotBlank() || vm.content.text.isNotBlank()),
                         onClick = { menuOpen = false; onLinkSession() },
                     )
                     if (vm.canUseAgent) AgentKind.entries.forEach { kind ->
@@ -243,7 +248,7 @@ internal fun EditorBanners(vm: NoteEditorViewModel) {
     )
 }
 
-/** Hàng chip: thư mục, liên kết buổi, lời nhắc. */
+/** Hàng chip: thư mục, liên kết buổi (hoặc mở buổi / đối chiếu ngay), lời nhắc. */
 @Composable
 internal fun EditorChipsRow(
     vm: NoteEditorViewModel,
@@ -252,6 +257,8 @@ internal fun EditorChipsRow(
     linked: List<com.example.notecraft.data.remote.NotebookLink>,
     onPickFolder: () -> Unit,
     onLinkSession: () -> Unit,
+    onOpenSession: (sessionId: String, compare: Boolean) -> Unit,
+    onShowLinkedList: () -> Unit,
     onReminder: () -> Unit,
 ) {
     LazyRow(
@@ -262,20 +269,84 @@ internal fun EditorChipsRow(
         item {
             EditorFolderChip(folder = folderName, color = folderColor, onClick = onPickFolder)
         }
-        if (vm.canShare && vm.loaded && (linked.isNotEmpty() || vm.content.text.isNotBlank())) {
+        if (vm.canShare && vm.loaded && (linked.isNotEmpty() || vm.title.isNotBlank() || vm.content.text.isNotBlank())) {
             item {
-                androidx.compose.material3.AssistChip(
-                    onClick = onLinkSession,
-                    shape = MaterialTheme.shapes.small,
-                    label = { Text(com.example.notecraft.ui.spaces.notebookLabel(linked), style = MaterialTheme.typography.labelMedium) },
-                    leadingIcon = {
-                        Icon(
-                            rememberVectorPainter(NcIcons.People),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                when {
+                    linked.isEmpty() -> {
+                        androidx.compose.material3.AssistChip(
+                            onClick = onLinkSession,
+                            shape = MaterialTheme.shapes.small,
+                            label = { Text("Liên kết buổi", style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = {
+                                Icon(
+                                    rememberVectorPainter(NcIcons.People),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
                         )
-                    },
-                )
+                    }
+                    linked.size == 1 -> {
+                        val single = linked[0]
+                        val chipText = when {
+                            single.hasMaster -> "${single.title} · Đối chiếu ngay"
+                            single.isClosed -> "${single.title} · Đang chờ bản chung"
+                            else -> "${single.title} · ${com.example.notecraft.ui.spaces.notebookShortMode(single.visibility)}"
+                        }
+                        val chipIcon = if (single.hasMaster) NcIcons.Compare else NcIcons.People
+                        androidx.compose.material3.AssistChip(
+                            onClick = { onOpenSession(single.sessionId, single.hasMaster) },
+                            shape = MaterialTheme.shapes.small,
+                            colors = if (single.hasMaster) {
+                                androidx.compose.material3.AssistChipDefaults.assistChipColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    leadingIconContentColor = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                androidx.compose.material3.AssistChipDefaults.assistChipColors()
+                            },
+                            label = { Text(chipText, style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = {
+                                Icon(
+                                    rememberVectorPainter(chipIcon),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                        )
+                    }
+                    else -> {
+                        val anyMaster = linked.any { it.hasMaster }
+                        androidx.compose.material3.AssistChip(
+                            onClick = onShowLinkedList,
+                            shape = MaterialTheme.shapes.small,
+                            colors = if (anyMaster) {
+                                androidx.compose.material3.AssistChipDefaults.assistChipColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    leadingIconContentColor = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                androidx.compose.material3.AssistChipDefaults.assistChipColors()
+                            },
+                            label = {
+                                Text(
+                                    if (anyMaster) "${linked.size} buổi · Đối chiếu ngay"
+                                    else "${linked.size} buổi đã liên kết",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    rememberVectorPainter(if (anyMaster) NcIcons.Compare else NcIcons.People),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                        )
+                    }
+                }
             }
         }
         vm.reminderAt?.let { at ->
@@ -310,9 +381,58 @@ internal fun NotificationsOffDialog(onOpenSettings: () -> Unit, onDismiss: () ->
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Thông báo đang tắt") },
-        text = { Text("Lịch mới chưa được lưu. Bật thông báo Nhắc ôn tập trong Cài đặt rồi đặt lại lịch.") },
+        text = { Text("Lịch mới chưa được lưu. Bật thông báo Nhắc nhở trong Cài đặt rồi đặt lại lịch.") },
         confirmButton = { TextButton(onClick = onOpenSettings) { Text("Mở cài đặt") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Đóng") } },
+    )
+}
+
+/** Hộp chọn buổi khi một ghi chú gắn với nhiều buổi (hoặc để gắn thêm buổi mới). */
+@Composable
+internal fun LinkedSessionsDialog(
+    links: List<com.example.notecraft.data.remote.NotebookLink>,
+    onOpenSession: (sessionId: String, compare: Boolean) -> Unit,
+    onLinkAnother: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Buổi đã liên kết") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                links.forEach { link ->
+                    val statusText = when {
+                        link.hasMaster -> "Đã có bản chung · Chạm để đối chiếu"
+                        link.isClosed -> "Buổi đã đóng · Đang chờ bản chung"
+                        else -> "Đang diễn ra · ${com.example.notecraft.ui.spaces.notebookShortMode(link.visibility)}"
+                    }
+                    androidx.compose.material3.OutlinedCard(
+                        onClick = { onOpenSession(link.sessionId, link.hasMaster) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "${link.spaceName} · ${link.title}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (link.hasMaster) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onLinkAnother) { Text("+ Buổi khác") }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Đóng") }
+        },
     )
 }
 

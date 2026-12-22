@@ -436,3 +436,137 @@ test(
     assert.equal(postAfterReopen.status, 201);
   },
 );
+
+test(
+  'Liên kết Thư mục ↔ Phòng và Ghi chú ↔ Buổi: cô lập theo người dùng, tự gỡ khi xóa thư mục hoặc rời phòng',
+  { skip: !DB_URL },
+  async (t) => {
+    const { call, a, b, c } = await setup(t);
+    const room = (await call('/api/v1/spaces', { token: a, body: { name: 'NT118' } })).data;
+    await call('/api/v1/spaces/join', { token: b, body: { joinCode: room.joinCode } });
+    const sessionId = room.openSessions[0].id;
+
+    // Tạo thư mục cá nhân qua /api/v1/sync cho A và B
+    const folderA = randomUUID();
+    const folderA2 = randomUUID();
+    const folderB = randomUUID();
+    const now = Date.now();
+    const pushFolder = (token, id, name, deleted = false, baseVersion = 0) =>
+      call('/api/v1/sync', {
+        token,
+        body: {
+          since: 0,
+          changes: [
+            {
+              kind: 'folder',
+              id,
+              baseVersion,
+              deleted,
+              data: { name, colorHex: '#1D4FC4', createdAt: now, updatedAt: now },
+            },
+          ],
+        },
+      });
+    assert.equal((await pushFolder(a, folderA, 'NT118 của A')).status, 200);
+    assert.equal((await pushFolder(a, folderA2, 'Di động A')).status, 200);
+    assert.equal((await pushFolder(b, folderB, 'NT118 của B')).status, 200);
+
+    // Không được gắn thư mục của người khác hoặc người không thuộc phòng
+    assert.equal(
+      (
+        await call(`/api/v1/spaces/${room.id}/folder`, {
+          method: 'PUT',
+          token: a,
+          body: { folderId: folderB },
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await call(`/api/v1/spaces/${room.id}/folder`, {
+          method: 'PUT',
+          token: c,
+          body: { folderId: folderA },
+        })
+      ).status,
+      404,
+    );
+
+    // A và B mỗi người gắn thư mục riêng
+    assert.equal(
+      (
+        await call(`/api/v1/spaces/${room.id}/folder`, {
+          method: 'PUT',
+          token: a,
+          body: { folderId: folderA },
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await call(`/api/v1/spaces/${room.id}/folder`, {
+          method: 'PUT',
+          token: b,
+          body: { folderId: folderB },
+        })
+      ).status,
+      200,
+    );
+
+    // Kiểm tra ánh xạ tách biệt theo từng tài khoản trên cả listSpaces, getSpace, getSession, space-folder-links
+    assert.equal((await call('/api/v1/spaces', { token: a })).data.spaces[0].linkedFolderId, folderA);
+    assert.equal((await call('/api/v1/spaces', { token: b })).data.spaces[0].linkedFolderId, folderB);
+    assert.ok(
+      !JSON.stringify((await call(`/api/v1/spaces/${room.id}`, { token: a })).data).includes(folderB),
+    );
+    assert.equal((await call(`/api/v1/sessions/${sessionId}`, { token: b })).data.linkedFolderId, folderB);
+    assert.equal((await call('/api/v1/space-folder-links', { token: a })).data.links[0].folderId, folderA);
+
+    // A đổi liên kết sang folderA2 không ảnh hưởng B
+    await call(`/api/v1/spaces/${room.id}/folder`, { method: 'PUT', token: a, body: { folderId: folderA2 } });
+    assert.equal((await call('/api/v1/spaces', { token: a })).data.spaces[0].linkedFolderId, folderA2);
+    assert.equal((await call('/api/v1/spaces', { token: b })).data.spaces[0].linkedFolderId, folderB);
+
+    // Xóa mềm thư mục folderA2 -> tự gỡ ánh xạ của A, không xóa phòng/buổi
+    await pushFolder(a, folderA2, 'Di động A', true, 1);
+    assert.equal((await call('/api/v1/spaces', { token: a })).data.spaces[0].linkedFolderId, null);
+    assert.equal((await call('/api/v1/space-folder-links', { token: a })).data.links.length, 0);
+
+    // Kiểm tra trạng thái notebook-links (hasMaster, masterVersion, spaceId) và myNoteId trong getSpace
+    const noteB = (
+      await call('/api/v1/notes', { token: b, body: { title: 'Bài B', content: 'Room Database' } })
+    ).data.id;
+    await call(`/api/v1/sessions/${sessionId}/notebook`, {
+      method: 'PUT',
+      token: b,
+      body: { noteId: noteB, visibility: 'private' },
+    });
+    const detailB = (await call(`/api/v1/spaces/${room.id}`, { token: b })).data;
+    const detailA = (await call(`/api/v1/spaces/${room.id}`, { token: a })).data;
+    assert.equal(detailB.sessions.find((s) => s.id === sessionId).myNoteId, noteB);
+    assert.equal(detailA.sessions.find((s) => s.id === sessionId).myNoteId, null);
+
+    let nbLinks = (await call(`/api/v1/notebook-links/${noteB}`, { token: b })).data.links;
+    assert.equal(nbLinks[0].spaceId, room.id);
+    assert.equal(nbLinks[0].hasMaster, false);
+
+    await call(`/api/v1/sessions/${sessionId}/master`, {
+      method: 'PATCH',
+      token: a,
+      body: { masterMarkdown: '# Bản chung đã chốt' },
+    });
+    nbLinks = (await call(`/api/v1/notebook-links/${noteB}`, { token: b })).data.links;
+    assert.equal(nbLinks[0].hasMaster, true);
+    assert.equal(nbLinks[0].masterVersion, 1);
+
+    // B rời phòng -> tự gỡ cả space_folder_links lẫn liên kết buổi, nhưng thư mục và ghi chú của B vẫn còn
+    assert.equal(
+      (await call(`/api/v1/spaces/${room.id}/members/me`, { method: 'DELETE', token: b })).status,
+      204,
+    );
+    assert.equal((await call('/api/v1/space-folder-links', { token: b })).data.links.length, 0);
+    assert.equal((await call(`/api/v1/notes/${noteB}`, { token: b })).status, 200);
+  },
+);

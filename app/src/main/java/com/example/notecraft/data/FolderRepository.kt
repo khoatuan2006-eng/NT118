@@ -95,6 +95,7 @@ class FolderRepository(
                 updatedAt = maxOf(System.currentTimeMillis(), current.updatedAt + 1),
             ))
             folderDao.dropDeleted(uid) // chưa từng lên máy chủ thì xóa hẳn ngay
+            db.spaceLocalDao().deleteFolderLinksByFolder(uid, id)
         }
         onChanged()
         return moved

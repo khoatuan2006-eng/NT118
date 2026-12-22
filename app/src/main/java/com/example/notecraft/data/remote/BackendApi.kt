@@ -91,6 +91,12 @@ interface BackendApi : AiApi {
         @Body body: CreateSpaceRequest,
     ): SpaceSummary
 
+    @POST("api/v1/spaces/preview-invite")
+    suspend fun previewInvite(
+        @Header("Authorization") token: String,
+        @Body body: JoinSpaceRequest,
+    ): InvitePreview
+
     @POST("api/v1/spaces/join")
     suspend fun joinSpace(
         @Header("Authorization") token: String,
@@ -113,6 +119,16 @@ interface BackendApi : AiApi {
         @Path("id") spaceId: String,
         @Path("uid") userUid: String,
     ): Response<Unit>
+
+    @GET("api/v1/space-folder-links")
+    suspend fun spaceFolderLinks(@Header("Authorization") token: String): SpaceFolderLinksResponse
+
+    @PUT("api/v1/spaces/{id}/folder")
+    suspend fun setSpaceFolder(
+        @Header("Authorization") token: String,
+        @Path("id") spaceId: String,
+        @Body body: SpaceFolderRequest,
+    ): SpaceFolderLinkDto
 
     @POST("api/v1/spaces/{id}/sessions")
     suspend fun createSession(
@@ -391,9 +407,20 @@ data class SpaceSummary(
     val isLocked: Boolean,
     val createdAt: Long?,
     val updatedAt: Long?,
+    val linkedFolderId: String? = null,
 )
+data class SpaceFolderRequest(val folderId: String?)
+data class SpaceFolderLinkDto(
+    val spaceId: String,
+    val folderId: String?,
+    val spaceName: String? = null,
+    val memberCount: Int = 0,
+    val updatedAt: Long? = null,
+)
+data class SpaceFolderLinksResponse(val links: List<SpaceFolderLinkDto>)
 data class CreateSpaceRequest(val name: String, val description: String = "")
 data class UpdateSpaceRequest(val name: String? = null, val description: String? = null, val isArchived: Boolean? = null)
+data class InvitePreview(val name: String)
 data class JoinSpaceRequest(val joinCode: String)
 
 data class SpaceMemberDto(
@@ -414,6 +441,8 @@ data class SessionSummary(
     val closedAt: Long? = null,
     val createdAt: Long?,
     val updatedAt: Long?,
+    val myNoteId: String? = null,
+    val masterVersion: Int = 0,
 )
 data class SpaceDetailResponse(
     val space: SpaceSummary,
@@ -437,8 +466,19 @@ data class SpaceSessionDto(
     val updatedAt: Long?,
     val isArchived: Boolean,
     val isLocked: Boolean,
+    val masterVersion: Int = 0,
 )
-data class NotebookLink(val sessionId: String, val title: String, val spaceName: String, val visibility: String, val isClosed: Boolean)
+data class NotebookLink(
+    val sessionId: String,
+    val title: String,
+    val spaceName: String,
+    val visibility: String,
+    val isClosed: Boolean,
+    val spaceId: String? = null,
+    val hasMaster: Boolean = false,
+    val masterVersion: Int = 0,
+    val masterUpdatedAt: Long? = null,
+)
 data class NotebookLinks(val links: List<NotebookLink>)
 data class SessionNotebook(val id: String, val noteId: String, val title: String, val visibility: String, val revision: String)
 data class NotebookRequest(val noteId: String?, val visibility: String, val previousId: String?)
@@ -464,6 +504,7 @@ data class SessionDetailResponse(
     val spaceName: String,
     val myRole: String,
     val posts: List<SpacePostDto>,
+    val linkedFolderId: String? = null,
 )
 data class UpdateMasterRequest(
     val masterMarkdown: String,

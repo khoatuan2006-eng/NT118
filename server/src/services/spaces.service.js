@@ -17,10 +17,13 @@ const {
 const {
   listSpaces,
   createSpace,
+  previewInvite,
   joinSpace,
   getSpace,
   updateSpace,
   removeMember,
+  listSpaceFolderLinks,
+  setSpaceFolderLink,
 } = require('./spaces/spaces');
 const {
   createPost,
@@ -41,10 +44,13 @@ module.exports = {
   noteSessions,
   listSpaces,
   createSpace,
+  previewInvite,
   joinSpace,
   getSpace,
   updateSpace,
   removeMember,
+  listSpaceFolderLinks,
+  setSpaceFolderLink,
   createSession,
   getSession,
   updateSession,

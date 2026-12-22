@@ -67,9 +67,9 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
-            .setContentText("Đến giờ ôn tập · Chạm để mở ghi chú")
+            .setContentText("Đến giờ nhắc · Chạm để mở ghi chú")
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .addAction(0, "Đã ôn", action("done"))
+            .addAction(0, "Hoàn tất", action("done"))
             .apply {
                 if (next == 0L || next > System.currentTimeMillis() + 900_000L)
                     addAction(0, "Hoãn 15 phút", action("later"))
@@ -88,7 +88,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         const val CHANNEL_ID = "review"
 
         fun createChannel(context: Context) {
-            val channel = NotificationChannel(CHANNEL_ID, "Nhắc ôn tập", NotificationManager.IMPORTANCE_DEFAULT)
+            val channel = NotificationChannel(CHANNEL_ID, "Nhắc nhở", NotificationManager.IMPORTANCE_DEFAULT)
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }

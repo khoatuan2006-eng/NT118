@@ -169,7 +169,7 @@ internal enum class ShareMode(
     ),
     Room(
         "room", "Chia sẻ phòng", com.example.notecraft.ui.components.NcIcons.People,
-        "Thành viên xem toàn bài, tệp đính kèm, bình luận, lưu bản sao và được đưa vào bản tổng hợp.",
+        "Thành viên có thể xem ghi chú và tệp đính kèm, bình luận và lưu bản sao. Ghi chú được dùng để tổng hợp.",
     );
 
     companion object {

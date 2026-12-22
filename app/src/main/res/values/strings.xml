@@ -1,10 +1,10 @@
 <resources>
     <string name="app_name">NoteCraft</string>
-    <string name="widget_label">Ôn tập</string>
-    <string name="widget_description">Xem ghi chú cần ôn tiếp theo và tạo ghi chú nhanh</string>
+    <string name="widget_label">Nhắc nhở</string>
+    <string name="widget_description">Xem lịch nhắc, ghi chú đã ghim và tạo ghi chú nhanh</string>
     <string name="widget_new_note">Ghi chú mới</string>
-    <string name="widget_prev">Lịch ôn trước</string>
-    <string name="widget_next">Lịch ôn tiếp theo</string>
+    <string name="widget_prev">Lịch nhắc trước</string>
+    <string name="widget_next">Lịch nhắc tiếp theo</string>
     <!-- Web client ID (OAuth, công khai) mà máy chủ dùng làm audience khi kiểm tra Google ID token. -->
     <string name="google_web_client_id" translatable="false">899352597961-pbjudi2b1d62u3f7jp8q49l72obnhugp.apps.googleusercontent.com</string>
 </resources>
