@@ -80,6 +80,10 @@ class NoteListViewModel(private val container: AppContainer) : ViewModel() {
     val user = container.auth.user
     val syncState = container.sync.state
 
+    /** Đang tải ghi chú về máy lần đầu sau khi đăng nhập; null = chưa biết. */
+    val firstSync: StateFlow<Boolean?> = container.sync.firstSync
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val messages: SharedFlow<String> = _messages
 

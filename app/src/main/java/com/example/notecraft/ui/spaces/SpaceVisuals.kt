@@ -23,15 +23,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
+/** Màu nhận diện phòng: đủ đậm để chữ cái đầu đạt 4.5:1 trên nền cùng màu pha 16%. */
 private val SpacePalette = listOf(
-    Color(0xFF5B5CE6), // Indigo
-    Color(0xFF0D9488), // Teal
-    Color(0xFF9333EA), // Purple
-    Color(0xFFEA580C), // Orange
-    Color(0xFF2563EB), // Blue
-    Color(0xFFE11D48), // Rose
-    Color(0xFF059669), // Emerald
-    Color(0xFFD97706), // Amber
+    Color(0xFF0067C2), // Xanh dương
+    Color(0xFF1A6E6A), // Xanh ngọc
+    Color(0xFF391C57), // Tím
+    Color(0xFFA84400), // Cam
+    Color(0xFF213183), // Xanh navy
+    Color(0xFFA82A72), // Hồng
+    Color(0xFF126B33), // Xanh lá
+    Color(0xFF523410), // Nâu
 )
 
 internal fun spaceAccentColor(seed: String): Color {

@@ -28,8 +28,11 @@ import com.example.notecraft.ai.FormulaScreen
 import com.example.notecraft.ui.account.AccountScreen
 import com.example.notecraft.ui.chat.ChatScreen
 import com.example.notecraft.ui.editor.NoteEditorScreen
+import com.example.notecraft.ui.login.CodeScreen
+import com.example.notecraft.ui.login.EmailLoginViewModel
 import com.example.notecraft.ui.login.LoginScreen
 import com.example.notecraft.ui.notes.NoteListScreen
+import com.example.notecraft.ui.onboarding.OnboardingScreen
 import com.example.notecraft.ui.spaces.SessionFeedScreen
 import com.example.notecraft.ui.spaces.SpaceDetailScreen
 import com.example.notecraft.ui.spaces.SpaceListScreen
@@ -37,6 +40,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 object Routes {
     const val LOGIN = "login"
+    const val LOGIN_CODE = "login/code"
+    const val ONBOARDING = "onboarding?email={email}"
     const val NOTES = "notes"
     const val EDITOR = "editor?noteId={noteId}&folder={folder}"
     const val FORMULA = "formula?context={context}"
@@ -47,6 +52,8 @@ object Routes {
     const val SESSION_FEED = "sessions/{sessionId}?compare={compare}&noteId={noteId}"
     const val INSERT_KEY = "chat_insert_text"
 
+    /** [email] chỉ để gợi ý tên hiển thị. */
+    fun onboarding(email: String) = "onboarding?email=${android.net.Uri.encode(email)}"
     fun spaceDetail(spaceId: String) = "spaces/$spaceId"
     fun sessionFeed(sessionId: String, compare: Boolean = false, noteId: String? = null): String {
         if (!compare && noteId.isNullOrBlank()) return "sessions/$sessionId"
@@ -99,12 +106,41 @@ fun AppNav(openNoteId: MutableStateFlow<String?>, invitation: MutableStateFlow<S
     }
 
     NavHost(navController = nav, startDestination = start) {
-        composable(Routes.LOGIN) {
-            LoginScreen(onDone = {
-                nav.resetTo(Routes.NOTES)
-                if (invitation.value != null && container.spaces.isSignedIn) nav.navigate(Routes.SPACES)
-                else invitation.value = null
-            })
+        // Vào app sau khi đăng nhập xong (hoặc chọn dùng không cần tài khoản).
+        fun enterApp() {
+            nav.resetTo(Routes.NOTES)
+            if (invitation.value != null && container.spaces.isSignedIn) nav.navigate(Routes.SPACES)
+            else invitation.value = null
+        }
+        composable(Routes.LOGIN) { entry ->
+            LoginScreen(
+                emailVm = emailLoginViewModel(entry),
+                onCode = { nav.navigate(Routes.LOGIN_CODE) { launchSingleTop = true } },
+                onDone = ::enterApp,
+            )
+        }
+        composable(Routes.LOGIN_CODE) { entry ->
+            // Chung ViewModel với màn chào để quay lại vẫn còn email.
+            val login = remember(entry) { nav.getBackStackEntry(Routes.LOGIN) }
+            val vm = emailLoginViewModel(login) ?: return@composable
+            CodeScreen(
+                vm = vm,
+                onBack = { nav.popBackStack(Routes.LOGIN, inclusive = false) },
+                onDone = { done ->
+                    // Máy chủ chưa cấp phiên cho đăng nhập email: tạm dùng app ở chế độ không tài khoản.
+                    container.auth.guestChosen = true
+                    if (done.isNewUser) nav.resetTo(Routes.onboarding(done.email)) else enterApp()
+                },
+            )
+        }
+        composable(
+            Routes.ONBOARDING,
+            arguments = listOf(navArgument("email") {
+                type = NavType.StringType
+                defaultValue = ""
+            }),
+        ) {
+            OnboardingScreen(onDone = ::enterApp)
         }
         composable(Routes.NOTES) {
             NoteListScreen(
@@ -253,6 +289,16 @@ private fun NavHostController.resetTo(route: String) {
         popUpTo(graph.id) { inclusive = false }
         launchSingleTop = true
     }
+}
+
+/** ViewModel đăng nhập email gắn với màn chào; null nếu bản này chưa có đăng nhập email. */
+@Composable
+private fun emailLoginViewModel(owner: NavBackStackEntry): EmailLoginViewModel? {
+    val login = appContainer().emailLogin ?: return null
+    return viewModel(
+        viewModelStoreOwner = owner,
+        factory = viewModelFactory { initializer { EmailLoginViewModel(login, createSavedStateHandle()) } },
+    )
 }
 
 @Composable

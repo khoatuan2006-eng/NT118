@@ -11,27 +11,32 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.absoluteValue
 
-val Slate50 = Color(0xFFF8FAFC)
 val PureWhite = Color(0xFFFFFFFF)
-val Slate100 = Color(0xFFF1F5F9)
-val Slate200 = Color(0xFFE2E8F0)
-val Slate500 = Color(0xFF64748B)
-val Slate600 = Color(0xFF475569)
-val Slate900 = Color(0xFF0F172A)
 
-val Indigo600 = Color(0xFF4F46E5)
-val Violet600 = Color(0xFF7C3AED)
-val Indigo50 = Color(0xFFEEF2FF)
-val Indigo900 = Color(0xFF312E81)
+// Trung tính ấm (ngả vàng nâu), không dùng xám xanh.
+private val WarmWhite = Color(0xFFF6F5F4)
+private val WarmGray100 = Color(0xFFEDECEA)
+private val WarmBorder = Color(0xFFE6E6E6)    // đen 10% trên nền trắng
+private val WarmGray500 = Color(0xFF7A756F)   // viền ô nhập: đậm hơn #dddddd của bản thiết kế để đạt 3:1
+private val WarmGray600 = Color(0xFF615D59)
+private val WarmDark = Color(0xFF31302E)
+private val Ink = Color(0xFF0D0D0D)           // đen 95% trên nền trắng
 
-val Indigo = Indigo600
-val IndigoDark = Indigo900
-val Amber = Color(0xFFF59E0B)
+/** Xanh dương là màu bão hòa duy nhất của giao diện chính; các màu ngữ nghĩa bên dưới chỉ báo trạng thái. */
+private val Blue = Color(0xFF0075DE)
+private val BlueDeep = Color(0xFF005BAB)
+private val BlueTint = Color(0xFFF2F9FF)
+private val Navy = Color(0xFF213183)
 
-/** Ngôi sao "đã ghim": đậm hơn Amber để đạt 3:1 với nền (WCAG 1.4.11). */
-val PinnedTint = Color(0xFFD97706)
+/** Cặp Tint (nền pha loãng, biểu tượng) và Text (chữ nhỏ, đạt 4.5:1 trên nền pha loãng). */
+val SuccessTint = Color(0xFF1AAE39)
+val SuccessText = Color(0xFF126B33)
+val WarningTint = Color(0xFFDD5B00)
+val WarningText = Color(0xFFA84400)
+
+/** Ngôi sao "đã ghim": đạt 3:1 với nền (WCAG 1.4.11). */
+val PinnedTint = WarningTint
 
 /**
  * Thang khoảng cách (lưới 4dp). Lề màn hình [lg], khoảng cách giữa thẻ [md], padding trong thẻ [lg].
@@ -45,48 +50,41 @@ object Spacing {
     val xxl = 32.dp
 }
 
-private val categoryPalette = listOf(
-    Color(0xFFEEF2FF) to Color(0xFF3730A3), // Indigo
-    Color(0xFFECFDF5) to Color(0xFF065F46), // Emerald
-    Color(0xFFFFFBEB) to Color(0xFF92400E), // Amber
-    Color(0xFFFFF1F2) to Color(0xFF9F1239), // Rose
-    Color(0xFFF0F9FF) to Color(0xFF075985), // Sky
-    Color(0xFFF5F3FF) to Color(0xFF5B21B6), // Violet
-)
-
-/** Trả về cặp màu (nền, chữ) pastel ổn định cho từng tên danh mục. */
-fun categoryColors(category: String): Pair<Color, Color> {
-    val idx = category.trim().lowercase().hashCode().absoluteValue % categoryPalette.size
-    return categoryPalette[idx]
-}
-
 /**
  * Bảng màu duy nhất của app: màn hình chỉ đọc màu qua MaterialTheme.colorScheme.
  * outline (viền ô nhập, nút outlined) đạt 4.5:1; outlineVariant chỉ dùng cho viền/đường kẻ trang trí.
  */
 private val colors = lightColorScheme(
-    primary = Indigo600,
+    primary = Blue,
     onPrimary = PureWhite,
-    primaryContainer = Indigo50,
-    onPrimaryContainer = Indigo900,
-    secondary = Violet600,
+    primaryContainer = BlueTint,
+    onPrimaryContainer = BlueDeep,
+    secondary = Navy,
     onSecondary = PureWhite,
-    secondaryContainer = Color(0xFFF5F3FF),
-    onSecondaryContainer = Color(0xFF4C1D95),
-    background = Slate50,
-    onBackground = Slate900,
-    surface = Slate50,
-    onSurface = Slate900,
-    surfaceVariant = Slate100,
-    onSurfaceVariant = Slate600,
+    secondaryContainer = WarmGray100,
+    onSecondaryContainer = WarmDark,
+    tertiary = Color(0xFF0F6E66),
+    onTertiary = PureWhite,
+    tertiaryContainer = Color(0xFFE3F4F3),
+    onTertiaryContainer = Color(0xFF0F6E66),
+    background = PureWhite,
+    onBackground = Ink,
+    surface = PureWhite,
+    onSurface = Ink,
+    surfaceVariant = WarmWhite,
+    onSurfaceVariant = WarmGray600,
     surfaceContainerLowest = PureWhite,
     surfaceContainerLow = PureWhite,
-    surfaceContainer = Slate100,
-    surfaceContainerHigh = Slate200,
-    surfaceContainerHighest = Slate200,
+    surfaceContainer = WarmWhite,
+    surfaceContainerHigh = WarmWhite,
+    surfaceContainerHighest = WarmGray100,
     surfaceBright = PureWhite,
-    outline = Slate500,
-    outlineVariant = Slate200,
+    surfaceDim = WarmGray100,
+    inverseSurface = WarmDark,
+    inverseOnSurface = WarmWhite,
+    inversePrimary = Color(0xFF62AEF0),
+    outline = WarmGray500,
+    outlineVariant = WarmBorder,
     error = Color(0xFFB91C1C),
     onError = PureWhite,
     errorContainer = Color(0xFFFEE2E2),
@@ -185,7 +183,7 @@ val FolderPalette = listOf(
     FolderTone("Xanh ngọc", Color(0xFFDDF1EE), Color(0xFF0F6E66)),
     FolderTone("Xanh dương", Color(0xFFE1ECFC), Color(0xFF1D4FC4)),
     FolderTone("Tím", Color(0xFFEEE8FC), Color(0xFF6A2BCB)),
-    FolderTone("Xám", Color(0xFFEDF0F4), Color(0xFF475569)),
+    FolderTone("Xám", Color(0xFFEDECEA), Color(0xFF615D59)),
 )
 
 fun folderTone(index: Int): FolderTone = FolderPalette[index.mod(FolderPalette.size)]

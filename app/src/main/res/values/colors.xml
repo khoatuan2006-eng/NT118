@@ -1,16 +1,16 @@
 <resources>
-    <color name="brand">#3F51B5</color>
-    <color name="brand_light">#E8EAF6</color>
+    <color name="brand">#0075DE</color>
+    <color name="brand_light">#F2F9FF</color>
     <color name="white">#FFFFFF</color>
 
     <!-- Widget ôn tập (bản tối ở values-night) -->
     <color name="widget_bg">#FFFFFF</color>
-    <color name="widget_title">#0F172A</color>
-    <color name="widget_text">#64748B</color>
-    <color name="widget_accent">#4F46E5</color>
-    <color name="widget_accent_bg">#EEF2FF</color>
-    <color name="widget_due">#B45309</color>
-    <color name="widget_due_bg">#FEF3C7</color>
-    <color name="widget_pin">#475569</color>
-    <color name="widget_pin_bg">#F1F5F9</color>
+    <color name="widget_title">#0D0D0D</color>
+    <color name="widget_text">#615D59</color>
+    <color name="widget_accent">#0075DE</color>
+    <color name="widget_accent_bg">#F2F9FF</color>
+    <color name="widget_due">#A84400</color>
+    <color name="widget_due_bg">#FDEFE6</color>
+    <color name="widget_pin">#615D59</color>
+    <color name="widget_pin_bg">#F6F5F4</color>
 </resources>

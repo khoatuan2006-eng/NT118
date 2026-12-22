@@ -21,9 +21,9 @@ import com.example.notecraft.ui.theme.NoteCraftTheme
  * Xem một composable ở 3 cấu hình đã dùng khi audit UI:
  * điện thoại thường (412dp), màn hẹp (360dp) và cỡ chữ lớn (1.3x).
  */
-@Preview(name = "Mặc định", group = "Cấu hình", widthDp = 412, showBackground = true, backgroundColor = 0xFFF8FAFC)
-@Preview(name = "Màn hẹp 360dp", group = "Cấu hình", widthDp = 360, showBackground = true, backgroundColor = 0xFFF8FAFC)
-@Preview(name = "Chữ 1.3x", group = "Cấu hình", widthDp = 412, fontScale = 1.3f, showBackground = true, backgroundColor = 0xFFF8FAFC)
+@Preview(name = "Mặc định", group = "Cấu hình", widthDp = 412, showBackground = true, backgroundColor = 0xFFFFFFFF)
+@Preview(name = "Màn hẹp 360dp", group = "Cấu hình", widthDp = 360, showBackground = true, backgroundColor = 0xFFFFFFFF)
+@Preview(name = "Chữ 1.3x", group = "Cấu hình", widthDp = 412, fontScale = 1.3f, showBackground = true, backgroundColor = 0xFFFFFFFF)
 annotation class ThemePreviews
 
 /** Bọc nội dung preview trong theme của app, nền `background`. */

@@ -14,6 +14,8 @@ import androidx.work.WorkerParameters
 import com.example.notecraft.NoteCraftApp
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 /** Chạy đồng bộ ở nền; WorkManager tự chờ có mạng và thử lại khi lỗi. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -57,6 +59,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             WorkManager.getInstance(context)
                 .enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
         }
+
+        /** true khi có lượt đồng bộ đang chạy hoặc đang chờ tới lượt. */
+        fun pending(context: Context): Flow<Boolean> =
+            WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(NOW)
+                .map { works -> works.any { !it.state.isFinished } }
 
         fun cancel(context: Context) {
             WorkManager.getInstance(context).apply {

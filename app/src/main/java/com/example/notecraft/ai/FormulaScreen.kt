@@ -1,5 +1,7 @@
 package com.example.notecraft.ai
 
+import com.example.notecraft.ui.theme.SuccessText
+import com.example.notecraft.ui.theme.WarningTint
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.semantics.contentDescription
@@ -99,7 +101,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.notecraft.ui.components.MarkdownText
-import com.example.notecraft.ui.theme.Amber
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -451,7 +452,7 @@ private fun RecognizedCard(
             buildAnnotatedString {
                 res.tokens.forEachIndexed { i, t ->
                     if (res.confidences[i] < low) {
-                        withStyle(SpanStyle(background = Amber.copy(alpha = 0.35f), fontWeight = FontWeight.Bold)) { append(t) }
+                        withStyle(SpanStyle(background = WarningTint.copy(alpha = 0.35f), fontWeight = FontWeight.Bold)) { append(t) }
                     } else append(t)
                 }
             },
@@ -475,7 +476,7 @@ private fun RecognizedCard(
 }
 
 /** Màu xanh lá cho kết luận "đúng" (theme chưa có màu thành công). */
-private val CorrectGreen = androidx.compose.ui.graphics.Color(0xFF15803D)
+private val CorrectGreen = SuccessText
 
 /**
  * Kết quả đánh giá ý nghĩa: đúng / sai / chưa kết luận, các lỗi kèm đoạn LaTeX bị sai,
@@ -625,7 +626,7 @@ private fun MeaningCardPreview() = PreviewSurface {
     }
 }
 
-@Preview(name = "Banner + menu bật/tắt", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360)
+@Preview(name = "Banner + menu bật/tắt", showBackground = true, backgroundColor = 0xFFFFFFFF, widthDp = 360)
 @Composable
 private fun BannerPreview() = PreviewSurface {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
