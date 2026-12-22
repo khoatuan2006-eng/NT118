@@ -36,6 +36,7 @@ class FormulaCheckTest {
                 issues = listOf(FormulaIssue("a^2+b^2", "Thiếu 2ab", "a^2+2ab+b^2"), FormulaIssue("x", "", ""), null),
                 correctFormula = "(a+b)^2=a^2+2ab+b^2",
                 numericCheck = NumericCheck(false, "Với a = 1: các vế ra 4 và 2, không bằng nhau."),
+                note = "  Thiếu hạng tử 2ab.  ",
             ),
             fallback = "x",
         )
@@ -46,6 +47,14 @@ class FormulaCheckTest {
         assertEquals(listOf(FormulaCheck.Issue("a^2+b^2", "Thiếu 2ab", "a^2+2ab+b^2")), check.issues)
         assertEquals("(a+b)^2=a^2+2ab+b^2", check.correctFormula)
         assertEquals(false, check.numericHolds)
+        assertEquals("Thiếu hạng tử 2ab.", check.note)
+    }
+
+    @Test
+    fun dinhNghiaCoNhanRieng() {
+        val check = FormulaCheck.from(CheckResponse(corrected = "X=[x_{1}]^{T}", kind = "definition", meaning = "correct", note = ""), "X")
+        assertEquals("Định nghĩa", check.kindLabel)
+        assertNull("note rỗng coi như không có", check.note)
     }
 
     @Test

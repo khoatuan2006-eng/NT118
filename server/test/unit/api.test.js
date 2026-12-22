@@ -29,6 +29,7 @@ const fakeGemini = {
       meaning: 'correct',
       issues: [],
       correctFormula: '',
+      note: 'Gemini giả luôn nói đúng.',
     };
     return { parts: [{ text: JSON.stringify(reply) }], model: 'fake-model' };
   },

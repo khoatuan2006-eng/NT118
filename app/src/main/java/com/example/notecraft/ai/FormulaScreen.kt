@@ -489,9 +489,11 @@ private fun MeaningCard(
     onUseCorrect: () -> Unit = {},
     onDismiss: () -> Unit = {},
 ) {
+    val definition = check.kind == "definition"
     val (title, color) = when (check.meaning) {
-        FormulaMeaning.CORRECT -> "Công thức đúng" to CorrectGreen
-        FormulaMeaning.INCORRECT -> "Công thức có thể sai" to MaterialTheme.colorScheme.error
+        // Định nghĩa không có đúng/sai về nội dung, chỉ có cách viết hợp lệ hay không.
+        FormulaMeaning.CORRECT -> (if (definition) "Cách viết hợp lệ" else "Công thức đúng") to CorrectGreen
+        FormulaMeaning.INCORRECT -> (if (definition) "Cách viết có thể sai" else "Công thức có thể sai") to MaterialTheme.colorScheme.error
         FormulaMeaning.UNKNOWN -> "Chưa kết luận được" to MaterialTheme.colorScheme.onSurfaceVariant
     }
     WhiteCard(border = color.copy(alpha = 0.5f)) {
@@ -505,7 +507,8 @@ private fun MeaningCard(
             Text("Đánh giá cho bản AI đọc lại:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SelectionContainer { Text(check.formula, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
         }
-        if (check.meaning == FormulaMeaning.UNKNOWN && check.issues.isEmpty() && check.numericDetail == null) {
+        check.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        if (check.note == null && check.meaning == FormulaMeaning.UNKNOWN && check.issues.isEmpty() && check.numericDetail == null) {
             Text("AI không đủ thông tin để nói đúng hay sai (ví dụ phương trình chưa biết đề, ký hiệu tự đặt).",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -608,10 +611,17 @@ private fun MeaningCardPreview() = PreviewSurface {
                 correctFormula = "(a+b)^2=a^2+2ab+b^2",
                 numericHolds = false,
                 numericDetail = "Với a = 1.2, b = 0.7: các vế ra 3.61 và 1.93, không bằng nhau.",
+                note = "Khai triển bình phương của một tổng phải có hạng tử 2ab.",
             ),
             evaluatedOther = false,
         )
-        MeaningCard(FormulaCheck(formula = "v=\\frac{s}{t}", kind = "formula", meaning = FormulaMeaning.CORRECT), evaluatedOther = false)
+        MeaningCard(
+            FormulaCheck(
+                formula = "X=[x_{1},x_{2},x_{3}]^{T}", kind = "definition", meaning = FormulaMeaning.CORRECT,
+                note = "Định nghĩa vectơ cột X gồm ba thành phần x₁, x₂, x₃; cách viết hợp lệ.",
+            ),
+            evaluatedOther = false,
+        )
     }
 }
 

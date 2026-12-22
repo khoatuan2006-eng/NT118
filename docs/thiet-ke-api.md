@@ -185,14 +185,14 @@ Từ app, các thao tác này đi qua `/sync`: vào Thùng rác là `deleted: tr
 | `POST /api/v1/ai/chat` | `{ message, history?, note?: { title, content } }` | `{ reply }` |
 | `POST /api/v1/ai/summarize` | `{ title?, content, style? }`. `style`: `bullet_points` (mặc định), `brief`, `study_guide` (đề cương ôn tập) | `{ summary }` |
 | `POST /api/v1/ai/explain` | `{ latex, context? }`: giải thích từng bước một công thức (từ bộ nhận diện chạy trên máy) | `{ explanation }` |
-| `POST /api/v1/ai/check` | `{ latex, uncertain?, marked?, image?, context? }`: đọc lại chữ viết rồi đánh giá công thức đúng hay sai (xem dưới) | `{ corrected, recognitionChanges, kind, meaning, issues, correctFormula, numericCheck }` |
+| `POST /api/v1/ai/check` | `{ latex, uncertain?, marked?, image?, context? }`: đọc lại chữ viết rồi đánh giá công thức đúng hay sai (xem dưới) | `{ corrected, recognitionChanges, kind, meaning, issues, correctFormula, note, numericCheck }` |
 
 Đường dẫn cũ `/api/chat`, `/api/summarize`, `/api/explain`, `/api/check` vẫn chạy (cùng một router, chung giới hạn tần suất) để app bản hiện tại không phải sửa.
 
 **Kiểm tra công thức (`/check`)** làm hai bước tách biệt, để công thức người dùng viết sai không bị "sửa đúng" một cách lặng lẽ:
 
 1. **Đọc lại chữ viết:** Gemini so ảnh với LaTeX và sửa chỗ mô hình đọc nhầm. `corrected` là đúng thứ người dùng đã viết, kể cả khi sai về toán; `recognitionChanges` liệt kê các chỗ đã đọc lại.
-2. **Đánh giá ý nghĩa:** `kind` là `identity` (hằng đẳng thức), `formula`, `equation` hoặc `expression`; `meaning` là `correct`, `incorrect` hoặc `unknown`; `issues[]` gồm `{ part, problem, suggestion }`; `correctFormula` chỉ có khi `meaning` là `incorrect` (ngược lại là chuỗi rỗng).
+2. **Đánh giá ý nghĩa:** `kind` là `identity` (hằng đẳng thức), `formula`, `definition` (định nghĩa, đặt ký hiệu), `equation` hoặc `expression`; `meaning` là `correct`, `incorrect` hoặc `unknown` (với `definition`, `correct` nghĩa là cách viết hợp lệ); `issues[]` gồm `{ part, problem, suggestion }`; `correctFormula` chỉ có khi `meaning` là `incorrect` (ngược lại là chuỗi rỗng); `note` là một hai câu cho người dùng: công thức nói về điều gì và vì sao kết luận như vậy (khi `unknown` thì nói còn thiếu thông tin gì).
 
 Dữ liệu gửi lên (chỉ `latex` là bắt buộc; app bản cũ gửi `latex` + `uncertain` vẫn chạy và vẫn nhận `corrected`):
 

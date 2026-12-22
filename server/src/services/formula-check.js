@@ -8,7 +8,7 @@
 const { GeminiError } = require('../gemini');
 const { numericIdentity } = require('./formula-numeric');
 
-const KINDS = ['identity', 'formula', 'equation', 'expression'];
+const KINDS = ['identity', 'formula', 'definition', 'equation', 'expression'];
 const MEANINGS = ['correct', 'incorrect', 'unknown'];
 
 const SYSTEM = `Bạn kiểm tra công thức do học sinh, sinh viên viết tay trong ứng dụng ghi chú NoteCraft. Làm hai bước tách biệt.
@@ -20,11 +20,13 @@ Bước 1 – Đọc lại chữ viết tay (trường recognized):
 - recognitionChanges: mỗi thay đổi một dòng ngắn, ví dụ "b → 6 (trong ảnh là số 6)". Không đổi gì thì để mảng rỗng.
 
 Bước 2 – Đánh giá ý nghĩa của recognized:
-- kind: "identity" nếu là đẳng thức phải đúng với mọi giá trị của biến (hằng đẳng thức, biến đổi đại số hoặc lượng giác, kết quả rút gọn); "formula" nếu là công thức hoặc định luật đã biết (định lý Pythagore, công thức nghiệm, định luật Ohm…); "equation" nếu là phương trình cần giải hoặc định nghĩa riêng của bài; "expression" nếu không có dấu bằng.
-- meaning: "correct" nếu đúng; "incorrect" nếu sai (sai dấu, sai hệ số, sai số mũ, nhầm công thức, hai vế không bằng nhau…); "unknown" nếu không đủ thông tin để kết luận (phương trình chưa biết đề, biểu thức đơn lẻ, ký hiệu tự đặt).
+- kind: "identity" nếu là đẳng thức phải đúng với mọi giá trị của biến (hằng đẳng thức, biến đổi đại số hoặc lượng giác, kết quả rút gọn); "formula" nếu là công thức hoặc định luật đã biết (định lý Pythagore, công thức nghiệm, định luật Ohm…); "definition" nếu là định nghĩa hoặc đặt ký hiệu (X = [x_1, x_2]^T, đặt t = x^2, f(x) = 2x + 1); "equation" nếu là phương trình hoặc hệ cần giải; "expression" nếu không có dấu bằng.
+- meaning: "correct" nếu đúng; "incorrect" nếu sai (sai dấu, sai hệ số, sai số mũ, nhầm công thức, hai vế không bằng nhau…); "unknown" nếu không đủ thông tin để kết luận (phương trình chưa biết đề, biểu thức đơn lẻ).
+- Với "definition": "correct" nếu cách viết hợp lệ và hợp với quy ước thường dùng (định nghĩa không có đúng sai về nội dung); "incorrect" nếu viết sai quy ước hoặc mâu thuẫn với ngữ cảnh (ngoặc không khớp, chuyển vị đặt sai chỗ…).
 - Dùng ngữ cảnh (tiêu đề ghi chú) để biết môn học và quy ước ký hiệu. Không chắc thì chọn "unknown", không đoán.
 - issues: mỗi lỗi gồm part (đoạn LaTeX bị sai, chép nguyên văn từ recognized), problem (sai thế nào, một câu tiếng Việt), suggestion (nên viết thế nào). Khi meaning là "correct" hoặc "unknown" thì để issues rỗng.
 - correctFormula: LaTeX của công thức đúng khi meaning là "incorrect", các trường hợp khác để chuỗi rỗng.
+- note: luôn có, một đến hai câu tiếng Việt cho người dùng: công thức nói về điều gì và vì sao kết luận như vậy. Khi "unknown", nói rõ còn thiếu thông tin gì để kết luận.
 - Mọi LaTeX là chuỗi thô, không có dấu $, không có khối mã.`;
 
 const RESPONSE_SCHEMA = {
@@ -47,9 +49,18 @@ const RESPONSE_SCHEMA = {
       },
     },
     correctFormula: { type: 'STRING' },
+    note: { type: 'STRING' },
   },
-  required: ['recognized', 'recognitionChanges', 'kind', 'meaning', 'issues', 'correctFormula'],
-  propertyOrdering: ['recognized', 'recognitionChanges', 'kind', 'meaning', 'issues', 'correctFormula'],
+  required: ['recognized', 'recognitionChanges', 'kind', 'meaning', 'issues', 'correctFormula', 'note'],
+  propertyOrdering: [
+    'recognized',
+    'recognitionChanges',
+    'kind',
+    'meaning',
+    'issues',
+    'correctFormula',
+    'note',
+  ],
 };
 
 /** Bỏ $…$, khối mã và xuống dòng thừa mà model đôi khi vẫn thêm vào LaTeX. */
@@ -117,6 +128,7 @@ function parseReply(parts, latex) {
       .filter((i) => i.problem)
       .slice(0, 10),
     correctFormula: meaning === 'incorrect' ? cleanLatex(data.correctFormula).slice(0, 4000) : '',
+    note: text(data.note, 500),
   };
 }
 
@@ -143,6 +155,11 @@ function applyNumericCheck(result) {
       meaning: 'correct',
       issues: [],
       correctFormula: '',
+      // AI chưa kết luận thì lý do của AI ("thiếu thông tin") không còn đúng nữa.
+      note:
+        result.meaning === 'unknown'
+          ? 'Thay số cho thấy các vế luôn bằng nhau, nên đẳng thức này đúng.'
+          : result.note,
       numericCheck: { holds: true, detail },
     };
   }
@@ -153,6 +170,10 @@ function applyNumericCheck(result) {
   return {
     ...result,
     meaning: 'incorrect',
+    note:
+      result.meaning === 'incorrect'
+        ? result.note
+        : 'Thay số cho thấy các vế không bằng nhau, nên công thức này sai dù nhận xét của AI khác.',
     numericCheck: {
       holds: false,
       detail: `${at ? `Với ${at}: ` : ''}các vế ra ${values}, không bằng nhau.`,
@@ -176,6 +197,7 @@ async function checkFormula(gemini, body, meta = {}) {
       meaning: 'unknown',
       issues: [],
       correctFormula: '',
+      note: '',
     };
   } else {
     const reply = await gemini.generateContent(buildRequest(body), { timeoutMs: 60000 });

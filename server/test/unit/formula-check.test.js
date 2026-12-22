@@ -96,6 +96,7 @@ test('parseReply làm sạch LaTeX và bỏ giá trị lạ', () => {
         meaning: 'correct',
         issues: [{ part: 'x', problem: '', suggestion: '' }],
         correctFormula: 'y',
+        note: '  Hàm bậc hai.  ',
       }),
     },
   ];
@@ -106,7 +107,9 @@ test('parseReply làm sạch LaTeX và bỏ giá trị lạ', () => {
     meaning: 'correct',
     issues: [],
     correctFormula: '',
+    note: 'Hàm bậc hai.',
   });
+  assert.equal(parseReply([{ text: '{"recognized":"x"}' }], 'x').note, '', 'thiếu note thì để rỗng');
   assert.throws(
     () => parseReply([{ text: 'không phải JSON' }], 'x'),
     (err) => err.status === 502 && /JSON/.test(err.internalMessage),
@@ -121,6 +124,7 @@ const base = {
   meaning: 'correct',
   issues: [],
   correctFormula: '',
+  note: 'AI cho là đúng.',
 };
 
 test('Thay số thấy sai thì báo sai, kể cả khi AI nói đúng', () => {
@@ -128,6 +132,7 @@ test('Thay số thấy sai thì báo sai, kể cả khi AI nói đúng', () => {
   assert.equal(result.meaning, 'incorrect');
   assert.equal(result.numericCheck.holds, false);
   assert.match(result.numericCheck.detail, /^Với a = .*, b = .*: các vế ra .* và .*, không bằng nhau\.$/);
+  assert.match(result.note, /không bằng nhau/, 'lý do của AI mâu thuẫn với kết luận nên bị thay');
 });
 
 test('Thay số thấy đúng mà AI nói sai thì để "không rõ"', () => {
@@ -161,4 +166,36 @@ test('checkFormula ở chế độ thử không gọi Gemini', async () => {
   assert.equal(meta.model, 'mock');
   assert.equal(result.corrected, '1+1=2');
   assert.equal(result.meaning, 'correct');
+});
+
+test('Định nghĩa: nhận loại definition và không thay số', () => {
+  const parts = [
+    {
+      text: JSON.stringify({
+        recognized: 'X=[x_{1},x_{2},x_{3}]^{T}',
+        recognitionChanges: [],
+        kind: 'definition',
+        meaning: 'correct',
+        issues: [],
+        correctFormula: '',
+        note: 'Định nghĩa vectơ cột X gồm ba thành phần.',
+      }),
+    },
+  ];
+  const result = applyNumericCheck(parseReply(parts, 'X'));
+  assert.equal(result.kind, 'definition');
+  assert.equal(result.meaning, 'correct');
+  assert.equal(result.note, 'Định nghĩa vectơ cột X gồm ba thành phần.');
+  assert.equal(result.numericCheck, null);
+});
+
+test('Thay số thấy đúng khi AI chưa kết luận thì thay lý do', () => {
+  const result = applyNumericCheck({
+    ...base,
+    corrected: '\\sin^2 x+\\cos^2 x=1',
+    meaning: 'unknown',
+    note: 'Thiếu thông tin.',
+  });
+  assert.equal(result.meaning, 'correct');
+  assert.match(result.note, /luôn bằng nhau/);
 });

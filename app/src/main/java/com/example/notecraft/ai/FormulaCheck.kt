@@ -21,6 +21,7 @@ data class FormulaCheck(
     val correctFormula: String? = null,
     val numericHolds: Boolean? = null,
     val numericDetail: String? = null,
+    val note: String? = null,
 ) {
     data class Issue(val part: String, val problem: String, val suggestion: String)
 
@@ -28,6 +29,7 @@ data class FormulaCheck(
         get() = when (kind) {
             "identity" -> "Hằng đẳng thức"
             "formula" -> "Công thức"
+            "definition" -> "Định nghĩa"
             "equation" -> "Phương trình"
             else -> "Biểu thức"
         }
@@ -55,6 +57,7 @@ data class FormulaCheck(
                     ?.takeIf { it.isNotEmpty() && meaning == FormulaMeaning.INCORRECT },
                 numericHolds = response.numericCheck?.holds,
                 numericDetail = response.numericCheck?.detail?.trim()?.takeIf(String::isNotEmpty),
+                note = response.note?.trim()?.takeIf(String::isNotEmpty),
             )
         }
 

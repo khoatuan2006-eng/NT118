@@ -54,7 +54,8 @@ data class CheckRequest(
 )
 data class CheckImage(val mimeType: String, val data: String)
 
-/** corrected = LaTeX đúng với chữ người dùng đã viết; meaning = correct | incorrect | unknown. */
+/** corrected = LaTeX đúng với chữ người dùng đã viết; meaning = correct | incorrect | unknown;
+ *  kind = identity | formula | definition | equation | expression. */
 data class CheckResponse(
     val corrected: String?,
     val recognitionChanges: List<String?>? = null,
@@ -63,6 +64,7 @@ data class CheckResponse(
     val issues: List<FormulaIssue?>? = null,
     val correctFormula: String? = null,
     val numericCheck: NumericCheck? = null,
+    val note: String? = null,                         // một hai câu: công thức nói gì, vì sao kết luận vậy
 )
 data class FormulaIssue(val part: String?, val problem: String?, val suggestion: String?)
 data class NumericCheck(val holds: Boolean?, val detail: String?)
