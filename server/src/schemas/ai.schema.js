@@ -12,7 +12,23 @@ const history = z
 
 /** Schema cho body của từng API AI. Khóa trùng với tên route: /check, /chat, /summarize, /explain */
 const aiSchemas = {
-  check: z.strictObject({ latex: text(4000), uncertain: z.array(z.string().max(100)).max(60).default([]) }),
+  // App cũ chỉ gửi latex + uncertain. App mới gửi thêm marked (LaTeX có đánh dấu ⟦ký hiệu|xác suất⟧),
+  // ảnh mô hình đã nhận (PNG/JPEG base64, nhỏ) và ngữ cảnh (tiêu đề ghi chú).
+  check: z.strictObject({
+    latex: text(4000),
+    uncertain: z.array(z.string().max(100)).max(60).default([]),
+    marked: z.string().max(12000).trim().nullish(),
+    image: z
+      .strictObject({
+        mimeType: z.enum(['image/png', 'image/jpeg']),
+        data: z
+          .string()
+          .max(200_000)
+          .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+      })
+      .nullish(),
+    context: z.string().max(300).trim().nullish(),
+  }),
   chat: z.strictObject({
     message: text(4000),
     history,

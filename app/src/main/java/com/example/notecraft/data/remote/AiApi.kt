@@ -40,8 +40,33 @@ data class SummarizeResponse(val summary: String?)
 data class ExplainRequest(val latex: String, val context: String?)
 data class ExplainResponse(val explanation: String?)
 
-/** Kiểm tra chuỗi LaTeX do mô hình nhận dạng đọc ra; uncertain = các token mô hình không chắc. */
-data class CheckRequest(val latex: String, val uncertain: List<String>)
-data class CheckResponse(val corrected: String?)
+/**
+ * Kiểm tra công thức do mô hình nhận dạng đọc ra: Gemini đọc lại chữ viết (so với ảnh) rồi đánh giá ý nghĩa.
+ * uncertain = các token mô hình không chắc; marked = LaTeX có đánh dấu ⟦ký hiệu|xác suất⟧ tại đúng vị trí;
+ * image = ảnh mô hình đã nhận; context = tiêu đề ghi chú. Trường null không được gửi (Gson bỏ qua null).
+ */
+data class CheckRequest(
+    val latex: String,
+    val uncertain: List<String>,
+    val marked: String? = null,
+    val image: CheckImage? = null,
+    val context: String? = null,
+)
+data class CheckImage(val mimeType: String, val data: String)
+
+/** corrected = LaTeX đúng với chữ người dùng đã viết; meaning = correct | incorrect | unknown;
+ *  kind = identity | formula | definition | equation | expression. */
+data class CheckResponse(
+    val corrected: String?,
+    val recognitionChanges: List<String?>? = null,
+    val kind: String? = null,
+    val meaning: String? = null,
+    val issues: List<FormulaIssue?>? = null,
+    val correctFormula: String? = null,
+    val numericCheck: NumericCheck? = null,
+    val note: String? = null,                         // một hai câu: công thức nói gì, vì sao kết luận vậy
+)
+data class FormulaIssue(val part: String?, val problem: String?, val suggestion: String?)
+data class NumericCheck(val holds: Boolean?, val detail: String?)
 
 data class ErrorResponse(val error: String?, val code: String?)
