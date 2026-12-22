@@ -1,5 +1,8 @@
 package com.example.notecraft.ui.notes
 
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.material3.CircularProgressIndicator
 import com.example.notecraft.ui.components.NcIcons
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.tooling.preview.Preview
@@ -182,7 +185,24 @@ internal fun FolderFilterChip(label: String, color: Int?, selected: Boolean, onC
 }
 
 @Composable
-internal fun NotesEmptyState(searching: Boolean, folder: String?, onNew: () -> Unit) {
+internal fun NotesEmptyState(searching: Boolean, folder: String?, loading: Boolean = false, onNew: () -> Unit) {
+    // Vừa đăng nhập, ghi chú còn đang tải về: đừng báo "Tạo ghi chú đầu tiên".
+    if (loading && !searching) {
+        Column(
+            Modifier.fillMaxSize().padding(Spacing.xxl).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.lg, Alignment.CenterVertically),
+        ) {
+            CircularProgressIndicator()
+            Text(
+                "Đang tải ghi chú của bạn…",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        return
+    }
     EmptyState(
         icon = when {
             searching -> rememberSearchIcon()
@@ -214,3 +234,9 @@ internal fun NotesEmptyState(searching: Boolean, folder: String?, onNew: () -> U
 
 @Composable
 internal fun rememberSearchIcon() = androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Filled.Search)
+
+@Preview(name = "Đang tải ghi chú lần đầu", showBackground = true, widthDp = 412, heightDp = 480)
+@Composable
+private fun NotesFirstSyncPreview() = PreviewSurface(padding = 0.dp) {
+    NotesEmptyState(searching = false, folder = null, loading = true, onNew = {})
+}

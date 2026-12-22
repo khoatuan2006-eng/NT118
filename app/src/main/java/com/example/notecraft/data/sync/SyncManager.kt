@@ -10,10 +10,19 @@ import com.example.notecraft.data.remote.ServerClient
 import com.example.notecraft.data.remote.SyncRequest
 import com.example.notecraft.data.remote.SyncResponse
 import com.example.notecraft.reminder.ReminderScheduler
+import com.example.notecraft.util.NetworkStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,11 +38,18 @@ data class SyncState(
 )
 
 /**
+ * Lần đồng bộ đầu tiên của tài khoản trên máy này còn đang chạy (hoặc chờ tới lượt) và có thể xong được:
+ * lúc này danh sách trống chưa có nghĩa là chưa có ghi chú. Lỗi hoặc mất mạng thì không chờ nữa.
+ */
+internal fun isFirstSync(state: SyncState, pending: Boolean, online: Boolean) =
+    state.lastSyncAt == 0L && state.error == null && (state.running || (pending && online))
+
+/**
  * Đồng bộ qua POST /api/v1/sync: mỗi lượt gửi tối đa 100 dòng dirty (thư mục trước, ghi chú sau)
  * và nhận lại mọi thay đổi có server_seq > cursor. Lặp đến khi hết dòng dirty và hết trang.
  */
 class SyncManager(
-    context: Context,
+    private val context: Context,
     private val db: AppDatabase,
     private val auth: AuthRepository,
     private val client: ServerClient,
@@ -48,6 +64,18 @@ class SyncManager(
 
     private val _state = MutableStateFlow(SyncState(lastSyncAt = prefs.getLong("last_${auth.uid}", 0)))
     val state: StateFlow<SyncState> = _state
+
+    /** true khi đang tải ghi chú về máy lần đầu, xem [isFirstSync]. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val firstSync: Flow<Boolean> = auth.user.map { it?.uid }.distinctUntilChanged().flatMapLatest { uid ->
+        if (uid == null) flowOf(false)
+        else combine(
+            state,
+            SyncWorker.pending(context),
+            NetworkStatus.changes(context).onStart { emit(NetworkStatus.isOnline(context)) },
+            ::isFirstSync,
+        ).distinctUntilChanged()
+    }
 
     @Suppress("UNUSED_PARAMETER")
     suspend fun sync(full: Boolean = true) = mutex.withLock {

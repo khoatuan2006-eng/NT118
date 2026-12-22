@@ -150,6 +150,7 @@ fun NoteListScreen(
     val category by vm.category.collectAsStateWithLifecycle()
     val user by vm.user.collectAsStateWithLifecycle()
     val sync by vm.syncState.collectAsStateWithLifecycle()
+    val firstSync by vm.firstSync.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -422,9 +423,11 @@ fun NoteListScreen(
                     notes.isEmpty() && showingShared -> PullableEmpty {
                         NotesEmptyState(searching = true, folder = null, onNew = {})
                     }
+                    notes.isEmpty() && firstSync == null -> LoadingState("Đang tải ghi chú")
                     notes.isEmpty() -> NotesEmptyState(
                         searching = query.isNotBlank(),
                         folder = current?.name,
+                        loading = firstSync == true && category == null,
                         onNew = { onNewNote(newNoteFolder) },
                     )
                     // Cột tự thích ứng (tối thiểu 150dp): 2 cột trên điện thoại từ 360dp, 3–5 cột trên máy tính bảng/màn ngang.
