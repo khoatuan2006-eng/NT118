@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.notecraft.AppContainer
 import com.example.notecraft.data.local.NoteEntity
 import com.example.notecraft.data.local.SHARED_FILTER
+import com.example.notecraft.data.local.SpaceFolderLinkEntity
 import com.example.notecraft.util.Files
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -35,6 +37,18 @@ class NoteListViewModel(private val container: AppContainer) : ViewModel() {
     /** Thư mục kèm số ghi chú và màu. [category] đang chọn là id một thư mục. */
     val folders: StateFlow<List<com.example.notecraft.data.Folder>> = container.folders.folders
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Ánh xạ thư mục -> danh sách phòng nhóm đã liên kết (lọc bỏ thư mục đã xóa). */
+    val spaceLinksByFolder: StateFlow<Map<String, List<SpaceFolderLinkEntity>>> =
+        combine(
+            container.notes.userId.flatMapLatest { uid ->
+                if (uid.isEmpty()) flowOf(emptyList()) else container.spaces.observeFolderLinks(uid)
+            },
+            container.folders.folders,
+        ) { links, activeFolders ->
+            val validIds = activeFolders.map { it.id }.toSet()
+            links.filter { it.folderId in validIds }.groupBy { it.folderId }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val total: StateFlow<Int> = container.notes.userId.flatMapLatest { container.db.noteDao().countNotes(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
@@ -71,7 +85,14 @@ class NoteListViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         // Dọn thùng rác quá 30 ngày mỗi khi mở app hoặc đổi tài khoản (máy chủ cũng tự dọn phía nó).
-        viewModelScope.launch { container.notes.userId.collect { container.notes.purgeExpired() } }
+        viewModelScope.launch {
+            container.notes.userId.collect { uid ->
+                container.notes.purgeExpired()
+                if (uid.isNotEmpty()) {
+                    launch { runCatching { container.spaces.refreshFolderLinks() } }
+                }
+            }
+        }
     }
 
     fun setPinned(note: NoteEntity, pinned: Boolean) = viewModelScope.launch {

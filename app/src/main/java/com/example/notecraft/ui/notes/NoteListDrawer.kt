@@ -143,6 +143,8 @@ internal fun DrawerContent(
     onTrash: () -> Unit,
     onAccount: () -> Unit,
     onSpaces: () -> Unit = {},
+    spaceLinksByFolder: Map<String, List<com.example.notecraft.data.local.SpaceFolderLinkEntity>> = emptyMap(),
+    onOpenLinkedSpaces: (Folder, List<com.example.notecraft.data.local.SpaceFolderLinkEntity>) -> Unit = { _, _ -> },
 ) {
     var expanded by rememberSaveable { mutableStateOf(true) }
     val arrow by animateFloatAsState(if (expanded) 0f else -90f, label = "folders-arrow")
@@ -226,17 +228,55 @@ internal fun DrawerContent(
             Column {
                 if (folders.isEmpty()) {
                     Text(
-                        "Chưa có thư mục. Bấm + để tạo thư mục cho từng môn học.",
+                        "Chạm + để tạo thư mục cho dự án, môn học hoặc chủ đề.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
                     )
                 }
                 folders.forEach { folder ->
+                    val linkedSpaces = spaceLinksByFolder[folder.id].orEmpty()
                     NavigationDrawerItem(
                         label = { Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         icon = { FolderIcon(folder.color) },
-                        badge = { Text("${folder.count}", style = MaterialTheme.typography.labelMedium) },
+                        badge = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (linkedSpaces.isNotEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        onClick = { onOpenLinkedSpaces(folder, linkedSpaces) },
+                                    ) {
+                                        Row(
+                                            Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Icon(
+                                                rememberVectorPainter(NcIcons.People),
+                                                contentDescription = "Mở phòng liên kết",
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                            val badgeCount = if (linkedSpaces.size == 1 && linkedSpaces[0].memberCount > 0) {
+                                                linkedSpaces[0].memberCount
+                                            } else {
+                                                linkedSpaces.size
+                                            }
+                                            Text(
+                                                "$badgeCount",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            )
+                                        }
+                                    }
+                                }
+                                Text("${folder.count}", style = MaterialTheme.typography.labelMedium)
+                            }
+                        },
                         selected = selected == folder.id,
                         onClick = { onFolder(folder.id) },
                         colors = NavigationDrawerItemDefaults.colors(

@@ -134,12 +134,16 @@ fun NoteListScreen(
     onAccount: () -> Unit,
     onChat: () -> Unit,
     onSpaces: () -> Unit = {},
+    onOpenSpace: (String) -> Unit = {},
+    pendingFolderId: String? = null,
+    onFolderConsumed: () -> Unit = {},
 ) {
     val container = appContainer()
     val vm: NoteListViewModel = viewModel(factory = viewModelFactory { initializer { NoteListViewModel(container) } })
     val loadedNotes by vm.notes.collectAsStateWithLifecycle()
     val notes = loadedNotes.orEmpty()
     val folders by vm.folders.collectAsStateWithLifecycle()
+    val spaceLinksByFolder by vm.spaceLinksByFolder.collectAsStateWithLifecycle()
     val total by vm.total.collectAsStateWithLifecycle()
     val sharedCount by vm.sharedCount.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
@@ -162,6 +166,24 @@ fun NoteListScreen(
     )
     var creatingFolder by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf<NoteEntity?>(null) }
+    var choosingSpaces by remember {
+        mutableStateOf<Pair<String, List<com.example.notecraft.data.local.SpaceFolderLinkEntity>>?>(null)
+    }
+
+    fun openLinkedSpaces(folderName: String, links: List<com.example.notecraft.data.local.SpaceFolderLinkEntity>) {
+        if (links.size == 1) onOpenSpace(links[0].spaceId)
+        else if (links.size > 1) choosingSpaces = folderName to links
+    }
+
+    LaunchedEffect(pendingFolderId) {
+        if (!pendingFolderId.isNullOrBlank()) {
+            showTrash = false
+            showFolders = false
+            vm.query.value = ""
+            vm.category.value = pendingFolderId
+            onFolderConsumed()
+        }
+    }
 
     if (showAsk) com.example.notecraft.ui.agent.AgentAskSheet(askVm, onClose = { showAsk = false }, onOpenNote = onOpenNote)
     androidx.compose.runtime.LaunchedEffect(askVm.message) {
@@ -197,6 +219,8 @@ fun NoteListScreen(
             onCreate = { name, color -> folderError(vm.createFolder(name, color)) },
             onEdit = { folder, name, color -> folderError(vm.editFolder(folder.id, name, color)) },
             onDelete = { vm.deleteFolder(it) },
+            spaceLinksByFolder = spaceLinksByFolder,
+            onOpenLinkedSpaces = { folder, links -> openLinkedSpaces(folder.name, links) },
         )
         return
     }
@@ -229,6 +253,8 @@ fun NoteListScreen(
                     onManage = { closeThen { showFolders = true } },
                     onTrash = { closeThen { showTrash = true } },
                     onAccount = { closeThen(onAccount) },
+                    spaceLinksByFolder = spaceLinksByFolder,
+                    onOpenLinkedSpaces = { folder, links -> closeThen { openLinkedSpaces(folder.name, links) } },
                 )
             }
         },
@@ -328,6 +354,7 @@ fun NoteListScreen(
             snackbarHost = { SnackbarHost(snackbar) },
         ) { padding ->
             Column(Modifier.padding(padding).fillMaxSize()) {
+                com.example.notecraft.ui.WorkspaceTabs(false, onSpaces)
                 SearchField(query, onChange = { vm.query.value = it })
 
                 LazyRow(
@@ -335,16 +362,29 @@ fun NoteListScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    item(key = "spaces-entry") {
+                    if (folders.isNotEmpty()) {
+                        item(key = "all-folders") {
+                            FolderFilterChip("Tất cả", null, selected = category == null) { vm.category.value = null }
+                        }
+                        items(folders, key = { it.id }) { folder ->
+                            FolderFilterChip(folder.name, folder.color, selected = category == folder.id) {
+                                vm.category.value = if (category == folder.id) null else folder.id
+                            }
+                        }
+                    }
+                }
+
+                // Khi đang xem một thư mục có liên kết phòng: chạm tên phòng để mở thẳng phòng học đó.
+                val currentSpaceLinks = current?.let { spaceLinksByFolder[it.id] }.orEmpty()
+                if (current != null && currentSpaceLinks.isNotEmpty()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         androidx.compose.material3.AssistChip(
-                            onClick = onSpaces,
-                            shape = MaterialTheme.shapes.small,
-                            colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                leadingIconContentColor = MaterialTheme.colorScheme.primary,
-                            ),
-                            border = null,
+                            onClick = { openLinkedSpaces(current.name, currentSpaceLinks) },
                             leadingIcon = {
                                 Icon(
                                     rememberVectorPainter(NcIcons.People),
@@ -354,29 +394,18 @@ fun NoteListScreen(
                             },
                             label = {
                                 Text(
-                                    "Phòng nhóm",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
+                                    if (currentSpaceLinks.size == 1) {
+                                        val s = currentSpaceLinks[0]
+                                        "Phòng: ${s.spaceName.ifBlank { "Mở phòng" }}" +
+                                            if (s.memberCount > 0) " · ${s.memberCount} thành viên" else ""
+                                    } else {
+                                        "Đã liên kết ${currentSpaceLinks.size} phòng · Chạm để chọn"
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             },
                         )
-                    }
-                    if (folders.isNotEmpty()) {
-                        item(key = "spaces-divider") {
-                            Box(
-                                Modifier
-                                    .size(width = 1.dp, height = 22.dp)
-                                    .background(MaterialTheme.colorScheme.outlineVariant),
-                            )
-                        }
-                        item(key = "all-folders") {
-                            FolderFilterChip("Tất cả", null, selected = category == null) { vm.category.value = null }
-                        }
-                        items(folders, key = { it.id }) { folder ->
-                            FolderFilterChip(folder.name, folder.color, selected = category == folder.id) {
-                                vm.category.value = if (category == folder.id) null else folder.id
-                            }
-                        }
                     }
                 }
 
@@ -451,6 +480,17 @@ fun NoteListScreen(
             onDismiss = { moving = null },
             onPick = { folder -> moving = null; vm.moveNote(note, folder) },
             onCreate = { name, color -> vm.createFolder(name, color) },
+        )
+    }
+    choosingSpaces?.let { (folderName, links) ->
+        com.example.notecraft.ui.spaces.SpaceChooserDialog(
+            folderName = folderName,
+            links = links,
+            onDismiss = { choosingSpaces = null },
+            onPick = { sid ->
+                choosingSpaces = null
+                onOpenSpace(sid)
+            },
         )
     }
 }

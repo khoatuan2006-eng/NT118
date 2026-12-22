@@ -42,17 +42,19 @@ import com.example.notecraft.data.remote.SessionSummary
 import com.example.notecraft.data.remote.SpaceSummary
 import com.example.notecraft.ui.appContainer
 import com.example.notecraft.ui.theme.Spacing
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** Liên kết ghi chú với buổi, không tự mở quyền chia sẻ. */
+/** Liên kết ghi chú với buổi, không tự mở quyền chia sẻ. Ưu tiên phòng gắn với thư mục hiện tại. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SendToSessionSheet(
     noteTitle: String,
+    noteFolderId: String? = null,
     linked: List<com.example.notecraft.data.remote.NotebookLink>,
     sourceNoteId: String?,
     onDismiss: () -> Unit,
-    onSent: (sessionTitle: String) -> Unit,
+    onSent: (sessionId: String, sessionTitle: String) -> Unit,
 ) {
     val container = appContainer()
     val repo = container.spaces
@@ -66,6 +68,7 @@ fun SendToSessionSheet(
     val lastSessionKey = "last_session_$uid"
 
     var spaces by remember { mutableStateOf<List<SpaceSummary>>(emptyList()) }
+    var folderMatchedSpaceIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedSpaceId by remember { mutableStateOf<String?>(null) }
     var sessions by remember { mutableStateOf<List<SessionSummary>>(emptyList()) }
     var selectedSessionId by remember { mutableStateOf<String?>(null) }
@@ -85,17 +88,34 @@ fun SendToSessionSheet(
             .putString(lastSpaceKey, target.spaceId)
             .putString(lastSessionKey, target.id)
             .apply()
-        onSent(target.title)
+        onSent(target.id, target.title)
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(noteFolderId) {
         loadingSpaces = true
         error = null
         try {
-            val loaded = repo.listSpaces().filter { !it.isArchived && !it.isLocked }
+            val localMatches = if (!noteFolderId.isNullOrBlank() && uid.isNotEmpty()) {
+                runCatching {
+                    repo.observeFolderLinks(uid).first()
+                        .filter { it.folderId == noteFolderId }
+                        .map { it.spaceId }
+                        .toSet()
+                }.getOrDefault(emptySet())
+            } else {
+                emptySet()
+            }
+            val rawLoaded = repo.listSpaces().filter { !it.isArchived && !it.isLocked }
+            val matchedIds = localMatches + rawLoaded
+                .filter { !noteFolderId.isNullOrBlank() && it.linkedFolderId == noteFolderId }
+                .map { it.id }
+            folderMatchedSpaceIds = matchedIds
+            val loaded = rawLoaded.sortedByDescending { it.id in matchedIds }
             spaces = loaded
             val rememberedSpace = prefs.getString(lastSpaceKey, null)
-            selectedSpaceId = loaded.firstOrNull { it.id == rememberedSpace }?.id ?: loaded.firstOrNull()?.id
+            selectedSpaceId = loaded.firstOrNull { it.id in matchedIds }?.id
+                ?: loaded.firstOrNull { it.id == rememberedSpace }?.id
+                ?: loaded.firstOrNull()?.id
         } catch (e: Exception) {
             error = friendlyError(e)
         } finally {
@@ -182,6 +202,7 @@ fun SendToSessionSheet(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         spaces.forEach { space ->
                             val selected = selectedSpaceId == space.id
+                            val isFolderMatch = space.id in folderMatchedSpaceIds
                             OutlinedCard(
                                 onClick = { if (!sending && !creatingSession) selectedSpaceId = space.id },
                                 enabled = !sending && !creatingSession,
@@ -200,6 +221,13 @@ fun SendToSessionSheet(
                                         maxLines = 2,
                                         modifier = Modifier.weight(1f),
                                     )
+                                    if (isFolderMatch) {
+                                        StatusPill(
+                                            text = "Cùng thư mục",
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                    }
                                 }
                             }
                         }

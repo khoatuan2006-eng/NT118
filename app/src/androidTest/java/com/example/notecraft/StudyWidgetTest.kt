@@ -39,7 +39,7 @@ class StudyWidgetTest {
         }
     }
 
-    /** Một trang mỗi lịch ôn; chỉ banner nhiều trang mới hiện nút ‹ › và chấm trang. */
+    /** Một trang mỗi lịch nhắc; chỉ banner nhiều trang mới hiện nút ‹ › và chấm trang. */
     @Test fun carouselPagesAndButtons() {
         val now = 1_766_000_000_000L
         val items = listOf(
@@ -47,9 +47,9 @@ class StudyWidgetTest {
             StudyItem("a", "Đạo hàm", now + 3_600_000L, upcoming = 2),
             StudyItem("c", "Lượng giác", null, upcoming = 2),
         )
-        assertEquals("Ôn tập · 1 đến giờ", StudyWidget.headerLabel(items, now))
-        assertEquals("Ôn tập · 2 lịch ôn", StudyWidget.headerLabel(items.drop(1), now))
-        assertEquals("Ôn tập", StudyWidget.headerLabel(emptyList(), now))
+        assertEquals("Nhắc nhở · 1 đến giờ", StudyWidget.headerLabel(items, now))
+        assertEquals("Nhắc nhở · 2 lịch", StudyWidget.headerLabel(items.drop(1), now))
+        assertEquals("Nhắc nhở", StudyWidget.headerLabel(emptyList(), now))
         assertEquals("○ ● ○", StudyWidget.dots(1, 3))
         assertEquals("3/8", StudyWidget.dots(2, 8))
         instrumentation.runOnMainSync {

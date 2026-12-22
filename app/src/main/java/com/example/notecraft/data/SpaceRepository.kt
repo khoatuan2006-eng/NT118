@@ -3,7 +3,13 @@ package com.example.notecraft.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.room.withTransaction
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.example.notecraft.data.auth.AuthRepository
+import com.example.notecraft.data.local.AppDatabase
+import com.example.notecraft.data.local.SessionComparisonEntity
+import com.example.notecraft.data.local.SpaceFolderLinkEntity
 import com.example.notecraft.data.remote.AiException
 import com.example.notecraft.data.remote.CreateCommentRequest
 import com.example.notecraft.data.remote.NotebookRequest
@@ -17,6 +23,7 @@ import com.example.notecraft.data.remote.ServerClient
 import com.example.notecraft.data.remote.SessionDetailResponse
 import com.example.notecraft.data.remote.SessionSummary
 import com.example.notecraft.data.remote.SpaceDetailResponse
+import com.example.notecraft.data.remote.SpaceFolderRequest
 import com.example.notecraft.data.remote.SpaceSessionDto
 import com.example.notecraft.data.remote.SpaceSummary
 import com.example.notecraft.data.remote.UpdateMasterRequest
@@ -44,21 +51,172 @@ import java.io.File
  * Các thao tác này cần mạng. Riêng Fork sẽ gọi sync() ngay để bài vừa chép về xuất hiện trong Room.
  */
 class SpaceRepository(
+    private val db: AppDatabase,
     private val auth: AuthRepository,
     private val client: ServerClient,
     private val sync: SyncManager,
     private val sessionCacheDir: File,
 ) {
     private val gson = com.google.gson.Gson()
+    private val localDao = db.spaceLocalDao()
+    private val cacheLock = Mutex()
+    private var cacheEpoch = 0L
     val isSignedIn get() = auth.uid.isNotEmpty()
     val currentUid get() = auth.uid
 
+    fun observeFolderLinks(uid: String) = localDao.observeFolderLinks(uid)
+
+    fun observeFolderLinkForSpace(uid: String, spaceId: String) = localDao.observeFolderLinkForSpace(uid, spaceId)
+
+    /** Lấy thư mục cá nhân đang liên kết với phòng (tự bỏ ánh xạ cũ nếu thư mục đã bị xóa). */
+    suspend fun resolveLinkedFolderId(spaceId: String, remoteHint: String? = null): String? {
+        val uid = auth.uid
+        if (uid.isEmpty()) return null
+        val candidate = remoteHint ?: localDao.getFolderLink(uid, spaceId)?.folderId ?: return null
+        val folder = db.folderDao().get(uid, candidate)
+        if (folder == null || folder.isDeleted) {
+            localDao.deleteFolderLink(uid, spaceId)
+            return null
+        }
+        return folder.id
+    }
+
+    suspend fun refreshFolderLinks() {
+        val uid = auth.uid
+        if (uid.isEmpty()) return
+        val remote = client.connect(uid).data { api, token -> api.spaceFolderLinks(token).links }
+        db.withTransaction {
+            localDao.clearSyncedFolderLinks(uid)
+            val valid = remote.mapNotNull { link ->
+                val fid = link.folderId ?: return@mapNotNull null
+                SpaceFolderLinkEntity(
+                    userId = uid,
+                    spaceId = link.spaceId,
+                    spaceName = link.spaceName.orEmpty(),
+                    memberCount = link.memberCount,
+                    folderId = fid,
+                    pendingSync = false,
+                    updatedAt = link.updatedAt ?: System.currentTimeMillis(),
+                )
+            }
+            if (valid.isNotEmpty()) localDao.upsertFolderLinks(valid)
+        }
+    }
+
+    /**
+     * Liên kết (hoặc bỏ liên kết khi [folderId] == null) một thư mục cá nhân với phòng.
+     * Luôn đồng bộ trước khi gắn để thư mục vừa tạo offline có mặt trên PostgreSQL.
+     */
+    suspend fun setSpaceFolder(
+        spaceId: String,
+        spaceName: String,
+        memberCount: Int,
+        folderId: String?,
+    ) {
+        requireAccount()
+        val uid = auth.uid
+        if (folderId != null) {
+            val localFolder = db.folderDao().get(uid, folderId)
+            if (localFolder == null || localFolder.isDeleted) {
+                throw AiException("Thư mục không còn tồn tại.")
+            }
+            sync.sync()
+        }
+        client.connect(uid).data { api, token ->
+            api.setSpaceFolder(token, spaceId, SpaceFolderRequest(folderId))
+        }
+        if (folderId == null) {
+            localDao.deleteFolderLink(uid, spaceId)
+        } else {
+            localDao.upsertFolderLink(
+                SpaceFolderLinkEntity(
+                    userId = uid,
+                    spaceId = spaceId,
+                    spaceName = spaceName,
+                    memberCount = memberCount,
+                    folderId = folderId,
+                    pendingSync = false,
+                ),
+            )
+        }
+    }
+
+    suspend fun getCachedComparison(
+        sessionId: String,
+        noteId: String,
+        noteHash: String,
+        masterHash: String,
+    ): SessionComparisonEntity? {
+        val uid = auth.uid
+        if (uid.isEmpty()) return null
+        val entry = localDao.getComparison(uid, sessionId, noteId) ?: return null
+        return entry.takeIf { it.noteHash == noteHash && it.masterHash == masterHash }
+    }
+
+    suspend fun hasStaleComparison(
+        sessionId: String,
+        noteId: String,
+        noteHash: String,
+        masterHash: String,
+    ): Boolean {
+        val uid = auth.uid
+        if (uid.isEmpty()) return false
+        val entry = localDao.getComparison(uid, sessionId, noteId) ?: return false
+        return entry.noteHash != noteHash || entry.masterHash != masterHash
+    }
+
+    suspend fun saveComparison(
+        owner: String,
+        sessionId: String,
+        noteId: String,
+        noteVersion: Long,
+        noteHash: String,
+        masterVersion: Int,
+        masterHash: String,
+        matchesJson: String,
+    ) {
+        val uid = owner
+        cacheLock.withLock {
+            if (uid.isEmpty() || uid != auth.uid || !sessionCacheFile(uid, sessionId).isFile) return
+            localDao.upsertComparison(
+                SessionComparisonEntity(
+                    userId = uid,
+                    sessionId = sessionId,
+                    noteId = noteId,
+                    noteVersion = noteVersion,
+                    noteHash = noteHash,
+                    masterVersion = masterVersion,
+                    masterHash = masterHash,
+                    matchesJson = matchesJson,
+                ),
+            )
+        }
+    }
+
     suspend fun listSpaces(): List<SpaceSummary> {
         requireAccount()
-        val raw = client.connect().data { api, token -> api.spaces(token) }
+        val uid = auth.uid
+        val raw = client.connect(uid).data { api, token -> api.spaces(token) }
         @Suppress("SENSELESS_COMPARISON")
         if (raw == null || raw.spaces == null) throw AiException("Dữ liệu danh sách phòng không hợp lệ.")
-        return raw.spaces.map(::validateSpace).distinctBy { it.id }
+        val spaces = raw.spaces.map(::validateSpace).distinctBy { it.id }
+        db.withTransaction {
+            localDao.clearSyncedFolderLinks(uid)
+            val links = spaces.mapNotNull { s ->
+                val fid = s.linkedFolderId?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                SpaceFolderLinkEntity(
+                    userId = uid,
+                    spaceId = s.id,
+                    spaceName = s.name,
+                    memberCount = s.memberCount,
+                    folderId = fid,
+                    pendingSync = false,
+                    updatedAt = s.updatedAt ?: System.currentTimeMillis(),
+                )
+            }
+            if (links.isNotEmpty()) localDao.upsertFolderLinks(links)
+        }
+        return spaces
     }
 
     suspend fun createSpace(name: String, description: String = ""): SpaceSummary {
@@ -83,8 +241,33 @@ class SpaceRepository(
 
     suspend fun getSpace(spaceId: String): SpaceDetailResponse {
         requireAccount()
-        val detail = client.connect().data { api, token -> api.spaceDetail(token, spaceId) }
-        return validateSpaceDetail(detail)
+        val uid = auth.uid
+        val detail = try {
+            client.connect(uid).data { api, token -> api.spaceDetail(token, spaceId) }
+        } catch (e: Exception) {
+            val http = (e as? HttpException) ?: (e.cause as? HttpException)
+            if (http != null && (http.code() == 403 || http.code() == 404)) {
+                clearSpaceCache(uid, spaceId)
+            }
+            throw e
+        }
+        val validated = validateSpaceDetail(detail)
+        val fid = validated.space.linkedFolderId?.takeIf(String::isNotBlank)
+        if (fid == null) {
+            localDao.deleteFolderLink(uid, spaceId)
+        } else {
+            localDao.upsertFolderLink(
+                SpaceFolderLinkEntity(
+                    userId = uid,
+                    spaceId = spaceId,
+                    spaceName = validated.space.name,
+                    memberCount = validated.members.size,
+                    folderId = fid,
+                    pendingSync = false,
+                ),
+            )
+        }
+        return validated
     }
 
     suspend fun updateSpace(spaceId: String, name: String? = null, description: String? = null, isArchived: Boolean? = null): SpaceSummary {
@@ -96,16 +279,35 @@ class SpaceRepository(
 
     suspend fun removeMember(spaceId: String, userUid: String = "me") {
         requireAccount()
-        client.connect().data { api, token ->
+        val uid = auth.uid
+        client.connect(uid).data { api, token ->
             val res = api.removeSpaceMember(token, spaceId, userUid)
             if (!res.isSuccessful && res.code() != 404) throw HttpException(res)
+        }
+        if (userUid == "me" || userUid == uid) {
+            clearSpaceCache(uid, spaceId)
+        }
+    }
+
+    private suspend fun clearSpaceCache(uid: String, spaceId: String) = withContext(Dispatchers.IO) {
+        cacheLock.withLock {
+            cacheEpoch++
+            val dir = sessionCacheFile(uid, "index").parentFile
+            val retained = purgeSpaceSnapshots(dir, spaceId, gson)
+            // Room v6 stores session IDs only. Discard orphaned results if Android evicted a snapshot.
+            db.withTransaction {
+                localDao.deleteFolderLink(uid, spaceId)
+                for (id in localDao.comparisonSessionIds(uid)) {
+                    if (id !in retained) localDao.deleteComparisonsForSession(uid, id)
+                }
+            }
         }
     }
 
     suspend fun createSession(spaceId: String, title: String): SessionSummary {
         requireAccount()
         val clean = title.trim()
-        if (clean.isEmpty()) throw AiException("Nhập tên buổi học hoặc cuộc họp.")
+        if (clean.isEmpty()) throw AiException("Nhập tên buổi.")
         return client.connect().data { api, token ->
             api.createSession(token, spaceId, CreateSessionRequest(clean))
         }
@@ -113,12 +315,28 @@ class SpaceRepository(
 
     suspend fun getSession(sessionId: String): SessionDetailResponse {
         requireAccount()
-        val detail = client.connect().data { api, token -> api.sessionDetail(token, sessionId) }
+        val uid = auth.uid
+        val epoch = cacheLock.withLock { cacheEpoch }
+        val detail = try {
+            client.connect(uid).data { api, token -> api.sessionDetail(token, sessionId) }
+        } catch (e: Exception) {
+            val http = (e as? HttpException) ?: (e.cause as? HttpException)
+            if (http != null && (http.code() == 403 || http.code() == 404)) {
+                cacheLock.withLock {
+                    cacheEpoch++
+                    localDao.deleteComparisonsForSession(uid, sessionId)
+                    withContext(Dispatchers.IO) { sessionCacheFile(uid, sessionId).delete() }
+                }
+            }
+            throw e
+        }
         withContext(Dispatchers.IO) {
-            runCatching {
-                val file = sessionCacheFile(sessionId)
-                file.parentFile?.mkdirs()
-                file.writeText(gson.toJson(detail))
+            cacheLock.withLock {
+                if (epoch == cacheEpoch && uid == auth.uid) runCatching {
+                    val file = sessionCacheFile(uid, sessionId)
+                    file.parentFile?.mkdirs()
+                    file.writeText(gson.toJson(detail))
+                }
             }
         }
         return detail
@@ -127,12 +345,12 @@ class SpaceRepository(
     /** Bản tải gần nhất của buổi (chỉ của tài khoản hiện tại), để màn hình vẫn xem được khi mất mạng. */
     suspend fun cachedSession(sessionId: String): SessionDetailResponse? = withContext(Dispatchers.IO) {
         if (auth.uid.isEmpty()) return@withContext null
-        runCatching { gson.fromJson(sessionCacheFile(sessionId).readText(), SessionDetailResponse::class.java) }.getOrNull()
+        runCatching { gson.fromJson(sessionCacheFile(auth.uid, sessionId).readText(), SessionDetailResponse::class.java) }.getOrNull()
     }
 
-    private fun sessionCacheFile(sessionId: String): File {
+    private fun sessionCacheFile(uid: String, sessionId: String): File {
         val safe = sessionId.filter { it.isLetterOrDigit() || it == '-' }
-        return File(File(sessionCacheDir, auth.uid.filter { it.isLetterOrDigit() || it == '-' || it == '_' }), "$safe.json")
+        return File(File(sessionCacheDir, uid.filter { it.isLetterOrDigit() || it == '-' || it == '_' }), "$safe.json")
     }
 
     suspend fun updateMaster(sessionId: String, masterMarkdown: String, review: List<com.example.notecraft.data.remote.SessionIdea>? = null, readIds: List<String>? = null, readVersions: Map<String, String>? = null): SpaceSessionDto {
@@ -342,4 +560,18 @@ class SpaceRepository(
     private fun requireAccount() {
         if (auth.uid.isEmpty()) throw AiException("Hãy đăng nhập để dùng Phòng nhóm.")
     }
+}
+
+
+internal fun purgeSpaceSnapshots(dir: File?, spaceId: String, gson: com.google.gson.Gson): Set<String> {
+    val snapshots = dir?.listFiles { file -> file.extension == "json" }.orEmpty()
+    val retained = mutableSetOf<String>()
+    for (file in snapshots) {
+        val room = runCatching {
+            gson.fromJson(file.readText(), SessionDetailResponse::class.java).session.spaceId
+        }.getOrNull()
+        if (room.isNullOrBlank() || room == spaceId) file.delete()
+        else retained.add(file.nameWithoutExtension)
+    }
+    return retained
 }

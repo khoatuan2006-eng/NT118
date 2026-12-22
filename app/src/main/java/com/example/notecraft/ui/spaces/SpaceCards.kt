@@ -78,79 +78,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun ActiveSessionHeroCard(
+internal fun SpaceCard(
     space: SpaceSummary,
-    session: OpenSession,
-    onContinue: () -> Unit,
+    linkedFolderName: String? = null,
+    onOpenSession: (String) -> Unit,
+    onClick: () -> Unit,
+    onCopyCode: () -> Unit,
 ) {
-    val accent = spaceAccentColor(space.id)
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.35f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onContinue),
-    ) {
-        Column(
-            Modifier.padding(Spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(accent),
-                )
-                Text(
-                    space.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                StatusPill(
-                    text = "Đang mở",
-                    containerColor = Color(0xFF16A34A).copy(alpha = 0.14f),
-                    contentColor = Color(0xFF15803D),
-                )
-            }
-            Text(
-                session.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    "${space.memberCount} thành viên trong phòng",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Button(
-                onClick = onContinue,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Tiếp tục ghi bài", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun SpaceCard(space: SpaceSummary, onClick: () -> Unit, onCopyCode: () -> Unit) {
     val openCount = space.openSessions.orEmpty().size
     Card(
         shape = MaterialTheme.shapes.medium,
@@ -214,14 +148,25 @@ internal fun SpaceCard(space: SpaceSummary, onClick: () -> Unit, onCopyCode: () 
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    if (openCount > 0) {
-                        StatusPill(
-                            text = "$openCount buổi đang mở",
-                            containerColor = Color(0xFF16A34A).copy(alpha = 0.14f),
-                            contentColor = Color(0xFF15803D),
-                        )
-                    } else {
-                        Spacer(Modifier.width(1.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f, fill = false),
+                    ) {
+                        if (openCount > 0) {
+                            StatusPill(
+                                text = "$openCount buổi đang mở",
+                                containerColor = Color(0xFF16A34A).copy(alpha = 0.14f),
+                                contentColor = Color(0xFF15803D),
+                            )
+                        }
+                        if (!linkedFolderName.isNullOrBlank()) {
+                            StatusPill(
+                                text = "📁 $linkedFolderName",
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
                     }
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -235,6 +180,19 @@ internal fun SpaceCard(space: SpaceSummary, onClick: () -> Unit, onCopyCode: () 
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
+                }
+            }
+        }
+        space.openSessions?.firstOrNull()?.let { session ->
+            FilledTonalButton(
+                onClick = { onOpenSession(session.id) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
+            ) {
+                Text("Vào buổi · " + session.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (openCount > 1) {
+                TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+                    Text("Xem cả $openCount buổi đang mở")
                 }
             }
         }
@@ -262,7 +220,7 @@ internal fun FirstTimeSpaceGuideCard(onDismiss: () -> Unit) {
                 Box(Modifier.weight(1f)) {
                     IconLabel(
                         com.example.notecraft.ui.components.NcIcons.Info,
-                        "Học & họp nhóm trong 3 bước",
+                        "Dùng ghi chú trong phòng",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
@@ -275,9 +233,9 @@ internal fun FirstTimeSpaceGuideCard(onDismiss: () -> Unit) {
                 }
             }
             Text(
-                "1. Vào buổi đang mở và ghi bài như trong sổ cá nhân (mặc định Riêng tư).\n" +
-                    "2. Muốn góp ý thì đổi sang Chỉ góp tổng hợp hoặc Chia sẻ phòng.\n" +
-                    "3. Cuối buổi mở tab Tổng hợp, bấm \"Tôi đã bỏ sót gì?\" để bù phần thiếu.",
+                "1. Tạo hoặc chọn ghi chú riêng cho buổi.\n" +
+                    "2. Chọn góp vào bản chung hoặc chia sẻ với phòng nếu muốn.\n" +
+                    "3. Mở Bản chung → Đối chiếu với tôi để xem những ý còn thiếu.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )

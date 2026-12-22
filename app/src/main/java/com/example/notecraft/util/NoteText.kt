@@ -103,10 +103,10 @@ object NoteText {
 
     /**
      * Mốc ôn tập dạng dễ đọc cho widget: "Hôm nay · 20:00", "Ngày mai · 08:30",
-     * "Thứ 6 · 20:00" (trong tuần tới), "25/12 · 20:00", hoặc "Đến giờ ôn" nếu đã tới giờ.
+     * "Thứ 6 · 20:00" (trong tuần tới), "25/12 · 20:00", hoặc "Đến giờ nhắc" nếu đã tới giờ.
      */
     fun reviewLabel(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
-        if (at <= now) return "Đến giờ ôn"
+        if (at <= now) return "Đến giờ nhắc"
         val time = Instant.ofEpochMilli(at).atZone(zone)
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val days = java.time.temporal.ChronoUnit.DAYS.between(today, time.toLocalDate())

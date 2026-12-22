@@ -123,6 +123,7 @@ internal fun SessionTopBar(
     offline: Boolean,
     loading: Boolean,
     onBack: () -> Unit,
+    onHome: () -> Unit,
     onOpenAgent: () -> Unit,
     onRefresh: () -> Unit,
     onRequestClose: () -> Unit,
@@ -139,7 +140,7 @@ internal fun SessionTopBar(
         title = {
             Column {
                 Text(
-                    current?.session?.title ?: "Buổi học / họp",
+                    current?.session?.title ?: "Buổi",
                     style = MaterialTheme.typography.titleLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -156,6 +157,7 @@ internal fun SessionTopBar(
             }
         },
         actions = {
+            TextButton(onClick = onHome) { Text("Về sổ") }
             // Chỉ chủ phòng gọi Thư ký (máy chủ cũng chặn): thành viên xem bản đã công bố.
             if (current != null && isHost && spaceWritable && current.posts.isNotEmpty() && !offline) {
                 AssistantButton(
@@ -201,7 +203,7 @@ internal fun SessionTabs(current: SessionDetailResponse, tab: Int, onSelect: (In
         else -> null
     }
     androidx.compose.material3.PrimaryTabRow(selectedTabIndex = tab) {
-        listOf("Ghi chú", "Mọi người", "Tổng hợp")
+        listOf("Ghi chú", "Thành viên", "Bản chung")
             .forEachIndexed { index, label ->
                 androidx.compose.material3.Tab(
                     selected = tab == index,

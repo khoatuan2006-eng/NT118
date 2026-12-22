@@ -83,6 +83,23 @@ function spacesRoutes({ db, tokens } = {}) {
     res.status(204).end();
   });
 
+  router.get('/space-folder-links', guard, async (req, res) => {
+    res.json(await spaces.listSpaceFolderLinks(db, req.uid));
+  });
+
+  router.put(
+    '/spaces/:spaceId/folder',
+    guard,
+    spaceId,
+    json,
+    validate(schemas.spaceFolderBody),
+    async (req, res) => {
+      res.json(
+        await tx((c) => spaces.setSpaceFolderLink(c, req.uid, req.valid.params.spaceId, req.valid.body)),
+      );
+    },
+  );
+
   // ----- Buổi học / Cuộc họp -----
   router.post(
     '/spaces/:spaceId/sessions',

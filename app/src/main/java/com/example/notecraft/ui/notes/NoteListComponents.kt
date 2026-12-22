@@ -137,7 +137,7 @@ internal fun SearchField(query: String, onChange: (String) -> Unit) {
     TextField(
         value = query,
         onValueChange = onChange,
-        placeholder = { Text("Tìm ghi chú, công thức…", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        placeholder = { Text("Tìm trong ghi chú…", color = MaterialTheme.colorScheme.onSurfaceVariant) },
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         trailingIcon = {
             if (query.isNotEmpty()) {
@@ -192,12 +192,12 @@ internal fun NotesEmptyState(searching: Boolean, folder: String?, onNew: () -> U
         title = when {
             searching -> "Không tìm thấy ghi chú phù hợp"
             folder != null -> "Thư mục \"$folder\" đang trống"
-            else -> "Bắt đầu ghi chú đầu tiên"
+            else -> "Tạo ghi chú đầu tiên"
         },
         body = when {
             searching -> "Thử từ khóa khác hoặc chọn \"Tất cả\"."
             folder != null -> "Ghi chú mới tạo ở đây sẽ nằm sẵn trong thư mục này."
-            else -> "Viết Markdown, chèn công thức toán, chụp ảnh bảng và đặt lịch ôn tập. " +
+            else -> "Ghi lại ý tưởng, việc cần làm hoặc nội dung buổi học. " +
                 "Nhấn giữ một ghi chú để ghim, chuyển thư mục hoặc xóa."
         },
         action = if (searching) null else {

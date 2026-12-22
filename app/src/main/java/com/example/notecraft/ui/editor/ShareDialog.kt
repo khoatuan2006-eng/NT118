@@ -65,7 +65,7 @@ internal fun ShareDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "Người nhận cần đăng nhập NoteCraft bằng email này ít nhất một lần. " +
-                        "Thư mục, ghim và nhắc ôn của mỗi người là riêng.",
+                        "Thư mục, ghim và lịch nhắc của mỗi người là riêng.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

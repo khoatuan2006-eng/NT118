@@ -37,7 +37,7 @@ class AppContainer(context: Context) {
         if (auth.uid.isNotEmpty()) SyncWorker.requestNow(appContext)
     }
     val shares = com.example.notecraft.data.ShareRepository(db, auth, client, sync, reminders)
-    val spaces = com.example.notecraft.data.SpaceRepository(auth, client, sync, java.io.File(appContext.cacheDir, "sessions"))
+    val spaces = com.example.notecraft.data.SpaceRepository(db, auth, client, sync, java.io.File(appContext.cacheDir, "sessions"))
     val agents = com.example.notecraft.data.AgentRepository(auth, client, shares)
     val folders = com.example.notecraft.data.FolderRepository(db, auth, notes) {
         if (auth.uid.isNotEmpty()) SyncWorker.requestNow(appContext)

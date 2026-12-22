@@ -17,7 +17,7 @@
         android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
         android:maxLines="1"
-        android:text="Chưa có lịch ôn nào"
+        android:text="Chưa có lịch nhắc"
         android:textColor="@color/widget_title"
         android:textSize="17sp" />
 
@@ -35,7 +35,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Mở một ghi chú, chạm chuông để hẹn giờ ôn"
+            android:text="Chạm biểu tượng chuông trong ghi chú để đặt lịch"
             android:textColor="@color/widget_text"
             android:textSize="13sp" />
 

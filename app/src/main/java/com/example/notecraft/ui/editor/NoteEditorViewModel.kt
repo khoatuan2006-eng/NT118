@@ -39,10 +39,42 @@ class NoteEditorViewModel(
     private var deleted = false
     private var saveJob: Job? = null
     private var reminderJob: Job? = null
+    private var externalWatchJob: Job? = null
     private fun observeReminder(id: String) {
         if (reminderJob != null) return
         reminderJob = viewModelScope.launch {
             container.db.noteDao().reminder(owner, id).collect { reminderAt = it }
+        }
+    }
+    /**
+     * Đồng bộ lại nội dung trình soạn khi bản ghi trong Room được cập nhật từ màn hình khác
+     * (ví dụ: nối thêm ý thiếu từ màn Đối chiếu của Buổi rồi bấm Quay lại), giữ nguyên con trỏ và không đè chữ đang gõ.
+     */
+    private fun observeExternalNote(id: String) {
+        if (externalWatchJob != null) return
+        externalWatchJob = viewModelScope.launch {
+            container.notes.observe(owner, id).collect { latest ->
+                if (latest == null) return@collect
+                saveLock.withLock {
+                    val base = saved ?: return@withLock
+                    if (latest.updatedAt > base.updatedAt && !latest.isDeleted) {
+                        val hasUnsavedTyping = title.trim() != base.title || content.text != base.content
+                        saved = latest
+                        folderId = latest.folderId
+                        pinned = latest.pinned
+                        access = latest.access
+                        sharedBy = latest.sharedBy
+                        if (!hasUnsavedTyping) {
+                            title = latest.title
+                            val keepCursor = content.selection.end.coerceAtMost(latest.content.length)
+                            content = TextFieldValue(
+                                latest.content,
+                                androidx.compose.ui.text.TextRange(keepCursor),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
     private val saveLock = Mutex()
@@ -102,6 +134,7 @@ class NoteEditorViewModel(
                 access = it.access
                 sharedBy = it.sharedBy
                 observeReminder(it.id)
+                observeExternalNote(it.id)
                 // Ghi chú của mình đã lên máy chủ: hỏi xem đang chia sẻ cho ai (lỗi mạng thì bỏ qua).
                 if (canShare && it.version > 0) launch {
                     runCatching { shareUi.shares = container.shares.list(it.id) }
@@ -276,7 +309,11 @@ class NoteEditorViewModel(
             folderId = folderId,
             pinned = pinned,
         )
-        container.notes.save(note).also { saved = it }
+        container.notes.save(note).also {
+            saved = it
+            observeReminder(it.id)
+            observeExternalNote(it.id)
+        }
     }
 
     fun saveAndClose(onDone: () -> Unit) {
@@ -393,7 +430,7 @@ class NoteEditorViewModel(
     fun cancelReminder() = viewModelScope.launch {
         saved?.let { container.reminders.cancel(it.id) }
         reminderAt = null
-        _messages.tryEmit("Đã tắt nhắc ôn tập")
+        _messages.tryEmit("Đã tắt lịch nhắc")
     }
 
     fun exportName() = NoteText.fileName(title)

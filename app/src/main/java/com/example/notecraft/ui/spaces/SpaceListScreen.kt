@@ -65,6 +65,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.notecraft.R
 import com.example.notecraft.data.remote.AiException
 import com.example.notecraft.data.remote.OpenSession
@@ -75,6 +76,7 @@ import com.example.notecraft.ui.components.LoadingState
 import com.example.notecraft.ui.theme.Spacing
 import com.example.notecraft.util.NoteText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,10 +94,16 @@ fun SpaceListScreen(
     val snackbar = remember { SnackbarHostState() }
 
     var spaces by remember { mutableStateOf<List<SpaceSummary>>(emptyList()) }
+    var failure by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(repo.isSignedIn) }
     var showAddMenu by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
     var showJoin by remember { mutableStateOf(false) }
+    var folderPromptSpace by remember { mutableStateOf<SpaceSummary?>(null) }
+    val folders by remember(repo.currentUid) {
+        if (repo.isSignedIn) container.folders.observe(repo.currentUid) else flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val folderNames = remember(folders) { folders.associate { it.id to it.name } }
     val guidePrefs = remember(context) {
         context.applicationContext.getSharedPreferences("space_onboarding", Context.MODE_PRIVATE)
     }
@@ -107,12 +115,14 @@ fun SpaceListScreen(
         if (!repo.isSignedIn) return
         scope.launch {
             loading = true
+            failure = null
             try {
                 spaces = repo.listSpaces().distinctBy { it.id }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                snackbar.showSnackbar(friendlyError(e))
+                failure = friendlyError(e)
+                if (spaces.isNotEmpty()) snackbar.showSnackbar(friendlyError(e))
             } finally {
                 loading = false
             }
@@ -167,18 +177,26 @@ fun SpaceListScreen(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            com.example.notecraft.ui.WorkspaceTabs(true, onBack)
             if (!repo.isSignedIn) {
                 EmptyState(
                     icon = rememberVectorPainter(NcIcons.People),
                     title = "Đăng nhập để dùng Phòng nhóm",
-                    body = "Tạo phòng học, nhóm đồ án hoặc phòng họp và mời mọi người vào bằng mã 6 ký tự.",
+                    body = "Tạo phòng để trao đổi ghi chú với nhóm. Mời mọi người bằng mã 6 ký tự.",
                     action = { Button(onClick = onLogin) { Text("Đăng nhập") } },
                 )
                 return@Column
             }
 
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             when {
                 loading && spaces.isEmpty() -> LoadingState("Đang tải danh sách phòng")
+                spaces.isEmpty() && failure != null -> EmptyState(
+                    icon = rememberVectorPainter(NcIcons.People),
+                    title = "Không tải được phòng",
+                    body = failure.orEmpty(),
+                    action = { Button(onClick = ::reload) { Text("Thử lại") } },
+                )
                 spaces.isEmpty() -> EmptyState(
                     icon = rememberVectorPainter(NcIcons.People),
                     title = "Chưa có phòng nào",
@@ -191,6 +209,7 @@ fun SpaceListScreen(
                     },
                 )
                 else -> LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(
                         start = Spacing.lg,
                         end = Spacing.lg,
@@ -199,9 +218,6 @@ fun SpaceListScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
-                    val open = spaces
-                        .flatMap { space -> space.openSessions.orEmpty().map { space to it } }
-                        .distinctBy { it.second.id }
                     if (showGuide) {
                         item(key = "first-time-guide") {
                             FirstTimeSpaceGuideCard(
@@ -212,40 +228,11 @@ fun SpaceListScreen(
                             )
                         }
                     }
-                    if (open.isNotEmpty()) {
-                        item(key = "hdr-live") {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(top = 2.dp),
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF16A34A)),
-                                )
-                                Text(
-                                    "Đang diễn ra",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                        items(open, key = { "open-" + it.second.id }) { (space, session) ->
-                            ActiveSessionHeroCard(
-                                space = space,
-                                session = session,
-                                onContinue = { onOpenSession(session.id) },
-                            )
-                        }
-                    }
-
                     item(key = "hdr-spaces") {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(top = if (open.isNotEmpty()) Spacing.sm else 2.dp),
+                                .padding(top = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -259,9 +246,11 @@ fun SpaceListScreen(
                             }
                         }
                     }
-                    items(spaces, key = { it.id }) { space ->
+                    items(spaces.sortedByDescending { !it.openSessions.isNullOrEmpty() }, key = { it.id }) { space ->
                         SpaceCard(
                             space = space,
+                            onOpenSession = onOpenSession,
+                            linkedFolderName = space.linkedFolderId?.let(folderNames::get),
                             onClick = { onOpenSpace(space.id) },
                             onCopyCode = {
                                 copyJoinCode(context, space.joinCode)
@@ -282,7 +271,7 @@ fun SpaceListScreen(
                     val created = repo.createSpace(name, desc)
                     spaces = (listOf(created) + spaces).distinctBy { it.id }
                     showCreate = false
-                    onOpenSpace(created.id)
+                    folderPromptSpace = created
                     null
                 } catch (e: CancellationException) {
                     throw e
@@ -302,13 +291,38 @@ fun SpaceListScreen(
                     spaces = (listOf(joined) + spaces).distinctBy { it.id }
                     showJoin = false
                     reload()
-                    onOpenSpace(joined.id)
+                    if (joined.linkedFolderId == null) {
+                        folderPromptSpace = joined
+                    } else {
+                        onOpenSpace(joined.id)
+                    }
                     null
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     friendlyError(e)
                 }
+            },
+        )
+    }
+
+    folderPromptSpace?.let { promptSpace ->
+        SpaceFolderLinkDialog(
+            spaceId = promptSpace.id,
+            spaceName = promptSpace.name,
+            memberCount = promptSpace.memberCount,
+            currentFolderId = promptSpace.linkedFolderId,
+            isAfterJoin = true,
+            onDismiss = {
+                val id = promptSpace.id
+                folderPromptSpace = null
+                onOpenSpace(id)
+            },
+            onSaved = { fid ->
+                val id = promptSpace.id
+                spaces = spaces.map { if (it.id == id) it.copy(linkedFolderId = fid) else it }
+                folderPromptSpace = null
+                onOpenSpace(id)
             },
         )
     }

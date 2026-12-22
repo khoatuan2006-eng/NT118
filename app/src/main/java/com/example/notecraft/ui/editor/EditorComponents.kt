@@ -222,6 +222,7 @@ internal fun EditorFolderChip(folder: String, color: Int, onClick: () -> Unit) {
  */
 @Composable
 internal fun EditorToolbar(
+    active: Boolean,
     vm: NoteEditorViewModel,
     onCapture: () -> Unit,
     onDiagram: () -> Unit,
@@ -243,12 +244,14 @@ internal fun EditorToolbar(
                     Tool(NcIcons.Undo, "Hoàn tác", enabled = vm.canUndo) { vm.navigateHistory(false) }
                     Tool(NcIcons.Redo, "Làm lại", enabled = vm.canRedo) { vm.navigateHistory(true) }
                     ToolDivider()
-                    Tool(NcIcons.Formula, "Công thức toán", highlight = true, onClick = onInsertFormula)
                     Tool(NcIcons.Checklist, "Việc cần làm", onClick = vm::checklist)
                     Tool(NcIcons.Bold, "In đậm", onClick = vm::bold)
                     Tool(NcIcons.Camera, "Chụp ảnh", onClick = onCapture)
-                    VoiceRecorder(enabled = vm.loaded, owner = vm.owner, onInsert = vm::attachAudio)
-                    VoiceInput(enabled = vm.loaded, onInsert = vm::insertSpeech)
+                    Tool(NcIcons.Formula, "Công thức toán", onClick = onInsertFormula)
+                    if (active) {
+                        VoiceRecorder(enabled = vm.loaded, owner = vm.owner, onInsert = vm::attachAudio)
+                        VoiceInput(enabled = vm.loaded, onInsert = vm::insertSpeech)
+                    }
                     ToolDivider()
                     Tool(NcIcons.Heading, "Tiêu đề", onClick = vm::heading)
                     Tool(NcIcons.Italic, "In nghiêng", onClick = vm::italic)

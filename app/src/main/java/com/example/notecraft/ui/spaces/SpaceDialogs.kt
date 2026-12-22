@@ -97,7 +97,7 @@ internal fun CreateSpaceDialog(
                     value = name,
                     onValueChange = { name = it; error = null },
                     label = { Text("Tên phòng") },
-                    placeholder = { Text("VD: NT118 - Nhóm 1") },
+                    placeholder = { Text("Ví dụ: Nhóm dự án, Lớp NT118") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -190,7 +190,7 @@ internal fun copyJoinCode(context: Context, code: String) {
 internal fun shareSpaceInvite(context: Context, spaceName: String, code: String) {
     copyJoinCode(context, code)
     val message = buildString {
-        appendLine("Mời bạn tham gia phòng học/họp \"$spaceName\" trên NoteCraft!")
+        appendLine("Mời bạn tham gia phòng \"$spaceName\" trên NoteCraft!")
         appendLine("• Mã phòng: $code")
         append("• Cách vào: Mở NoteCraft → Phòng nhóm → Vào bằng mã")
     }

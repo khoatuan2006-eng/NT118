@@ -20,7 +20,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 /**
- * Widget "Ôn tập" dạng banner: mỗi lịch ôn (rồi tới ghi chú đã ghim) là một trang,
+ * Widget "Nhắc nhở" dạng banner: mỗi lịch nhắc (rồi tới ghi chú đã ghim) là một trang,
  * tự trượt ngang sau 6 giây, nút ‹ › để chuyển trang, chấm báo đang ở trang nào, nút + tạo ghi chú.
  *
  * Màn hình chính giữ thao tác vuốt ngang để chuyển trang launcher, nên widget không nhận vuốt:
@@ -93,14 +93,14 @@ class StudyWidget : AppWidgetProvider() {
             }
         }
 
-        /** Dòng đầu: "Ôn tập · 2 đến giờ", "Ôn tập · 5 lịch ôn" hoặc "Ôn tập". */
+        /** Dòng đầu: "Nhắc nhở · 2 đến giờ", "Nhắc nhở · 5 lịch nhắc" hoặc "Nhắc nhở". */
         internal fun headerLabel(items: List<StudyItem>, now: Long): String {
             val due = items.count { it.reminderAt != null && it.reminderAt <= now }
             val scheduled = items.firstOrNull()?.upcoming ?: 0
             return when {
-                due > 0 -> "Ôn tập · $due đến giờ"
-                scheduled > 0 -> "Ôn tập · $scheduled lịch ôn"
-                else -> "Ôn tập"
+                due > 0 -> "Nhắc nhở · $due đến giờ"
+                scheduled > 0 -> "Nhắc nhở · $scheduled lịch"
+                else -> "Nhắc nhở"
             }
         }
 
@@ -162,13 +162,13 @@ class StudyWidget : AppWidgetProvider() {
             }
 
             views.setTextViewText(R.id.study_title, item?.let { NoteText.displayTitle(it.title).take(120) }
-                ?: "Chưa có lịch ôn nào")
+                ?: "Chưa có lịch nhắc")
             views.setTextViewText(R.id.study_hint, when {
-                item == null -> if (compact) "Chạm chuông trong ghi chú để hẹn giờ" else "Mở một ghi chú, chạm chuông để hẹn giờ ôn"
+                item == null -> if (compact) "Chạm chuông trong ghi chú để hẹn giờ" else "Chạm biểu tượng chuông trong ghi chú để đặt lịch"
                 compact -> label ?: "Đã ghim"
                 at == null -> "Chưa hẹn giờ · chạm để mở"
-                due -> "Chạm để mở và ôn ngay"
-                else -> "Chạm để mở và ôn lại"
+                due -> "Chạm để mở ghi chú"
+                else -> "Chạm để mở ghi chú"
             })
             views.setTextColor(R.id.study_hint, app.getColor(if (compact && due) R.color.widget_due else R.color.widget_text))
 

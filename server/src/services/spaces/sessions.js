@@ -37,16 +37,25 @@ async function requireSessionMember(db, uid, sessionId) {
 
 async function noteSessions(db, uid, noteId) {
   const { rows } = await db.query(
-    `SELECT p.id, ss.id AS "sessionId", s.name AS "spaceName", ss.title,
-    ss.is_closed AS "isClosed", p.visibility FROM space_posts p
-    JOIN space_sessions ss ON ss.id=p.session_id
-    JOIN spaces s ON s.id=ss.space_id
-    JOIN space_members m ON m.space_id=s.id AND m.user_uid=p.author_uid
-    WHERE p.author_uid=$1 AND p.source_note_id=$2 AND NOT p.is_deleted AND p.visibility IS NOT NULL
-    ORDER BY ss.is_closed, ss.created_at DESC`,
+    `SELECT p.id, ss.id AS "sessionId", s.id AS "spaceId", s.name AS "spaceName", ss.title,
+            ss.is_closed AS "isClosed", p.visibility,
+            (ss.master_markdown IS NOT NULL AND btrim(ss.master_markdown) <> '') AS "hasMaster",
+            COALESCE(ss.master_version, 0)::int AS "masterVersion",
+            ss.master_updated_at
+       FROM space_posts p
+       JOIN space_sessions ss ON ss.id = p.session_id
+       JOIN spaces s ON s.id = ss.space_id
+       JOIN space_members m ON m.space_id = s.id AND m.user_uid = p.author_uid
+      WHERE p.author_uid = $1 AND p.source_note_id = $2 AND NOT p.is_deleted AND p.visibility IS NOT NULL
+      ORDER BY ss.is_closed, ss.created_at DESC`,
     [uid, noteId],
   );
-  return { links: rows };
+  return {
+    links: rows.map(({ master_updated_at, ...rest }) => ({
+      ...rest,
+      masterUpdatedAt: ms(master_updated_at),
+    })),
+  };
 }
 
 async function ownNotebook(db, uid, sessionId) {
@@ -126,16 +135,25 @@ async function getSession(db, uid, sessionId) {
   const ss = await requireSessionMember(db, uid, sessionId);
   const { members: memberRows, names } = await memberNames(db, ss.space_id);
   const members = { rows: memberRows };
-  const postsRes = await db.query(
-    `SELECT p.*, u.display_name AS author_name, u.email AS author_email,
-            EXISTS (SELECT 1 FROM space_post_votes v WHERE v.post_id = p.id AND v.user_uid = $2) AS voted_by_me,
-            (SELECT COUNT(*)::int FROM space_post_comments c WHERE c.post_id = p.id AND NOT c.is_deleted) AS comment_count
-       FROM session_sources p
-       JOIN users u ON u.uid = p.author_uid
-      WHERE p.session_id = $1 AND p.is_deleted = FALSE
-      ORDER BY p.created_at ASC`,
-    [sessionId, uid],
-  );
+  const [postsRes, folderRes, notebook] = await Promise.all([
+    db.query(
+      `SELECT p.*, u.display_name AS author_name, u.email AS author_email,
+              EXISTS (SELECT 1 FROM space_post_votes v WHERE v.post_id = p.id AND v.user_uid = $2) AS voted_by_me,
+              (SELECT COUNT(*)::int FROM space_post_comments c WHERE c.post_id = p.id AND NOT c.is_deleted) AS comment_count
+         FROM session_sources p
+         JOIN users u ON u.uid = p.author_uid
+        WHERE p.session_id = $1 AND p.is_deleted = FALSE
+        ORDER BY p.created_at ASC`,
+      [sessionId, uid],
+    ),
+    db.query(
+      `SELECT sfl.folder_id FROM space_folder_links sfl
+         JOIN folders f ON f.id = sfl.folder_id AND f.owner_uid = sfl.user_uid AND NOT f.is_deleted
+        WHERE sfl.space_id = $1 AND sfl.user_uid = $2`,
+      [ss.space_id, uid],
+    ),
+    ownNotebook(db, uid, sessionId),
+  ]);
   return {
     session: {
       id: ss.id,
@@ -143,6 +161,7 @@ async function getSession(db, uid, sessionId) {
       title: ss.title,
       masterMarkdown: ss.master_markdown,
       review: ss.review,
+      masterVersion: Number(ss.master_version ?? 0),
       masterUpdatedAt: ms(ss.master_updated_at),
       isClosed: Boolean(ss.is_closed),
       closedAt: ms(ss.closed_at),
@@ -152,9 +171,10 @@ async function getSession(db, uid, sessionId) {
       isLocked: ss.is_locked,
     },
     spaceName: ss.space_name,
+    linkedFolderId: folderRes.rows[0]?.folder_id ?? null,
     myRole: ss.my_role,
     members: members.rows,
-    notebook: await ownNotebook(db, uid, sessionId),
+    notebook,
     posts: postsRes.rows.map((p) => ({
       ...postOut(p),
       authorName: names.get(p.author_uid) ?? p.author_name ?? 'Cựu thành viên',
@@ -201,6 +221,7 @@ async function updateSession(client, uid, sessionId, { isClosed }) {
     spaceId: updated.space_id,
     title: updated.title,
     masterMarkdown: updated.master_markdown,
+    masterVersion: Number(updated.master_version ?? 0),
     masterUpdatedAt: ms(updated.master_updated_at),
     isClosed: Boolean(updated.is_closed),
     closedAt: ms(updated.closed_at),
@@ -255,6 +276,7 @@ async function updateSessionMaster(
     title: updated.title,
     masterMarkdown: updated.master_markdown,
     review: updated.review,
+    masterVersion: Number(updated.master_version ?? 0),
     masterUpdatedAt: ms(updated.master_updated_at),
     isClosed: Boolean(updated.is_closed),
     closedAt: ms(updated.closed_at),

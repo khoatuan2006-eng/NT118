@@ -16,6 +16,9 @@ async function listSpaces(db, uid) {
             (SELECT json_agg(json_build_object('id', ss.id, 'title', ss.title) ORDER BY ss.created_at DESC)
               FROM space_sessions ss WHERE ss.space_id = s.id AND NOT ss.is_closed
                 AND NOT s.is_locked AND NOT s.is_archived) AS open_sessions,
+            (SELECT sfl.folder_id FROM space_folder_links sfl
+              JOIN folders f ON f.id = sfl.folder_id AND f.owner_uid = sfl.user_uid AND NOT f.is_deleted
+             WHERE sfl.space_id = s.id AND sfl.user_uid = $1) AS linked_folder_id,
             (SELECT COUNT(*)::int FROM space_members m WHERE m.space_id = s.id) AS member_count,
             (SELECT COUNT(*)::int FROM space_sessions ss WHERE ss.space_id = s.id) AS session_count
        FROM spaces s
@@ -85,6 +88,12 @@ async function joinSpace(client, uid, { joinCode }) {
   );
   const full = await client.query(
     `SELECT s.*, sm.role AS my_role,
+            (SELECT json_agg(json_build_object('id', ss.id, 'title', ss.title) ORDER BY ss.created_at DESC)
+              FROM space_sessions ss WHERE ss.space_id = s.id AND NOT ss.is_closed
+                AND NOT s.is_locked AND NOT s.is_archived) AS open_sessions,
+            (SELECT sfl.folder_id FROM space_folder_links sfl
+              JOIN folders f ON f.id = sfl.folder_id AND f.owner_uid = sfl.user_uid AND NOT f.is_deleted
+             WHERE sfl.space_id = s.id AND sfl.user_uid = $2) AS linked_folder_id,
             (SELECT COUNT(*)::int FROM space_members m WHERE m.space_id = s.id) AS member_count,
             (SELECT COUNT(*)::int FROM space_sessions ss WHERE ss.space_id = s.id) AS session_count
        FROM spaces s
@@ -97,26 +106,41 @@ async function joinSpace(client, uid, { joinCode }) {
 
 async function getSpace(db, uid, spaceId) {
   const space = await requireMember(db, uid, spaceId);
-  const membersRes = await db.query(
-    `SELECT sm.user_uid, sm.role, sm.joined_at, u.display_name, u.email
-       FROM space_members sm
-       JOIN users u ON u.uid = sm.user_uid
-      WHERE sm.space_id = $1
-      ORDER BY (sm.role = 'host') DESC, sm.joined_at ASC`,
-    [spaceId],
-  );
-  const sessionsRes = await db.query(
-    `SELECT ss.*,
-            (SELECT COUNT(*)::int FROM session_sources p
-              WHERE p.session_id = ss.id AND p.is_deleted = FALSE) AS post_count
-       FROM space_sessions ss
-      WHERE ss.space_id = $1
-      ORDER BY ss.created_at DESC`,
-    [spaceId],
-  );
+  const [membersRes, sessionsRes, folderRes] = await Promise.all([
+    db.query(
+      `SELECT sm.user_uid, sm.role, sm.joined_at, u.display_name, u.email
+         FROM space_members sm
+         JOIN users u ON u.uid = sm.user_uid
+        WHERE sm.space_id = $1
+        ORDER BY (sm.role = 'host') DESC, sm.joined_at ASC`,
+      [spaceId],
+    ),
+    db.query(
+      `SELECT ss.*,
+              (SELECT COUNT(*)::int FROM session_sources p
+                WHERE p.session_id = ss.id AND p.is_deleted = FALSE) AS post_count,
+              (SELECT p.source_note_id FROM space_posts p
+                JOIN notes n ON n.id = p.source_note_id AND n.owner_uid = p.author_uid
+               WHERE p.session_id = ss.id AND p.author_uid = $2
+                 AND p.visibility IS NOT NULL AND NOT p.is_deleted
+                 AND NOT n.is_deleted AND NOT n.is_purged
+               LIMIT 1) AS my_note_id
+         FROM space_sessions ss
+        WHERE ss.space_id = $1
+        ORDER BY ss.created_at DESC`,
+      [spaceId, uid],
+    ),
+    db.query(
+      `SELECT sfl.folder_id FROM space_folder_links sfl
+         JOIN folders f ON f.id = sfl.folder_id AND f.owner_uid = sfl.user_uid AND NOT f.is_deleted
+        WHERE sfl.space_id = $1 AND sfl.user_uid = $2`,
+      [spaceId, uid],
+    ),
+  ]);
   return {
     space: spaceSummaryOut({
       ...space,
+      linked_folder_id: folderRes.rows[0]?.folder_id ?? null,
       member_count: membersRes.rowCount,
       session_count: sessionsRes.rowCount,
     }),
@@ -147,10 +171,63 @@ async function updateSpace(client, uid, spaceId, patch) {
   );
   const counts = await client.query(
     `SELECT (SELECT COUNT(*)::int FROM space_members WHERE space_id = $1) AS member_count,
-            (SELECT COUNT(*)::int FROM space_sessions WHERE space_id = $1) AS session_count`,
-    [spaceId],
+            (SELECT COUNT(*)::int FROM space_sessions WHERE space_id = $1) AS session_count,
+            (SELECT sfl.folder_id FROM space_folder_links sfl
+              JOIN folders f ON f.id = sfl.folder_id AND f.owner_uid = sfl.user_uid AND NOT f.is_deleted
+             WHERE sfl.space_id = $1 AND sfl.user_uid = $2) AS linked_folder_id`,
+    [spaceId, uid],
   );
   return spaceSummaryOut({ ...updated.rows[0], my_role: space.my_role, ...counts.rows[0] });
+}
+
+async function listSpaceFolderLinks(db, uid) {
+  const res = await db.query(
+    `SELECT sfl.space_id AS "spaceId", s.name AS "spaceName",
+            (SELECT COUNT(*)::int FROM space_members m WHERE m.space_id = s.id) AS "memberCount",
+            sfl.folder_id AS "folderId", sfl.updated_at
+       FROM space_folder_links sfl
+       JOIN spaces s ON s.id = sfl.space_id
+       JOIN space_members sm ON sm.space_id = s.id AND sm.user_uid = sfl.user_uid
+       JOIN folders f ON f.id = sfl.folder_id AND f.owner_uid = sfl.user_uid AND NOT f.is_deleted
+      WHERE sfl.user_uid = $1
+      ORDER BY s.is_archived ASC, s.updated_at DESC`,
+    [uid],
+  );
+  return {
+    links: res.rows.map((r) => ({
+      spaceId: r.spaceId,
+      spaceName: r.spaceName,
+      memberCount: Number(r.memberCount ?? 0),
+      folderId: r.folderId,
+      updatedAt: ms(r.updated_at),
+    })),
+  };
+}
+
+async function setSpaceFolderLink(client, uid, spaceId, { folderId }) {
+  await requireMember(client, uid, spaceId);
+  if (!folderId) {
+    await client.query('DELETE FROM space_folder_links WHERE user_uid = $1 AND space_id = $2', [
+      uid,
+      spaceId,
+    ]);
+    return { spaceId, folderId: null };
+  }
+  const folderRes = await client.query(
+    'SELECT id FROM folders WHERE id = $1 AND owner_uid = $2 AND NOT is_deleted FOR SHARE',
+    [folderId, uid],
+  );
+  if (!folderRes.rowCount) {
+    throw new ApiError(404, 'FOLDER_NOT_FOUND', 'Chọn thư mục của bạn đã đồng bộ.');
+  }
+  await client.query(
+    `INSERT INTO space_folder_links (user_uid, space_id, folder_id, updated_at)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (user_uid, space_id)
+     DO UPDATE SET folder_id = EXCLUDED.folder_id, updated_at = NOW()`,
+    [uid, spaceId, folderId],
+  );
+  return { spaceId, folderId };
 }
 
 async function removeMember(client, uid, spaceId, targetUid) {
@@ -198,4 +275,6 @@ module.exports = {
   getSpace,
   updateSpace,
   removeMember,
+  listSpaceFolderLinks,
+  setSpaceFolderLink,
 };

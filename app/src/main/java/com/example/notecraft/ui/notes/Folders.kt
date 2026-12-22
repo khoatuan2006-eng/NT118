@@ -167,7 +167,7 @@ internal fun FolderDialog(
                     value = name,
                     onValueChange = { name = it.take(FolderRepository.MAX_NAME); error = null },
                     label = { Text("Tên thư mục") },
-                    placeholder = { Text("Giải tích, Mạng máy tính…") },
+                    placeholder = { Text("Dự án mới, Giải tích, Cá nhân…") },
                     isError = error != null,
                     supportingText = { Text(error ?: "${name.trim().length}/${FolderRepository.MAX_NAME}") },
                     singleLine = true,
@@ -310,6 +310,8 @@ internal fun FoldersScreen(
     onCreate: suspend (String, Int) -> String?,
     onEdit: suspend (Folder, String, Int) -> String?,
     onDelete: (Folder) -> Unit,
+    spaceLinksByFolder: Map<String, List<com.example.notecraft.data.local.SpaceFolderLinkEntity>> = emptyMap(),
+    onOpenLinkedSpaces: (Folder, List<com.example.notecraft.data.local.SpaceFolderLinkEntity>) -> Unit = { _, _ -> },
 ) {
     BackHandler(onBack = onBack)
     var editing by remember { mutableStateOf<Folder?>(null) }
@@ -345,8 +347,8 @@ internal fun FoldersScreen(
         if (folders.isEmpty()) {
             EmptyState(
                 icon = rememberVectorPainter(NcIcons.Folder),
-                title = "Sắp xếp ghi chú theo môn học",
-                body = "Tạo thư mục như Giải tích, Tiếng Anh… rồi chuyển ghi chú vào bằng cách nhấn giữ ghi chú.",
+                title = "Sắp xếp ghi chú theo thư mục",
+                body = "Tạo thư mục cho dự án, môn học hoặc chủ đề. Nhấn giữ ghi chú để chuyển vào thư mục.",
                 container = folderTone(5).container,
                 tint = folderTone(5).content,
                 modifier = Modifier.padding(padding),
@@ -365,8 +367,15 @@ internal fun FoldersScreen(
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 items(folders, key = { it.id }) { folder ->
-                    FolderCard(folder, onOpen = { onOpen(folder.id) },
-                        onEdit = { editing = folder }, onDelete = { deleting = folder })
+                    val linkedSpaces = spaceLinksByFolder[folder.id].orEmpty()
+                    FolderCard(
+                        folder = folder,
+                        linkedSpaces = linkedSpaces,
+                        onOpen = { onOpen(folder.id) },
+                        onOpenSpaces = { onOpenLinkedSpaces(folder, linkedSpaces) },
+                        onEdit = { editing = folder },
+                        onDelete = { deleting = folder },
+                    )
                 }
             }
         }
@@ -409,7 +418,14 @@ internal fun FoldersScreen(
 }
 
 @Composable
-private fun FolderCard(folder: Folder, onOpen: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun FolderCard(
+    folder: Folder,
+    linkedSpaces: List<com.example.notecraft.data.local.SpaceFolderLinkEntity> = emptyList(),
+    onOpen: () -> Unit,
+    onOpenSpaces: () -> Unit = {},
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val tone = folderTone(folder.color)
     var menu by remember { mutableStateOf(false) }
     Surface(
@@ -429,6 +445,36 @@ private fun FolderCard(folder: Folder, onOpen: () -> Unit, onEdit: () -> Unit, o
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (folder.count == 0) "Trống" else "${folder.count} ghi chú",
                     style = MaterialTheme.typography.bodySmall, color = tone.content)
+                if (linkedSpaces.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.8f),
+                        onClick = onOpenSpaces,
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                rememberVectorPainter(NcIcons.People),
+                                contentDescription = null,
+                                tint = tone.content,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                if (linkedSpaces.size == 1) linkedSpaces[0].spaceName.ifBlank { "Mở phòng" }
+                                else "${linkedSpaces.size} phòng liên kết",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tone.content,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
             Box {
                 IconButton(onClick = { menu = true }) {

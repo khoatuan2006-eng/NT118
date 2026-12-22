@@ -123,6 +123,11 @@ internal data class SessionAiMode(
 
 internal val BUILTIN_SESSION_MODES = listOf(
     SessionAiMode(
+        id = "general",
+        label = "Chung",
+        request = "Tổng hợp các ghi chú theo chủ đề. Gộp ý trùng, ghi nguồn, nêu thông tin khác nhau cần xác nhận. Chỉ liệt kê việc cần làm, người phụ trách và thời hạn nếu có trong ghi chú.",
+    ),
+    SessionAiMode(
         id = "study",
         label = "Buổi học",
         request = "Tổng hợp buổi học này thành bản chốt chuẩn (Tóm tắt, Kiến thức & Công thức LaTeX, Câu hỏi tự ôn) và kiểm tra mọi mâu thuẫn giữa các ghi chú.",

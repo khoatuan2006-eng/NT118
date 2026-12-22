@@ -81,7 +81,7 @@ object PreviewData {
     val syncError = SyncState(error = "Không kết nối được máy chủ", photos = PhotoStatus(total = 3, synced = 1, issue = "2 ảnh chưa tải lên"))
 
     val chat = listOf(
-        ChatMessage(1, fromUser = true, text = "Đạo hàm là gì?"),
+        ChatMessage(1, fromUser = true, text = "Tạo mẫu ghi chú thảo luận"),
         ChatMessage(2, fromUser = false, text = "Đạo hàm đo **tốc độ thay đổi** của hàm số tại một điểm."),
         ChatMessage(3, fromUser = true, text = "Cho ví dụ"),
         ChatMessage(4, fromUser = false, text = "Không kết nối được máy chủ AI. Thử lại sau.", isError = true),

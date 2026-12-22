@@ -21,6 +21,8 @@ const {
   getSpace,
   updateSpace,
   removeMember,
+  listSpaceFolderLinks,
+  setSpaceFolderLink,
 } = require('./spaces/spaces');
 const {
   createPost,
@@ -45,6 +47,8 @@ module.exports = {
   getSpace,
   updateSpace,
   removeMember,
+  listSpaceFolderLinks,
+  setSpaceFolderLink,
   createSession,
   getSession,
   updateSession,
