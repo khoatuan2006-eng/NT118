@@ -11,6 +11,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.notecraft.data.NoteRepository
 import com.example.notecraft.data.auth.AuthRepository
+import com.example.notecraft.data.auth.EmailLogin
+import com.example.notecraft.data.auth.emailLogin
 import com.example.notecraft.data.local.AppDatabase
 import com.example.notecraft.data.remote.AiRepository
 import com.example.notecraft.data.remote.LogoutRequest
@@ -28,6 +30,8 @@ class AppContainer(context: Context) {
 
     val db = AppDatabase.create(appContext)
     val auth = AuthRepository(appContext)
+    /** null = bản này chưa có đăng nhập email (ẩn trên màn chào). */
+    val emailLogin: EmailLogin? = emailLogin()
     val reminders = ReminderScheduler(appContext, db.noteDao(), auth)
     val server = ServerConfig(appContext)
     val client = ServerClient(server, auth)
