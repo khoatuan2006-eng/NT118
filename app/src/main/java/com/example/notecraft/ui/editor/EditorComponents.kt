@@ -349,7 +349,7 @@ internal fun EditorFolderChipPreview() = PreviewSurface {
     }
 }
 
-@Preview(name = "Nút thanh định dạng", showBackground = true, backgroundColor = 0xFFF8FAFC)
+@Preview(name = "Nút thanh định dạng", showBackground = true, backgroundColor = 0xFFFFFFFF)
 @Composable
 internal fun ToolPreview() = PreviewSurface {
     Row(verticalAlignment = Alignment.CenterVertically) {

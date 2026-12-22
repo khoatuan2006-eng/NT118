@@ -1,5 +1,6 @@
 package com.example.notecraft.ui.spaces
 
+import com.example.notecraft.ui.theme.SuccessTint
 import com.example.notecraft.ui.components.NcIcons
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.foundation.BorderStroke
@@ -333,7 +334,7 @@ fun SpaceDetailScreen(
                                             Modifier
                                                 .size(8.dp)
                                                 .clip(CircleShape)
-                                                .background(Color(0xFF16A34A)),
+                                                .background(SuccessTint),
                                         )
                                         Text(
                                             "Đang diễn ra",

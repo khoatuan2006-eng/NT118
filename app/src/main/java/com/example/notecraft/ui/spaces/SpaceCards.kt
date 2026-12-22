@@ -1,5 +1,7 @@
 package com.example.notecraft.ui.spaces
 
+import com.example.notecraft.ui.theme.SuccessText
+import com.example.notecraft.ui.theme.SuccessTint
 import com.example.notecraft.ui.components.NcIcons
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import android.content.ClipData
@@ -156,8 +158,8 @@ internal fun SpaceCard(
                         if (openCount > 0) {
                             StatusPill(
                                 text = "$openCount buổi đang mở",
-                                containerColor = Color(0xFF16A34A).copy(alpha = 0.14f),
-                                contentColor = Color(0xFF15803D),
+                                containerColor = SuccessTint.copy(alpha = 0.14f),
+                                contentColor = SuccessText,
                             )
                         }
                         if (!linkedFolderName.isNullOrBlank()) {

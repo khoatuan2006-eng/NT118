@@ -153,7 +153,7 @@ internal fun NoteCardListPreview() = PreviewSurface {
     }
 }
 
-@Preview(name = "Tìm kiếm + lọc thư mục", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 412)
+@Preview(name = "Tìm kiếm + lọc thư mục", showBackground = true, backgroundColor = 0xFFFFFFFF, widthDp = 412)
 @Composable
 internal fun SearchAndFiltersPreview() = PreviewSurface(padding = 0.dp) {
     Column {
@@ -177,13 +177,13 @@ internal fun DrawerPreview() = PreviewSurface(padding = 0.dp) {
     )
 }
 
-@Preview(name = "Danh sách trống", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360, heightDp = 480)
+@Preview(name = "Danh sách trống", showBackground = true, backgroundColor = 0xFFFFFFFF, widthDp = 360, heightDp = 480)
 @Composable
 internal fun NotesEmptyPreview() = PreviewSurface(padding = 0.dp) {
     NotesEmptyState(searching = false, folder = null, onNew = {})
 }
 
-@Preview(name = "Không tìm thấy", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360, heightDp = 400)
+@Preview(name = "Không tìm thấy", showBackground = true, backgroundColor = 0xFFFFFFFF, widthDp = 360, heightDp = 400)
 @Composable
 internal fun NotesSearchEmptyPreview() = PreviewSurface(padding = 0.dp) {
     NotesEmptyState(searching = true, folder = null, onNew = {})

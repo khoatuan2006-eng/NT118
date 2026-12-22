@@ -72,6 +72,6 @@ fun AssistantIcon(modifier: Modifier, description: String? = null) {
 
 
 // ---------- Preview ----------
-@Preview(name = "Nút trợ lý", showBackground = true, backgroundColor = 0xFFF8FAFC)
+@Preview(name = "Nút trợ lý", showBackground = true, backgroundColor = 0xFFFFFFFF)
 @Composable
 private fun AssistantButtonPreview() = PreviewSurface { AssistantButton(onClick = {}) }

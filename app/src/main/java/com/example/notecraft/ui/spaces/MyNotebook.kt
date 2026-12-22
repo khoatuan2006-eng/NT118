@@ -1,5 +1,7 @@
 package com.example.notecraft.ui.spaces
 
+import com.example.notecraft.ui.theme.SuccessText
+import com.example.notecraft.ui.theme.SuccessTint
 import com.example.notecraft.data.sync.photoNames
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
@@ -187,12 +189,12 @@ internal fun MyNotebook(
         } else {
             val currentMode = ShareMode.of(link.visibility)
             val modeBg = when (link.visibility) {
-                "room" -> Color(0xFF16A34A).copy(alpha = 0.14f)
+                "room" -> SuccessTint.copy(alpha = 0.14f)
                 "ai" -> MaterialTheme.colorScheme.tertiaryContainer
                 else -> MaterialTheme.colorScheme.surfaceContainerHigh
             }
             val modeFg = when (link.visibility) {
-                "room" -> Color(0xFF15803D)
+                "room" -> SuccessText
                 "ai" -> MaterialTheme.colorScheme.onTertiaryContainer
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }

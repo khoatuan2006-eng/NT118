@@ -55,7 +55,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -225,7 +224,7 @@ private fun SignedInContent(
                 Box(
                     Modifier
                         .size(56.dp)
-                        .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)), CircleShape),
+                        .background(MaterialTheme.colorScheme.primary, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -375,14 +374,14 @@ private fun SignedInPreview() = PreviewSurface {
         onSync = {}, onEditName = {}, onSignOut = {})
 }
 
-@Preview(name = "Đồng bộ lỗi", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360)
+@Preview(name = "Đồng bộ lỗi", showBackground = true, backgroundColor = 0xFFFFFFFF, widthDp = 360)
 @Composable
 private fun SignedInErrorPreview() = PreviewSurface {
     SignedInContent(PreviewData.user, pending = 5, sync = PreviewData.syncError,
         onSync = {}, onEditName = {}, onSignOut = {})
 }
 
-@Preview(name = "Chưa đăng nhập", showBackground = true, backgroundColor = 0xFFF8FAFC, widthDp = 360)
+@Preview(name = "Chưa đăng nhập", showBackground = true, backgroundColor = 0xFFFFFFFF, widthDp = 360)
 @Composable
 private fun GuestInfoPreview() = PreviewSurface {
     InfoCard(

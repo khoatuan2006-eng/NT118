@@ -1,5 +1,9 @@
 package com.example.notecraft.ui.spaces
 
+import com.example.notecraft.ui.theme.SuccessText
+import com.example.notecraft.ui.theme.SuccessTint
+import com.example.notecraft.ui.theme.WarningText
+import com.example.notecraft.ui.theme.WarningTint
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -388,7 +392,7 @@ internal fun SessionCompareInline(
                 Card(
                     shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(
-                        containerColor = Color(0xFF16A34A).copy(alpha = 0.14f),
+                        containerColor = SuccessTint.copy(alpha = 0.14f),
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -552,14 +556,14 @@ internal fun SessionCompareInline(
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 StatusPill(
                                     text = "$sameCount đã có",
-                                    containerColor = Color(0xFF16A34A).copy(alpha = 0.16f),
-                                    contentColor = Color(0xFF15803D),
+                                    containerColor = SuccessTint.copy(alpha = 0.16f),
+                                    contentColor = SuccessText,
                                 )
                                 if (missingCount > 0) {
                                     StatusPill(
                                         text = "$missingCount còn thiếu",
-                                        containerColor = Color(0xFFD97706).copy(alpha = 0.18f),
-                                        contentColor = Color(0xFFB45309),
+                                        containerColor = WarningTint.copy(alpha = 0.18f),
+                                        contentColor = WarningText,
                                     )
                                 }
                                 if (diffCount > 0) {
@@ -626,15 +630,15 @@ internal fun SessionCompareInline(
                     val canSelect = !busy && !duplicate && match != Match.SAME
                     val isChecked = i in selected && canSelect
                     val badgeBg = when {
-                        duplicate || match == Match.SAME -> Color(0xFF16A34A).copy(alpha = 0.14f)
+                        duplicate || match == Match.SAME -> SuccessTint.copy(alpha = 0.14f)
                         match == Match.DIFFERENT -> MaterialTheme.colorScheme.errorContainer
-                        match == Match.MISSING -> Color(0xFFD97706).copy(alpha = 0.16f)
+                        match == Match.MISSING -> WarningTint.copy(alpha = 0.16f)
                         else -> MaterialTheme.colorScheme.surfaceContainerHigh
                     }
                     val badgeFg = when {
-                        duplicate || match == Match.SAME -> Color(0xFF15803D)
+                        duplicate || match == Match.SAME -> SuccessText
                         match == Match.DIFFERENT -> MaterialTheme.colorScheme.onErrorContainer
-                        match == Match.MISSING -> Color(0xFFB45309)
+                        match == Match.MISSING -> WarningText
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
 
