@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
@@ -78,7 +76,27 @@ data class SkillOption(
     val title: String,
     val slug: String? = null,
     val prompt: String? = null,
+    val description: String = "",
 )
+
+/** Phần đang gõ sau dấu @ ở cuối câu ("@bien" → "bien"); null khi không gõ @. */
+internal fun skillTyped(text: String): String? =
+    Regex("(?:^|\\s)@([^@\\n]{0,40})$").find(text)?.groupValues?.get(1)
+
+/** Mẫu @ khớp phần đang gõ, không phân biệt dấu và hoa thường. Không khớp mẫu nào thì hiện đủ để chọn. */
+internal fun List<SkillOption>.matching(text: String): List<SkillOption> {
+    val typed = skillTyped(text)?.let(::plainText).orEmpty()
+    return filter { typed in plainText(it.title) }.ifEmpty { this }
+}
+
+/** Chọn mẫu xong thì bỏ phần "@..." đang gõ để tìm mẫu đó, giữ lại yêu cầu đã viết ("giao cho @Lan" thì giữ nguyên). */
+internal fun SkillOption.strippedFrom(text: String): String {
+    val typed = skillTyped(text) ?: return text
+    return if (plainText(typed) in plainText(title)) text.dropLast(typed.length + 1).trimEnd() else text
+}
+
+private fun plainText(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+    .replace(Regex("\\p{M}+"), "").lowercase().replace('đ', 'd').trim()
 
 internal fun AgentOutput.quizChoices(): List<QuestionChoice> =
     content.parts.orEmpty().filter { it.agent == "hoc-tap" && it.status == "done" }
@@ -152,7 +170,7 @@ class AgentAskViewModel(private val container: AppContainer) : ViewModel() {
 
     fun reloadSkills() = viewModelScope.launch {
         val system = runCatching { container.agents.skills() }.getOrDefault(emptyList()).map {
-            SkillOption(id = "sys:${it.slug}", title = it.title, slug = it.slug, prompt = null)
+            SkillOption(id = "sys:${it.slug}", title = it.title, slug = it.slug, prompt = null, description = it.description)
         }
         val personal = runCatching {
             container.notes.observeNotes(container.auth.uid, "@Skill:", null).first()
@@ -162,7 +180,7 @@ class AgentAskViewModel(private val container: AppContainer) : ViewModel() {
                         id = "note:${it.id}",
                         title = it.title.substringAfter(':').trim().ifEmpty { "Skill riêng" },
                         slug = null,
-                        prompt = it.content,
+                        prompt = it.content.take(MAX_SKILL_PROMPT),
                     )
                 }
         }.getOrDefault(emptyList())
@@ -186,13 +204,27 @@ class AgentAskViewModel(private val container: AppContainer) : ViewModel() {
         onOpen(note.id)
     }
 
+    /** Chạm lần nữa thì bỏ chọn. */
+    fun pick(skill: SkillOption) {
+        selectedSkill = if (selectedSkill?.id == skill.id) null else skill
+        request = skill.strippedFrom(request)
+    }
+
+    /** Chạm câu gợi ý: gửi luôn. Giữ câu đó trong ô nhập để còn sửa hoặc thử lại nếu lỗi. */
+    fun startWith(example: String) {
+        request = example
+        start()
+    }
+
+    /** Đã chọn @ thì không bắt buộc gõ thêm: tên mẫu chính là yêu cầu. */
     fun start() {
-        val text = request.trim()
-        if (text.isEmpty() || state is AgentUi.Running) return
         val chosen = selectedSkill
+        val typed = request.trim()
+        val text = typed.ifEmpty { chosen?.title.orEmpty() }
+        if (text.isEmpty() || state is AgentUi.Running) return
         job?.cancel()
         notice = null
-        asked = text
+        asked = if (chosen == null) text else "@${chosen.title} $typed".trim()
         state = AgentUi.Running(emptyList())
         job = viewModelScope.launch { follow(container.agents.ask(text, skillSlug = chosen?.slug, skillPrompt = chosen?.prompt)) }
     }
@@ -252,6 +284,7 @@ class AgentAskViewModel(private val container: AppContainer) : ViewModel() {
     private fun reset() {
         state = AgentUi.Idle
         request = ""
+        selectedSkill = null
         asked = ""
         notice = null
         blocked = emptyMap()
@@ -284,7 +317,10 @@ internal fun AskAgentChip(state: AgentUi, onClick: () -> Unit) {
     )
 }
 
-/** Yêu cầu mẫu: chạm để điền sẵn, sửa lại rồi gửi. */
+/** Máy chủ nhận quy trình riêng tối đa chừng này ký tự. */
+private const val MAX_SKILL_PROMPT = 2000
+
+/** Yêu cầu mẫu: chạm là gửi luôn. */
 private val EXAMPLES = listOf(
     "Ghi chú của tôi có chỗ nào sai hoặc mâu thuẫn không?",
     "Tôi có việc gì cần làm, hạn khi nào?",
@@ -333,32 +369,41 @@ fun AgentAskSheet(vm: AgentAskViewModel, onClose: () -> Unit, onOpenNote: (Strin
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColumnScope.AskForm(vm: AgentAskViewModel, state: AgentUi) {
+    val chosen = vm.selectedSkill
+    // Đã chọn mẫu hoặc đang gõ thì ẩn phần giới thiệu và gợi ý, nhường chỗ cho mẫu @ khi bàn phím mở.
+    val untouched = vm.request.isBlank() && chosen == null
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            "Hỏi bất cứ điều gì về ghi chú của bạn và nội dung các phòng bạn tham gia, hoặc nhờ kiểm tra lỗi, tạo câu hỏi ôn, giao việc, đặt nhắc. " +
-                "Agent chỉ làm đúng việc bạn nhờ, mọi thay đổi đều chờ bạn duyệt.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (vm.request.isBlank()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EXAMPLES.forEach { SuggestionChip(onClick = { vm.request = it }, label = { Text(it) }) }
+        if (untouched) {
+            Text(
+                "Hỏi bất cứ điều gì về ghi chú của bạn và nội dung các phòng bạn tham gia, hoặc nhờ kiểm tra lỗi, tạo câu hỏi ôn, giao việc, đặt nhắc. " +
+                    "Agent chỉ làm đúng việc bạn nhờ, mọi thay đổi đều chờ bạn duyệt.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EXAMPLES.forEach { SuggestionChip(onClick = { vm.startWith(it) }, label = { Text(it) }) }
+            }
         }
-        if (vm.skills.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(vm.skills, key = { it.id }) { skill ->
-                val selected = vm.selectedSkill?.id == skill.id
+        if (vm.skills.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            vm.skills.matching(vm.request).forEach { skill ->
                 FilterChip(
-                    selected = selected,
-                    onClick = { vm.selectedSkill = if (selected) null else skill },
+                    selected = chosen?.id == skill.id,
+                    onClick = { vm.pick(skill) },
                     label = { Text("@${skill.title}") },
                 )
             }
         }
-        if (state is AgentUi.Failed) Text(state.message, color = MaterialTheme.colorScheme.error)
-        OutlinedTextField(
-            value = vm.request, onValueChange = { if (it.length <= 2000) vm.request = it },
-            placeholder = { Text("Bạn cần agent làm gì?") }, minLines = 2, modifier = Modifier.fillMaxWidth(),
-        )
+        chosen?.description?.takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
-    Button(onClick = vm::start, enabled = vm.request.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+    if (state is AgentUi.Failed) Text(state.message, color = MaterialTheme.colorScheme.error)
+    // Ô nhập nằm ngoài vùng cuộn: bàn phím mở vẫn thấy trọn ô và nút Gửi.
+    OutlinedTextField(
+        value = vm.request, onValueChange = { if (it.length <= 2000) vm.request = it },
+        placeholder = { Text(if (chosen == null) "Bạn cần agent làm gì? Gõ @ để chọn mẫu" else "Thêm chủ đề nếu cần, hoặc bấm Gửi luôn") },
+        minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth(),
+    )
+    Button(onClick = vm::start, enabled = vm.request.isNotBlank() || chosen != null, modifier = Modifier.fillMaxWidth()) {
         Text(if (state is AgentUi.Failed) "Thử lại" else "Gửi")
     }
 }
