@@ -122,13 +122,12 @@ fun AppNav(openNoteId: MutableStateFlow<String?>, invitation: MutableStateFlow<S
         composable(Routes.LOGIN_CODE) { entry ->
             // Chung ViewModel với màn chào để quay lại vẫn còn email.
             val login = remember(entry) { nav.getBackStackEntry(Routes.LOGIN) }
-            val vm = emailLoginViewModel(login) ?: return@composable
+            val vm = emailLoginViewModel(login)
             CodeScreen(
                 vm = vm,
                 onBack = { nav.popBackStack(Routes.LOGIN, inclusive = false) },
                 onDone = { done ->
-                    // Máy chủ chưa cấp phiên cho đăng nhập email: tạm dùng app ở chế độ không tài khoản.
-                    container.auth.guestChosen = true
+                    // Lúc này phiên đăng nhập đã được lưu (ServerEmailLogin) và ghi chú đã bắt đầu đồng bộ.
                     if (done.isNewUser) nav.resetTo(Routes.onboarding(done.email)) else enterApp()
                 },
             )
@@ -291,10 +290,10 @@ private fun NavHostController.resetTo(route: String) {
     }
 }
 
-/** ViewModel đăng nhập email gắn với màn chào; null nếu bản này chưa có đăng nhập email. */
+/** ViewModel đăng nhập email gắn với màn chào (màn nhập mã dùng chung). */
 @Composable
-private fun emailLoginViewModel(owner: NavBackStackEntry): EmailLoginViewModel? {
-    val login = appContainer().emailLogin ?: return null
+private fun emailLoginViewModel(owner: NavBackStackEntry): EmailLoginViewModel {
+    val login = appContainer().emailLogin
     return viewModel(
         viewModelStoreOwner = owner,
         factory = viewModelFactory { initializer { EmailLoginViewModel(login, createSavedStateHandle()) } },

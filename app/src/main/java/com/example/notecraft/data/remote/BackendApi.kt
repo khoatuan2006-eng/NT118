@@ -23,6 +23,12 @@ interface BackendApi : AiApi {
     @POST("api/v1/auth/google")
     suspend fun loginGoogle(@Body body: GoogleLogin): LoginResponse
 
+    @POST("api/v1/auth/email/start")
+    suspend fun emailStart(@Body body: EmailStart): EmailStarted
+
+    @POST("api/v1/auth/email/verify")
+    suspend fun emailVerify(@Body body: EmailVerify): LoginResponse
+
     @POST("api/v1/auth/refresh")
     suspend fun refresh(@Body body: RefreshRequest): TokenResponse
 
@@ -319,6 +325,9 @@ data class NoteShare(val uid: String, val email: String?, val displayName: Strin
 data class ShareList(val shares: List<NoteShare>)
 
 data class GoogleLogin(val idToken: String, val deviceName: String?)
+data class EmailStart(val email: String)
+data class EmailStarted(val resendAfterSec: Int, val expiresInSec: Int)
+data class EmailVerify(val email: String, val code: String, val deviceName: String?)
 data class RefreshRequest(val refreshToken: String)
 data class LogoutRequest(val allDevices: Boolean = false)
 data class ProfileName(val displayName: String)
@@ -328,6 +337,8 @@ data class TokenResponse(val accessToken: String, val accessExpiresAt: Long, val
 data class LoginResponse(
     val accessToken: String, val accessExpiresAt: Long, val refreshToken: String,
     val user: ServerUser, val latestSyncSeq: Long?,
+    /** Tài khoản vừa được tạo ở lần đăng nhập này (máy chủ cũ không gửi). */
+    val isNewUser: Boolean? = null,
 )
 
 /** Hồ sơ trên máy chủ. Thời gian dạng ISO-8601. */
@@ -339,6 +350,8 @@ data class ServerUser(
     val createdAt: String?,
     val lastLoginAt: String?,
     val stats: UserStats?,
+    /** Các cách đăng nhập của tài khoản, vd. ["email", "google"] (máy chủ cũ không gửi). */
+    val providers: List<String>? = null,
 )
 data class UserStats(val activeNotes: Int, val trashedNotes: Int, val folders: Int)
 

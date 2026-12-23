@@ -43,6 +43,20 @@ const envSchema = z.object({
     })
     .pipe(z.record(z.string(), z.number().int().positive())),
 
+  // ----- Đăng nhập bằng mã email (SMTP) -----
+  // Gmail: SMTP_HOST=smtp.gmail.com, SMTP_PORT=587, SMTP_USER=<gmail>, SMTP_PASS=<App Password 16 ký tự>.
+  // Không đặt SMTP_HOST: máy dev in mã ra console; production thì tắt đăng nhập bằng email.
+  SMTP_HOST: z.string().trim().default(''),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  // true = TLS ngay từ đầu (cổng 465). Mặc định: tự chọn theo cổng.
+  SMTP_SECURE: z.enum(['true', 'false', '']).default(''),
+  SMTP_USER: z.string().trim().default(''),
+  SMTP_PASS: z.string().default(''),
+  // Người gửi hiển thị, vd. "NoteCraft <notecraft.nhom31@gmail.com>". Trống = SMTP_USER.
+  MAIL_FROM: z.string().trim().default(''),
+  // Khóa HMAC cho mã đăng nhập (≥ 32 ký tự). Trống = suy ra từ JWT_SECRET.
+  EMAIL_CODE_SECRET: z.string().trim().default(''),
+
   // ----- Web Admin -----
   // Email được tự gán role = 'admin' khi đăng nhập Google (cách nhau bởi dấu phẩy). Chỉ nâng quyền, không hạ.
   ADMIN_EMAILS: z.string().trim().default(''),
@@ -115,6 +129,15 @@ function loadEnv(source = process.env) {
       fallback: data.GEMINI_FALLBACK_MODEL,
       limits: data.GEMINI_RPM,
     },
+    smtp: {
+      host: data.SMTP_HOST,
+      port: data.SMTP_PORT,
+      secure: data.SMTP_SECURE === '' ? undefined : data.SMTP_SECURE === 'true',
+      user: data.SMTP_USER,
+      pass: data.SMTP_PASS,
+      from: data.MAIL_FROM,
+    },
+    emailCodeSecret: data.EMAIL_CODE_SECRET || null,
     adminEmails: csv(data.ADMIN_EMAILS).map((email) => email.toLowerCase()),
     corsOrigins: csv(data.CORS_ORIGINS).map((origin) => origin.replace(/\/+$/, '')),
     adminWebDir: data.ADMIN_WEB_DIR,

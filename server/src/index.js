@@ -9,6 +9,8 @@ const { scheduleMaintenance } = require('./services/jobs');
 const { resolveAdminWebDir } = require('./routes/admin-web');
 const { createGoogleVerifier } = require('./auth/google');
 const { createTokenService } = require('./auth/tokens');
+const { codeSecret } = require('./auth/email-code');
+const { createMailer } = require('./services/mailer');
 const { createApp } = require('./app');
 const { createGemini } = require('./gemini');
 const { startDiscovery, DISCOVERY_PORT } = require('./discovery');
@@ -56,20 +58,23 @@ function createServer(env = loadEnv()) {
       })
     : null;
   const verifyGoogle = createGoogleVerifier(env.googleClientIds);
-  const app = createApp(gemini, buildAppOptions({ env, pool, tokens, verifyGoogle }));
+  const mailer = createMailer({ ...env.smtp, production: env.nodeEnv === 'production' });
+  const app = createApp(gemini, buildAppOptions({ env, pool, tokens, verifyGoogle, mailer }));
 
   const server =
     env.tlsMode === 'http' ? http.createServer(app) : https.createServer(loadLanTlsCredentials(), app);
 
-  return { app, server, gemini, pool, env, tokens, verifyGoogle };
+  return { app, server, gemini, pool, env, tokens, verifyGoogle, mailer };
 }
 
-function buildAppOptions({ env, pool, tokens, verifyGoogle }) {
+function buildAppOptions({ env, pool, tokens, verifyGoogle, mailer = null }) {
   return {
     trustProxy: env.trustProxy,
     pgPool: pool,
     tokens,
     verifyGoogle,
+    mailer,
+    emailCodeSecret: codeSecret(env),
     adminEmails: env.adminEmails,
     corsOrigins: env.corsOrigins,
     adminWebDir: env.adminWebDir,
@@ -79,7 +84,7 @@ function buildAppOptions({ env, pool, tokens, verifyGoogle }) {
 }
 
 function main() {
-  const { app, server, gemini, pool, env, tokens, verifyGoogle } = createServer();
+  const { app, server, gemini, pool, env, tokens, verifyGoogle, mailer } = createServer();
   const scheme = env.tlsMode === 'http' ? 'http' : 'https';
 
   server.on('error', (error) => {
@@ -127,6 +132,19 @@ function main() {
         ? `[OK] Đăng nhập Google sẵn sàng (${env.googleClientIds.length} client ID)`
         : `[!] Chưa cấu hình đăng nhập: thiếu ${[!tokens && 'JWT_SECRET', !verifyGoogle && 'GOOGLE_CLIENT_IDS'].filter(Boolean).join(', ')}`,
     );
+
+    if (!mailer) {
+      console.log('[!] Chưa cấu hình SMTP_HOST: đăng nhập bằng mã email đang tắt');
+    } else if (mailer.kind === 'console') {
+      console.log(
+        '[i] Chưa cấu hình SMTP_HOST: mã đăng nhập email được in ra console (chỉ dùng khi phát triển)',
+      );
+    } else {
+      mailer
+        .verify()
+        .then(() => console.log(`[OK] Gửi email qua ${env.smtp.host}:${env.smtp.port}`))
+        .catch((err) => console.log(`[!] Không kết nối được SMTP ${env.smtp.host}: ${err.message}`));
+    }
 
     const webDir = resolveAdminWebDir(env.adminWebDir);
     if (webDir) {

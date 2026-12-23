@@ -215,6 +215,7 @@ class EmailLoginViewModel(
             is CodeRequest.Sent -> null
             is CodeRequest.TooMany -> "Bạn đã xin mã quá nhiều lần. Thử lại sau ${waitText(result.retryAfterSec)}."
             CodeRequest.Offline -> OFFLINE
+            is CodeRequest.Failed -> result.message
             null -> UNKNOWN
         }
 
@@ -225,6 +226,7 @@ class EmailLoginViewModel(
             CodeCheck.Locked -> "Bạn đã nhập sai quá nhiều lần nên mã bị khóa. Hãy gửi lại mã mới."
             is CodeCheck.TooMany -> "Bạn thử quá nhanh. Chờ ${waitText(result.retryAfterSec)} rồi thử lại."
             CodeCheck.Offline -> OFFLINE
+            is CodeCheck.Failed -> result.message
             null -> UNKNOWN
         }
 

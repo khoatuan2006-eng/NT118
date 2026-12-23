@@ -3,6 +3,8 @@ const limits = require('../config/limits');
 const {
   googleLoginSchema,
   adminLoginSchema,
+  emailStartSchema,
+  emailVerifySchema,
   refreshSchema,
   logoutBodySchema,
   profileSchema,
@@ -13,6 +15,9 @@ const { validate, requireJson } = require('../middleware/validate');
 const { withTransaction } = require('../config/db');
 const usersRepo = require('../repositories/users.repo');
 const sessionsRepo = require('../repositories/sessions.repo');
+const codesRepo = require('../repositories/login-codes.repo');
+const { emailKey, newCode, hashCode, sameHash } = require('../auth/email-code');
+const { loginCodeMessage } = require('../services/mailer');
 const { accountLocked } = require('../services/accounts');
 const { verifyPassword } = require('../auth/passwords');
 const { createLoginThrottle } = require('../services/login-throttle');
@@ -21,7 +26,27 @@ const { createLoginThrottle } = require('../services/login-throttle');
  * Đăng nhập không dùng Firebase:
  *   app lấy Google ID token (Credential Manager) → POST /auth/google → server kiểm tra với Google,
  *   tạo/cập nhật users, cấp access token (JWT 15 phút) + refresh token (30 ngày, xoay vòng).
+ * Hoặc bằng email: POST /auth/email/start gửi mã 6 số → POST /auth/email/verify đổi mã lấy phiên.
+ * Một email (không phân biệt hoa thường) là một tài khoản: đăng nhập Google và đăng nhập bằng mã
+ * với cùng email vào chung tài khoản, theo cả hai thứ tự (xem users.repo.js).
  */
+
+/** Hai request cùng tạo tài khoản cho một email: một bên vấp unique email_key (23505), chạy lại một lần. */
+async function retryOnConflict(fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err?.code !== '23505') throw err;
+    return fn();
+  }
+}
+
+const adminNeedsPassword = () =>
+  new ApiError(
+    403,
+    'ADMIN_EMAIL_LOGIN',
+    'Tài khoản quản trị không đăng nhập bằng mã email. Hãy dùng Google hoặc mật khẩu Web Admin.',
+  );
 function authRoutes({
   db,
   tokens,
@@ -30,12 +55,16 @@ function authRoutes({
   loginThrottles,
   perIp = limits.auth.perIp,
   perMinute = limits.auth.perUidPerMinute,
+  mailer = null,
+  emailCodeSecret = null,
+  emailLimits = limits.emailLogin,
 } = {}) {
   const router = express.Router();
   const parseJson = express.json({ limit: limits.auth.bodyLimit, inflate: false });
   const ipGuard = limitRequests(perIp);
   const uidGuard = limitRequests(perMinute, (req) => req.uid);
   const auth = requireUser(tokens?.verifyAccess);
+  const emailGuard = limitRequests(emailLimits.perIp);
   const throttles = loginThrottles ?? {
     email: createLoginThrottle({
       maxFailures: limits.adminLogin.maxFailuresPerEmail,
@@ -75,16 +104,134 @@ function authRoutes({
       if (!verifyGoogle)
         throw new ApiError(503, 'AUTH_UNAVAILABLE', 'Máy chủ chưa cấu hình GOOGLE_CLIENT_IDS.');
       const identity = await verifyGoogle(req.valid.body.idToken);
-      const saved = await usersRepo.upsertUser(db, identity);
+      const { user: saved, isNewUser } = await retryOnConflict(() =>
+        withTransaction((client) => usersRepo.signInWithGoogle(client, identity), db),
+      );
       if (saved.isLocked) throw accountLocked();
       // ADMIN_EMAILS chỉ áp cho email Google đã xác minh (email_verified = true trong ID token).
-      const { isLocked: _locked, ...user } = await usersRepo.promoteIfAdminEmail(
+      // So với email Google, không phải email đã lưu (tài khoản gộp từ email giữ email người dùng gõ).
+      const promoted = await usersRepo.promoteIfAdminEmail(
         db,
-        saved,
+        { ...saved, email: identity.email },
         identity.emailVerified === true ? adminEmails : [],
       );
+      const { isLocked: _locked, ...user } = { ...saved, role: promoted.role };
       const session = await issue(user.uid, req.valid.body.deviceName ?? null);
-      res.json({ ...session, user, latestSyncSeq: await usersRepo.getLatestSyncSeq(db, user.uid) });
+      res.json(await signedIn(session, user, isNewUser));
+    },
+  );
+
+  async function signedIn(session, user, isNewUser) {
+    return {
+      ...session,
+      user: { ...user, providers: await usersRepo.listProviders(db, user.uid) },
+      latestSyncSeq: await usersRepo.getLatestSyncSeq(db, user.uid),
+      isNewUser,
+    };
+  }
+
+  const emailReady = (req, res, next) => {
+    if (!mailer) {
+      return next(new ApiError(503, 'EMAIL_UNAVAILABLE', 'Máy chủ chưa cấu hình gửi email (SMTP_HOST).'));
+    }
+    if (!emailCodeSecret) {
+      return next(new ApiError(503, 'AUTH_UNAVAILABLE', 'Máy chủ chưa cấu hình EMAIL_CODE_SECRET.'));
+    }
+    next();
+  };
+
+  // POST /api/v1/auth/email/start — gửi mã 6 số tới email (đăng nhập hoặc đăng ký đều dùng route này).
+  // Trả cùng một kết quả dù email đã có tài khoản hay chưa.
+  router.post(
+    '/auth/email/start',
+    emailGuard,
+    ready,
+    emailReady,
+    parseJson,
+    requireJson,
+    validate(emailStartSchema),
+    async (req, res) => {
+      const { email } = req.valid.body;
+      const key = emailKey(email);
+      const code = newCode();
+      const created = await withTransaction(
+        (client) =>
+          codesRepo.createCode(client, {
+            key,
+            codeHash: hashCode(emailCodeSecret, key, code),
+            ip: req.ip,
+            ttlSec: emailLimits.codeTtlSec,
+            resendSec: emailLimits.resendSec,
+            maxPerHour: emailLimits.maxPerHour,
+            maxPerIpPerHour: emailLimits.maxPerIpPerHour,
+          }),
+        db,
+      );
+      if (created.retryAfterSec) {
+        const err = new ApiError(
+          429,
+          'EMAIL_CODE_THROTTLED',
+          `Bạn đã xin quá nhiều mã. Hãy thử lại sau ${waitText(created.retryAfterSec)}.`,
+          { retryAfterSec: created.retryAfterSec },
+        );
+        err.headers = { 'Retry-After': String(created.retryAfterSec) };
+        throw err;
+      }
+      try {
+        await mailer.send(loginCodeMessage({ to: email, code, minutes: emailLimits.codeTtlSec / 60 }));
+      } catch (err) {
+        await codesRepo.deleteCode(db, created.id).catch(() => {});
+        console.error('[email] Không gửi được mã đăng nhập:', err?.message);
+        throw new ApiError(503, 'EMAIL_SEND_FAILED', 'Chưa gửi được email. Hãy thử lại sau ít phút.');
+      }
+      res.json({ resendAfterSec: emailLimits.resendSec, expiresInSec: emailLimits.codeTtlSec });
+    },
+  );
+
+  // POST /api/v1/auth/email/verify — đổi mã lấy phiên NoteCraft (trả giống /auth/google, thêm isNewUser).
+  router.post(
+    '/auth/email/verify',
+    emailGuard,
+    ready,
+    emailReady,
+    parseJson,
+    requireJson,
+    validate(emailVerifySchema),
+    async (req, res) => {
+      const { email, code, deviceName } = req.valid.body;
+      const key = emailKey(email);
+      const expected = hashCode(emailCodeSecret, key, code);
+      const result = await retryOnConflict(() =>
+        withTransaction(async (client) => {
+          const check = await codesRepo.checkCode(client, {
+            key,
+            matches: (stored) => sameHash(stored, expected),
+            maxAttempts: emailLimits.maxAttempts,
+          });
+          if (check.status !== 'ok') return { check };
+          const signed = await usersRepo.signInWithEmail(client, email);
+          // Ném lỗi ở đây thì transaction hủy, mã vẫn còn nguyên (chưa bị đánh dấu đã dùng).
+          if (signed.user.isLocked) throw accountLocked();
+          if (signed.user.role === 'admin') throw adminNeedsPassword();
+          return { check, signed };
+        }, db),
+      );
+
+      const { check, signed } = result;
+      if (check.status === 'wrong') {
+        throw new ApiError(400, 'CODE_INVALID', `Mã chưa đúng. Còn ${check.attemptsLeft} lần thử.`, {
+          attemptsLeft: check.attemptsLeft,
+        });
+      }
+      if (check.status === 'locked') {
+        throw new ApiError(400, 'CODE_LOCKED', 'Mã này đã bị khóa do nhập sai nhiều lần. Hãy gửi mã mới.');
+      }
+      if (check.status === 'expired') {
+        throw new ApiError(400, 'CODE_EXPIRED', 'Mã đã hết hạn hoặc đã được dùng. Hãy gửi mã mới.');
+      }
+      const { isLocked: _locked, ...user } = signed.user;
+      const session = await issue(user.uid, deviceName ?? null);
+      res.json(await signedIn(session, user, signed.isNewUser));
     },
   );
 
@@ -221,6 +368,10 @@ function authRoutes({
   );
 
   return router;
+}
+
+function waitText(seconds) {
+  return seconds < 60 ? `${seconds} giây` : `${Math.ceil(seconds / 60)} phút`;
 }
 
 module.exports = { authRoutes };

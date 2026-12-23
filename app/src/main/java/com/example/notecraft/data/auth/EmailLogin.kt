@@ -1,8 +1,8 @@
 package com.example.notecraft.data.auth
 
 /**
- * Đăng nhập bằng email + mã 6 số. Giao diện chỉ biết interface này;
- * bản debug đang nối với FakeEmailLogin, khi có API thì thay ở hàm emailLogin() (src/debug, src/release).
+ * Đăng nhập bằng email + mã 6 số. Giao diện chỉ biết interface này; bản chạy thật là [ServerEmailLogin]
+ * (POST /api/v1/auth/email/start và /verify), test dùng bản giả.
  */
 interface EmailLogin {
     /** Xin gửi mã tới [email]. */
@@ -21,6 +21,8 @@ sealed interface CodeRequest {
     data class Sent(val resendAfterSec: Int) : CodeRequest
     data class TooMany(val retryAfterSec: Int) : CodeRequest
     data object Offline : CodeRequest
+    /** Lỗi khác từ máy chủ, [message] đã là câu tiếng Việt để hiện thẳng lên màn hình. */
+    data class Failed(val message: String) : CodeRequest
 }
 
 sealed interface CodeCheck {
@@ -32,4 +34,6 @@ sealed interface CodeCheck {
     /** Kiểm tra mã quá dồn dập: chờ [retryAfterSec] giây, mã vẫn còn dùng được. */
     data class TooMany(val retryAfterSec: Int) : CodeCheck
     data object Offline : CodeCheck
+    /** Lỗi khác (vd. tài khoản bị khóa). Mã vẫn còn dùng được. */
+    data class Failed(val message: String) : CodeCheck
 }

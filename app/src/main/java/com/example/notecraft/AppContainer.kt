@@ -12,7 +12,8 @@ import kotlinx.coroutines.withContext
 import com.example.notecraft.data.NoteRepository
 import com.example.notecraft.data.auth.AuthRepository
 import com.example.notecraft.data.auth.EmailLogin
-import com.example.notecraft.data.auth.emailLogin
+import com.example.notecraft.data.auth.ServerEmailLogin
+import com.example.notecraft.data.remote.LoginResponse
 import com.example.notecraft.data.local.AppDatabase
 import com.example.notecraft.data.remote.AiRepository
 import com.example.notecraft.data.remote.LogoutRequest
@@ -30,11 +31,15 @@ class AppContainer(context: Context) {
 
     val db = AppDatabase.create(appContext)
     val auth = AuthRepository(appContext)
-    /** null = bản này chưa có đăng nhập email (ẩn trên màn chào). */
-    val emailLogin: EmailLogin? = emailLogin()
     val reminders = ReminderScheduler(appContext, db.noteDao(), auth)
     val server = ServerConfig(appContext)
     val client = ServerClient(server, auth)
+    /** Đăng nhập bằng mã email: mã đúng thì lưu phiên như đăng nhập Google. */
+    val emailLogin: EmailLogin = ServerEmailLogin(
+        start = client::emailStart,
+        verify = { email, code -> client.emailVerify(email, code, android.os.Build.MODEL) },
+        onSignedIn = ::signInWithEmail,
+    )
     val ai = AiRepository(client)
     val sync = SyncManager(appContext, db, auth, client, reminders)
     val notes = NoteRepository(db, auth, reminders) {
@@ -54,10 +59,17 @@ class AppContainer(context: Context) {
      */
     suspend fun signInWithGoogle(activity: android.app.Activity) {
         val idToken = auth.googleIdToken(activity)
-        val login = client.login(idToken, android.os.Build.MODEL)
-        val user = login.user.toAppUser()
+        saveLogin(client.login(idToken, android.os.Build.MODEL))
+    }
+
+    private suspend fun signInWithEmail(login: LoginResponse) = saveLogin(login)
+
+    private suspend fun saveLogin(login: LoginResponse) {
         // Đổi tài khoản trên cùng máy: dữ liệu tài khoản cũ vẫn nằm riêng theo uid.
-        auth.saveSignIn(user, SessionTokens(login.accessToken, login.accessExpiresAt, login.refreshToken))
+        auth.saveSignIn(
+            login.user.toAppUser(),
+            SessionTokens(login.accessToken, login.accessExpiresAt, login.refreshToken),
+        )
         onSignedIn()
     }
 
