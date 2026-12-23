@@ -30,6 +30,7 @@ const outputOut = (o) => ({
   createdAt: ms(o.created_at),
   decidedAt: ms(o.decided_at),
   approvedIds: o.approved_ids ?? null,
+  ...(o.request && { request: o.request }),
 });
 
 const runNotFound = () => new ApiError(404, 'RUN_NOT_FOUND', 'Không tìm thấy lần chạy này.');
@@ -138,9 +139,10 @@ async function listRuns(db, uid, { limit }) {
 /** Kết quả gợi ý (chưa quyết định) của người dùng, lọc theo ghi chú nếu có. */
 async function listOutputs(db, uid, { noteId, status }) {
   const args = [uid, status];
-  const note = noteId ? `AND note_id = $${args.push(noteId)}` : '';
+  const note = noteId ? `AND o.note_id = $${args.push(noteId)}` : '';
   const res = await db.query(
-    `SELECT * FROM agent_outputs WHERE uid = $1 AND status = $2 ${note} ORDER BY created_at DESC LIMIT 20`,
+    `SELECT o.*, r.request FROM agent_outputs o JOIN agent_runs r ON r.id = o.run_id
+      WHERE o.uid = $1 AND o.status = $2 ${note} ORDER BY o.created_at DESC LIMIT 20`,
     args,
   );
   return { outputs: res.rows.map(outputOut) };

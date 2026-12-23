@@ -195,6 +195,7 @@ internal fun SessionAgentSheet(
                 ).collect { ev ->
                     when (ev) {
                         is AgentEvent.Started -> steps += "Thư ký AI đã nhận việc"
+                        is AgentEvent.Waiting -> steps += "AI đang bận, sẽ tự làm tiếp sau ${ev.wait.seconds} giây"
                         is AgentEvent.Step -> {
                             val label = when {
                                 ev.step.kind == "tool" && ev.step.tool == "read_session_posts" -> "Đang đọc các ghi chú được góp"

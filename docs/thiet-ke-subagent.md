@@ -53,7 +53,7 @@ Android app
 |---|---|---|
 | **Gọi trực tiếp** `@hoc-tap tạo câu hỏi chương 3` | Người dùng chỉ định agent | 1 agent con: 1–4 lượt |
 | **Sự kiện** (ghi chú mới, gần hạn, trước buổi họp) | Bảng ánh xạ cố định: sự kiện → agent | 1 agent con: 1–4 lượt |
-| **Yêu cầu mở** `/agent chuẩn bị họp thứ 5` | Không khớp luật nào | Điều phối (1–2) + 1–3 agent con |
+| **Yêu cầu mở** `/agent chuẩn bị họp thứ 5` | Không khớp luật nào | Câu hỏi thông tin: 1 lượt, điều phối viên tự trả lời. Nhờ làm việc: điều phối (2) + 1–3 agent con |
 
 Trong 3 lối vào, chỉ lối thứ ba dùng LLM điều phối. Đây chính là cách *Building effective agents* chia: routing (workflow) dùng cho việc đã biết trước, orchestrator–workers dùng cho việc mà "các việc con không định trước".
 
@@ -96,6 +96,15 @@ Theo bài của Anthropic, mỗi agent con cần **mục tiêu, định dạng �
 }
 ```
 
+**Chỉ trả đúng thứ người dùng yêu cầu** (đã làm). Hỏi "OSPF dùng thuật toán gì?" thì chỉ có câu trả lời, không kèm câu hỏi ôn hay danh sách lỗi:
+
+- Điều phối viên nhận **toàn văn** tối đa 6 ghi chú liên quan nhất (tổng 20.000 ký tự, phần còn lại chỉ có trích đoạn) và tự trả lời câu hỏi thông tin. Chỉ giao việc khi người dùng nhờ một thứ do agent con làm ra.
+- `delegate` có thêm trường bắt buộc `wants`: `hoc-tap` → `cau_hoi_on`, `cho_chua_ro`; `kiem-tra` → `tim_loi`; `thu-ky` → `bien_ban`, `giao_viec`, `loi_nhac`. Code (`narrow` trong `definitions/shape.js`) bỏ hẳn công cụ và trường kết quả không được yêu cầu, không trông vào việc model tự giác.
+- Điều phối viên chỉ nhận lại kết luận và **số lượng** của từng loại kết quả, không nhận nội dung, nên không chép đáp án vào câu trả lời. App hiện chi tiết từ kết quả gốc của agent con.
+- Mỗi `wants` có `asks`: các từ cho thấy người dùng thật sự xin thứ đó. Yêu cầu không chứa từ nào thì lần giao đầu bị từ chối (`refused`) kèm lời nhắc tự trả lời; model gọi lại lần nữa thì cho qua, vì người dùng có thể diễn đạt khác. Có @Skill thì không đối chiếu.
+- Điều phối viên nhận thêm **tiêu đề của mọi ghi chú còn lại** (tối đa 150), nên câu hỏi dạng liệt kê ("các bài học tôi đã học") không bị giới hạn trong các ghi chú khớp từ khóa và ghi chú gần đây.
+- Câu trả lời hứa "đã soạn sẵn bên dưới" mà bên dưới không có gì: nếu người dùng có nhờ thật thì server buộc model gọi `delegate` (function calling mode `ANY`), không thì yêu cầu viết lại. Vẫn hứa suông thì server bỏ câu đó và nói thẳng là chưa soạn được.
+
 ### 4.3 Ngữ cảnh riêng, kết quả cô đọng
 
 - Mỗi agent con chạy với **lịch sử hội thoại riêng**, không thấy hội thoại của điều phối viên (giống session thread trong Managed Agents).
@@ -129,15 +138,20 @@ runAgent(def, brief, run):
 
 | Loại yêu cầu | Số agent con tối đa | Tổng lượt gọi model tối đa |
 |---|---|---|
-| Gọi trực tiếp / sự kiện | 1 | 4 |
-| Yêu cầu mở | 3 | 10 |
+| Gọi trực tiếp | 1 | 4–8 tùy agent (`budget` trong định nghĩa) |
+| Yêu cầu mở | 3 | 16 (điều phối 4 lượt; mỗi agent con 3–4 lượt, luôn chừa 1 lượt để tổng hợp) |
 
-Ngân sách này dùng chung `quota.js` hiện có. Nếu hết hạn mức RPM, run **chờ rồi chạy tiếp** chứ không báo lỗi ngay, vì đây là việc nền. Riêng yêu cầu người dùng đang chờ thì báo lại `Retry-After` như hiện tại.
+Để không tốn lượt gọi chỉ để xin đọc, máy chủ **đọc sẵn** ghi chú nguồn, người có trong ghi chú và ghi chú cùng chủ đề rồi đưa thẳng vào ngữ cảnh của agent. Điều phối viên nhận sẵn danh sách ghi chú ứng viên. Các lần đọc sẵn này đi qua đúng lớp công cụ nên quyền vẫn được kiểm tra.
 
-**Xử lý lỗi** (bài của Anthropic: lỗi của agent cộng dồn, nên cần cho agent biết khi công cụ lỗi và cần lưu tiến độ để chạy tiếp):
+**Hết hạn mức RPM thì chờ rồi chạy tiếp** (đã làm): run chờ đúng số giây Gemini yêu cầu, trong giới hạn khoảng 150 giây kể từ khi bắt đầu, và phát sự kiện SSE `wait` để app đếm ngược cho người dùng. Người mở lại app giữa lúc chờ vẫn nhận được sự kiện này. Lỗi tạm thời (quá thời gian, 5xx, Gemini kết thúc mà không viết gì) được gọi lại tối đa 2 lần; trả lời rỗng thì lần gọi lại có thêm lời nhắc. Quá giới hạn chờ thì run dừng và trả phần đã xong.
+
+**Xử lý lỗi** (bài của Anthropic: lỗi của agent cộng dồn, nên cần cho agent biết khi công cụ lỗi):
 - Công cụ lỗi thì trả lỗi rõ ràng vào `functionResponse` để model tự xử lý, không làm sập run.
-- Mỗi bước được ghi vào `agent_steps`. Server khởi động lại thì run đang dở tiếp tục từ bước cuối.
-- Một agent con thất bại không làm hỏng cả run. Điều phối viên ghi rõ "phần X chưa làm được".
+- Lượt cuối của mỗi agent tắt công cụ và yêu cầu trả kết quả, để không hết lượt khi chưa có câu trả lời. Kết quả sai định dạng JSON được yêu cầu viết lại một lần.
+- **Một agent con thất bại không làm hỏng cả run.** Kết quả và đề xuất của agent đã xong được giữ, phần chưa làm được ghi rõ cho người dùng. Nếu chính lượt tổng hợp hỏng, máy chủ tự ghép câu trả lời từ kết quả của agent con và run có trạng thái `incomplete`, không phải `failed`.
+- **Chưa làm: chạy tiếp sau khi máy chủ khởi động lại.** Mỗi bước vẫn được ghi vào `agent_steps`, nhưng run đang dở lúc máy chủ tắt bị đánh dấu `failed` và người dùng phải gửi lại.
+
+**App mất kết nối hoặc bị đóng giữa chừng** không ảnh hưởng tới run, vì run chạy trên máy chủ. App tự nối lại SSE; khi mở lại, app tìm run đang chạy hoặc kết quả đang chờ duyệt rồi hiện tiếp.
 
 ## 6. Lớp công cụ
 
@@ -155,6 +169,7 @@ Theo nguồn: giao diện giữa agent và công cụ quan trọng ngang giao di
 Các luật bảo vệ:
 - Agent **chỉ thấy công cụ trong `def.tools`**. Gọi công cụ ngoài danh sách thì server từ chối, không dựa vào lời dặn trong prompt.
 - Nội dung ghi chú đưa vào model được **bọc làm dữ liệu** (giống `noteBlock()` hiện có). Ghi chú được chia sẻ từ người khác có thể chứa câu lệnh lừa AI, nên mọi hành động ra ngoài đều đi qua duyệt.
+- **Nội dung phòng** (`agents/rooms.js`): chỉ điều phối viên đọc, theo đúng quy tắc người dùng tự mở buổi xem được. Đọc thẻ cả phòng xem được và bản chung; **không** đọc thẻ "Riêng tư" và "Chỉ góp tổng hợp" của người khác. Quyền kiểm tra lại ở mỗi lần đọc, nên rời phòng hay đổi chế độ là hết đọc ngay. Máy chủ đưa sẵn tối đa 6 thẻ khớp yêu cầu kèm tên người ghi, tên buổi. Agent con chỉ nhận thẻ mà điều phối viên giao, và không sửa, giao việc hay đặt nhắc trên thẻ đó: muốn làm thì "Lưu về sổ" trước.
 - Công cụ nhận **id**, không nhận đường dẫn hay câu SQL. Server tự gắn `uid`, model không tự truyền `uid`.
 
 ## 7. Dữ liệu (migration mới `005_agents.sql`)
@@ -169,7 +184,7 @@ Các luật bảo vệ:
 ## 8. Phía Android
 
 - **Thẻ gợi ý** dưới ghi chú: *"Agent học tập đã tạo 8 câu hỏi. Xem / Bỏ qua"*. Kết quả không bao giờ tự ghi đè ghi chú.
-- **Danh sách bước đang chạy** qua SSE: "đang đọc 5 ghi chú", "đang giao cho agent kiểm tra". Nguồn khuyên hiển thị rõ các bước lập kế hoạch của agent.
+- **Tiến độ theo từng phần việc** qua SSE: mỗi agent con một dòng (đang làm, xong, chưa xong), kèm đếm ngược khi chờ hạn mức. Nguồn khuyên hiển thị rõ các bước lập kế hoạch của agent.
 - **Màn hình duyệt** cho `share_task` và `propose_note_edit`.
 - **Thông báo FCM** khi run nền chạy xong hoặc đang chờ duyệt.
 - Có thể dùng lại `ChatScreen` hiện có làm nơi gõ `@agent` và `/agent`.
@@ -187,7 +202,7 @@ Các luật bảo vệ:
 | `maxTurns`, trạng thái `incomplete` | *Building effective agents*: điều kiện dừng, giới hạn số vòng |
 | Công cụ mô tả rõ, khó dùng sai, quyền kiểm tra bằng code | *Building effective agents*, Phụ lục 2 (ACI, poka-yoke) |
 | Gửi lại nguyên phần trả lời của model trong vòng lặp | Gemini function calling (thought signatures) |
-| Lưu từng bước để chạy tiếp, báo lỗi công cụ cho model | Bài multi-agent research: xử lý lỗi, checkpoint |
+| Lưu từng bước (chưa dùng để chạy tiếp), báo lỗi công cụ cho model | Bài multi-agent research: xử lý lỗi, checkpoint |
 | Đánh giá bằng khoảng 20 tình huống thật ngay từ đầu | Bài multi-agent research: phần đánh giá |
 
 ## 10. Đánh giá
@@ -201,9 +216,10 @@ Theo nguồn: nên bắt đầu sớm với khoảng 20 tình huống, chấm **
 
 | Rủi ro | Ghi chú |
 |---|---|
-| **Hạn mức Gemini thấp** (mặc định 5 RPM/model trong `quota.js`) | Một yêu cầu mở có thể cần tới 10 lượt gọi, tức **khoảng 2 phút** nếu chỉ có 5 RPM. Cần nâng gói Gemini hoặc chấp nhận chạy nền |
+| **Hạn mức Gemini thấp** (mặc định 5 RPM/model trong `quota.js`) | Hạn mức dùng chung cho mọi người dùng của máy chủ. Một yêu cầu mở dùng tối đa 16 lượt gọi, nên khi đông người sẽ phải chờ; app báo đang chờ và cho đóng bảng. Muốn nhanh hơn cần nâng gói Gemini |
 | Model rẻ (`flash-lite`) điều phối kém | Có thể dùng model mạnh hơn cho điều phối viên và model rẻ cho agent con (bài của Anthropic dùng model mạnh làm lead, model nhẹ hơn làm subagent) |
-| Prompt injection qua ghi chú được chia sẻ | Giảm thiểu bằng duyệt và quyền kiểm tra bằng code, không loại bỏ hoàn toàn |
+| Nội dung người khác ghi trong phòng được gửi tới Gemini | Chỉ phần cả phòng xem được, khi một thành viên hỏi agent; màn hình chọn chế độ chia sẻ nói rõ điều này |
+| Prompt injection qua ghi chú được chia sẻ hoặc thẻ trong phòng | Giảm thiểu bằng duyệt và quyền kiểm tra bằng code, không loại bỏ hoàn toàn |
 | Kết quả sai | Luôn là gợi ý, người dùng duyệt |
 
 ## 12. Thứ tự làm đề xuất

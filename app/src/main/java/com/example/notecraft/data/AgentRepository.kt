@@ -6,6 +6,7 @@ import com.example.notecraft.data.remote.AgentOutput
 import com.example.notecraft.data.remote.AgentRun
 import com.example.notecraft.data.remote.AgentRunRequest
 import com.example.notecraft.data.remote.AgentStep
+import com.example.notecraft.data.remote.AgentWait
 import com.example.notecraft.data.remote.AiException
 import com.example.notecraft.data.remote.ServerClient
 import com.google.gson.Gson
@@ -20,6 +21,8 @@ import kotlin.coroutines.coroutineContext
 sealed interface AgentEvent {
     data class Started(val runId: String) : AgentEvent
     data class Step(val step: AgentStep) : AgentEvent
+    /** Máy chủ đang chờ AI rồi tự làm tiếp, không phải lỗi. */
+    data class Waiting(val wait: AgentWait) : AgentEvent
     /** [run] có trạng thái cuối và kết quả gợi ý (nếu agent tạo được). */
     data class Finished(val run: AgentRun) : AgentEvent
 }
@@ -47,34 +50,78 @@ class AgentRepository(
         follow(session, run.id)
     }.flowOn(Dispatchers.IO)
 
-    /** Đọc luồng SSE đến sự kiện "end"; mất kết nối giữa chừng thì hỏi lại trạng thái run. */
-    private suspend fun kotlinx.coroutines.flow.FlowCollector<AgentEvent>.follow(session: ServerClient.Session, runId: String) {
-        try {
-            val body = session.data { api, token -> api.agentEvents(token, runId) }
-            body.use {
-                val source = it.source()
-                var event: String? = null
-                while (coroutineContext.isActive) {
-                    val line = source.readUtf8Line() ?: break
-                    when {
-                        line.startsWith("event:") -> event = line.substringAfter(':').trim()
-                        line.startsWith("data:") && event == "step" ->
-                            emit(AgentEvent.Step(gson.fromJson(line.substringAfter(':'), AgentStep::class.java)))
-                        line.startsWith("data:") && event == "end" -> break
+    /**
+     * Đọc luồng SSE đến khi run kết thúc. Mất kết nối giữa chừng thì nối lại: run vẫn chạy trên máy chủ và luồng
+     * phát lại cả các bước cũ, nên chỉ phát bước chưa thấy. [reopen]: xem lại kết quả ở đâu nếu mất mạng quá lâu.
+     */
+    private suspend fun kotlinx.coroutines.flow.FlowCollector<AgentEvent>.follow(
+        session: ServerClient.Session,
+        runId: String,
+        reopen: String = "khi bạn mở lại ghi chú",
+    ) {
+        var seen = 0
+        var attempt = 0
+        while (true) {
+            try {
+                session.data { api, token -> api.agentEvents(token, runId) }.use { body ->
+                    val source = body.source()
+                    var event: String? = null
+                    while (coroutineContext.isActive) {
+                        val line = source.readUtf8Line() ?: break
+                        if (line.startsWith("event:")) event = line.substringAfter(':').trim()
+                        if (!line.startsWith("data:")) continue
+                        val data = line.substringAfter(':')
+                        when (event) {
+                            "step" -> {
+                                val step = gson.fromJson(data, AgentStep::class.java)
+                                attempt = 0
+                                if (step.seq > seen) { seen = step.seq; emit(AgentEvent.Step(step)) }
+                            }
+                            "wait" -> emit(AgentEvent.Waiting(gson.fromJson(data, AgentWait::class.java)))
+                            "end" -> break
+                        }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: java.io.IOException) {
+                // Đứt giữa luồng: hỏi trạng thái rồi nối lại bên dưới.
+            } catch (e: AiException) {
+                if (!e.retryable()) throw e
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: java.io.IOException) {
-            // Run vẫn chạy tiếp trên máy chủ: bỏ qua, đọc trạng thái bên dưới.
+            val run = try {
+                session.data { api, token -> api.agentRun(token, runId) }
+            } catch (e: AiException) {
+                if (!e.retryable()) throw e
+                null
+            }
+            if (run != null && run.status != "running") return emit(AgentEvent.Finished(run))
+            val wait = RECONNECT_SECONDS.getOrNull(attempt++)
+                ?: throw AiException("Mất kết nối khi theo dõi agent. Agent vẫn làm tiếp, kết quả sẽ hiện $reopen.")
+            kotlinx.coroutines.delay(wait * 1000L)
         }
-        val run = session.data { api, token -> api.agentRun(token, runId) }
-        if (run.status == "running") {
-            throw AiException("Mất kết nối khi theo dõi agent. Kết quả sẽ hiện khi bạn mở lại ghi chú.")
-        }
-        emit(AgentEvent.Finished(run))
     }
+
+    /** Mất mạng hoặc máy chủ đang khởi động lại thì thử lại được; máy chủ từ chối (4xx) thì không. */
+    private fun AiException.retryable(): Boolean = when (val c = cause) {
+        is retrofit2.HttpException -> c.code() >= 500
+        is javax.net.ssl.SSLException -> false
+        else -> c is java.io.IOException
+    }
+
+    /** Lần chạy gần nhất còn dở trên máy chủ mà khớp [match] (app bị đóng giữa chừng), null nếu không có. */
+    suspend fun running(match: (AgentRun) -> Boolean): AgentRun? {
+        if (auth.uid.isEmpty()) return null
+        return client.connect().data { api, token -> api.agentRuns(token, 5) }.runs
+            .firstOrNull { it.status == "running" && match(it) }
+    }
+
+    /** Theo dõi tiếp một lần chạy có sẵn. */
+    fun resume(runId: String, reopen: String = "khi bạn mở lại ghi chú"): Flow<AgentEvent> = flow {
+        requireAccount()
+        emit(AgentEvent.Started(runId))
+        follow(client.connect(), runId, reopen)
+    }.flowOn(Dispatchers.IO)
 
     /** Yêu cầu mở cho điều phối viên: tự tìm ghi chú, chia việc cho các agent con. */
     fun ask(request: String, skillSlug: String? = null, skillPrompt: String? = null): Flow<AgentEvent> = flow {
@@ -87,7 +134,7 @@ class AgentRepository(
             )
         }
         emit(AgentEvent.Started(run.id))
-        follow(session, run.id)
+        follow(session, run.id, REOPEN_ASK)
     }.flowOn(Dispatchers.IO)
 
     /** Lấy danh sách mẫu @Skill hệ thống do Web Admin cấu hình. */
@@ -142,5 +189,11 @@ class AgentRepository(
 
     private fun requireAccount() {
         if (auth.uid.isEmpty()) throw AiException("Hãy đăng nhập để dùng agent.")
+    }
+
+    companion object {
+        const val REOPEN_ASK = "khi bạn mở lại \"Hỏi agent\""
+        /** Khoảng nghỉ giữa các lần nối lại, tổng khoảng hai phút. */
+        private val RECONNECT_SECONDS = listOf(1, 2, 4, 8, 15, 15, 15, 30, 30)
     }
 }

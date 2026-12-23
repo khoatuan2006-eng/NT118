@@ -20,7 +20,7 @@ const GEMINI_MESSAGES = {
 };
 
 class GeminiError extends ApiError {
-  constructor(internalMessage, status = 502, { retryAfter, cause } = {}) {
+  constructor(internalMessage, status = 502, { retryAfter, cause, transient = false, empty = false } = {}) {
     const [code, message] = GEMINI_MESSAGES[status] || GEMINI_MESSAGES[502];
     super(
       status in GEMINI_MESSAGES ? status : 502,
@@ -30,6 +30,10 @@ class GeminiError extends ApiError {
     this.internalMessage = internalMessage;
     if (cause) this.cause = cause;
     this.retryAfter = retryAfter;
+    // Lỗi tạm thời (quá tải, mất kết nối, quá chậm): gọi lại sau ít giây thường được.
+    this.transient = transient;
+    // Gemini nhận yêu cầu nhưng không viết gì: gọi lại y nguyên dễ rỗng tiếp, nên cần nhắc thêm.
+    this.empty = empty;
     if (retryAfter) this.headers = { 'Retry-After': String(retryAfter) };
   }
 }
@@ -133,7 +137,7 @@ function createGemini({
   }
 
   /** Gửi một body generateContent, thử model dự phòng khi cần. Trả { data, model }. */
-  async function send(payload, timeoutMs = 90000) {
+  async function send(payload, timeoutMs = 90000, firstAttemptMs = 35000) {
     const body = JSON.stringify(payload);
     const total = AbortSignal.timeout(timeoutMs);
     let previous;
@@ -148,7 +152,9 @@ function createGemini({
       let res, data;
       try {
         const signal =
-          attempt === 0 && models.length > 1 ? AbortSignal.any([total, AbortSignal.timeout(35000)]) : total;
+          attempt === 0 && models.length > 1
+            ? AbortSignal.any([total, AbortSignal.timeout(firstAttemptMs)])
+            : total;
         res = await request(
           BASE + '/models/' + bucket.model + ':generateContent',
           { method: 'POST', body },
@@ -160,9 +166,12 @@ function createGemini({
         });
       } catch (error) {
         if (!['TimeoutError', 'AbortError'].includes(error.name))
-          throw new GeminiError(`Lỗi kết nối Gemini: ${error.message}`, 502, { cause: error });
-        failed = new GeminiError('Gemini phản hồi chậm', 504);
-        quota.pause(bucket, 30);
+          throw new GeminiError(`Lỗi kết nối Gemini: ${error.message}`, 502, {
+            cause: error,
+            transient: true,
+          });
+        failed = new GeminiError('Gemini phản hồi chậm', 504, { transient: true });
+        quota.pause(bucket, 10);
         if (total.aborted) throw failed;
         continue;
       }
@@ -177,8 +186,11 @@ function createGemini({
         failed = new GeminiError('Hết hạn mức Gemini', 429, { retryAfter: seconds });
         if (!scoped) throw failed;
       } else if ([502, 503, 504].includes(res.status)) {
-        quota.pause(bucket, retrySeconds(res, data));
-        failed = new GeminiError('Model tạm thời không khả dụng', res.status === 504 ? 504 : 502);
+        // Quá tải thường hết sau vài giây, nên chỉ nghỉ ngắn nếu Gemini không nói rõ phải chờ bao lâu.
+        quota.pause(bucket, retrySeconds(res, data, 10));
+        failed = new GeminiError('Model tạm thời không khả dụng', res.status === 504 ? 504 : 502, {
+          transient: true,
+        });
       } else {
         throw new GeminiError('Gemini từ chối yêu cầu');
       }
@@ -190,21 +202,31 @@ function createGemini({
    * Một lượt trong vòng lặp gọi công cụ (function calling) của agent.
    * `contents` là toàn bộ lịch sử Gemini: người gọi phải đẩy lại nguyên `content` trả về
    * (kể cả thoughtSignature), nếu không lượt sau Gemini 3 trả 400.
-   * @param {{system: string, contents: object[], tools: {name: string, description: string, parameters: object}[]}} input
+   * `final`: lượt cuối, model không được gọi công cụ nữa mà phải trả lời. `force`: buộc gọi đúng công cụ này.
+   * @param {{system: string, contents: object[], tools: {name: string, description: string, parameters: object}[], final?: boolean, force?: string|null}} input
    * @returns {Promise<{content: object, calls: {id?: string, name: string, args: object}[], text: string}>}
    */
-  async function generateWithTools({ system, contents, tools }) {
+  async function generateWithTools({ system, contents, tools, final = false, force = null }) {
     if (mock) {
       const text = '**[Chế độ thử: máy chủ chưa có GEMINI_API_KEY]** Agent chưa gọi được Gemini.';
       return { content: { role: 'model', parts: [{ text }] }, calls: [], text };
     }
-    const { data, model: used } = await send({
-      systemInstruction: { parts: [{ text: system }] },
-      contents,
-      tools: [{ functionDeclarations: tools }],
-      toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
-      generationConfig: { temperature: 0.3, maxOutputTokens: 4096 },
-    });
+    const { data, model: used } = await send(
+      {
+        systemInstruction: { parts: [{ text: system }] },
+        contents,
+        tools: [{ functionDeclarations: tools }],
+        toolConfig: {
+          functionCallingConfig: force
+            ? { mode: 'ANY', allowedFunctionNames: [force] }
+            : { mode: final ? 'NONE' : 'AUTO' },
+        },
+        generationConfig: { temperature: 0.3, maxOutputTokens: 8192 },
+      },
+      // Một lượt của agent thường xong trong vài giây: quá 15 giây là bị treo, chuyển model dự phòng luôn.
+      40000,
+      15000,
+    );
     const content = data.candidates?.[0]?.content;
     const parts = content?.parts || [];
     const calls = parts
@@ -226,7 +248,10 @@ function createGemini({
       .trim();
     if (!text) {
       const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason || 'không rõ';
-      throw new GeminiError(`Gemini không trả lời (lý do: ${reason})`);
+      // Model đôi khi kết thúc bình thường mà không viết gì, hoặc viết hỏng lời gọi công cụ: gọi lại là được.
+      // Bị chặn nội dung (SAFETY…) hay hết độ dài thì gọi lại cũng vậy.
+      const transient = ['STOP', 'MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL', 'OTHER'].includes(reason);
+      throw new GeminiError(`Gemini không trả lời (lý do: ${reason})`, 502, { transient, empty: transient });
     }
     return text;
   }

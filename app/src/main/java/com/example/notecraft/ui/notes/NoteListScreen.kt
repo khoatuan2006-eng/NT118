@@ -188,7 +188,13 @@ fun NoteListScreen(
 
     if (showAsk) com.example.notecraft.ui.agent.AgentAskSheet(askVm, onClose = { showAsk = false }, onOpenNote = onOpenNote)
     androidx.compose.runtime.LaunchedEffect(askVm.message) {
-        askVm.message?.let { snackbar.showSnackbar(it); askVm.message = null }
+        askVm.message?.let {
+            // Agent xong lúc đang đóng bảng: cho mở lại ngay từ thông báo.
+            val waiting = askVm.state !is com.example.notecraft.ui.editor.AgentUi.Idle
+            val tapped = snackbar.showSnackbar(it, actionLabel = if (waiting) "Xem" else null, duration = androidx.compose.material3.SnackbarDuration.Long)
+            if (tapped == androidx.compose.material3.SnackbarResult.ActionPerformed) showAsk = true
+            askVm.message = null
+        }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.import(context.contentResolver, uris)
@@ -316,6 +322,7 @@ fun NoteListScreen(
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
                                     if (!user?.uid.isNullOrEmpty()) DropdownMenuItem(
                                         text = { Text("Hỏi agent") },
+                                        leadingIcon = { Icon(rememberVectorPainter(NcIcons.Agent), null) },
                                         onClick = { menuOpen = false; showAsk = true },
                                     )
                                     DropdownMenuItem(
@@ -363,6 +370,9 @@ fun NoteListScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (!user?.uid.isNullOrEmpty()) item(key = "ask-agent") {
+                        com.example.notecraft.ui.agent.AskAgentChip(askVm.state) { showAsk = true }
+                    }
                     if (folders.isNotEmpty()) {
                         item(key = "all-folders") {
                             FolderFilterChip("Tất cả", null, selected = category == null) { vm.category.value = null }

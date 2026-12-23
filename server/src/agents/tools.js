@@ -1,5 +1,8 @@
 const { randomUUID } = require('node:crypto');
 const { z } = require('zod');
+const { text, list, plain } = require('./definitions/shape');
+const { FILLER_WORDS } = require('./search');
+const { findRoomPosts, readRoomPosts, roomContext } = require('./rooms');
 
 /**
  * Lớp công cụ của agent. Mỗi công cụ có:
@@ -8,6 +11,7 @@ const { z } = require('zod');
  * - run(ctx, args): chạy với quyền của ctx.uid. Model không bao giờ tự truyền uid.
  *
  * Quyền đọc: ghi chú của chính người dùng, hoặc ghi chú đang được chia sẻ cho họ (chưa thu hồi).
+ * Riêng điều phối viên (ctx.roomIds) còn đọc nội dung phòng mà người dùng mở phòng cũng xem được (rooms.js).
  */
 
 const MAX_NOTE_CHARS = 8000;
@@ -31,14 +35,20 @@ const readNotes = {
     required: ['noteIds'],
   },
   schema: z.strictObject({ noteIds: z.array(uuid).min(1).max(10) }),
-  async run({ db, uid }, { noteIds }) {
+  async run(ctx, { noteIds }) {
+    const { db, uid } = ctx;
     const ids = [...new Set(noteIds)];
     const res = await db.query(
       `SELECT n.id, n.title, n.content, n.updated_at, n.owner_uid <> $1 AS shared
          FROM notes n WHERE n.id = ANY($2::uuid[]) AND ${READABLE}`,
       [uid, ids],
     );
-    const found = new Set(res.rows.map((r) => r.id));
+    const roomPosts = await readRoomPosts(
+      ctx,
+      ids.filter((id) => ctx.roomIds?.has(id)),
+    );
+    const found = new Set([...res.rows, ...roomPosts].map((r) => r.id));
+    learnIds(ctx, res.rows);
     return {
       notes: res.rows.map((r) => ({
         id: r.id,
@@ -48,11 +58,183 @@ const readNotes = {
         shared: r.shared,
         updatedAt: r.updated_at.toISOString(),
       })),
+      ...(roomPosts.length && { roomPosts }),
       // Không phân biệt "không tồn tại" với "không có quyền", để không lộ ghi chú của người khác.
       notFound: ids.filter((id) => !found.has(id)),
     };
   },
 };
+
+/**
+ * Tìm theo từ khóa, không phân biệt dấu. Ghi chú chứa đủ mọi từ xếp trước; ghi chú chỉ khớp một phần vẫn được
+ * trả về nếu đủ [minHits] từ (mặc định một nửa số từ có nghĩa), vì câu tự nhiên hiếm khi khớp nguyên văn.
+ */
+async function findNotes(db, uid, query, { folderId, exclude = [], minHits = null, limit = 8 } = {}) {
+  const args = [uid, query, FILLER_WORDS, exclude, minHits, limit];
+  const folder = folderId ? `AND n.owner_uid = $1 AND n.folder_id = $${args.push(folderId)}` : '';
+  const res = await db.query(
+    `WITH terms AS (
+       SELECT plainto_tsquery('simple', public.immutable_unaccent($2)) AS every_word,
+              ARRAY(SELECT ('''' || replace(replace(w, '\\', '\\\\'), '''', '''''') || '''')::tsquery
+                      FROM unnest(tsvector_to_array(to_tsvector('simple', public.immutable_unaccent($2)))) w
+                     WHERE w <> ALL($3::text[])) AS words)
+     SELECT * FROM (
+       SELECT n.id, n.title, left(n.content, 240) AS excerpt, n.owner_uid <> $1 AS shared, n.updated_at,
+              n.search_vector @@ t.every_word AS exact, cardinality(t.words) AS total,
+              (SELECT COUNT(*) FROM unnest(t.words) w WHERE n.search_vector @@ w)::int AS hits,
+              (SELECT COALESCE(SUM(ts_rank(n.search_vector, w)), 0) FROM unnest(t.words) w) AS rank
+         FROM notes n, terms t
+        WHERE ${READABLE} AND n.id <> ALL($4::uuid[]) ${folder}) found
+      WHERE exact OR (hits > 0 AND hits >= COALESCE($5::int, CEIL(total / 2.0)))
+      ORDER BY exact DESC, hits DESC, rank DESC, updated_at DESC LIMIT $6`,
+    args,
+  );
+  return res.rows;
+}
+
+/** Ghi chú cùng chủ đề với các ghi chú nguồn (theo tiêu đề), kèm toàn văn, để đối chiếu mâu thuẫn. */
+async function relatedNotes(ctx, noteIds, limit) {
+  const { db, uid } = ctx;
+  const { rows } = await db.query(
+    `SELECT n.title FROM notes n WHERE n.id = ANY($2::uuid[]) AND ${READABLE} AND n.title <> ''`,
+    [uid, noteIds],
+  );
+  const found = new Map();
+  for (const { title } of rows.slice(0, 3)) {
+    for (const n of await findNotes(db, uid, title, { exclude: noteIds, limit })) found.set(n.id, n);
+  }
+  const ids = [...found.keys()].slice(0, limit);
+  if (!ids.length) return [];
+  const { notes } = await readNotes.run(ctx, { noteIds: ids });
+  return notes;
+}
+
+/**
+ * Ghi chú đưa sẵn cho điều phối viên: khớp với yêu cầu, rồi tới các ghi chú sửa gần đây.
+ * Bỏ các ghi chú cấu hình (@Memory, @Skill). [noteIds]: người dùng đã chỉ định thì chỉ lấy đúng chúng.
+ */
+const MAX_FULL_NOTES = 6;
+const MAX_FULL_CHARS = 20_000;
+const MAX_TITLES = 150;
+
+async function candidateNotes(ctx, request, noteIds = []) {
+  const { db, uid } = ctx;
+  const brief = (r) => ({ id: r.id, title: r.title, excerpt: r.excerpt, shared: r.shared });
+  // Những ghi chú đáng chú ý nhất đưa sẵn toàn văn: câu hỏi thông tin trả lời được ngay trong một lượt.
+  const withContent = async (rows) => {
+    const top = rows.slice(0, MAX_FULL_NOTES);
+    if (!top.length) return () => null;
+    const { notes } = await readNotes.run(ctx, { noteIds: top.map((r) => r.id) });
+    const full = new Map();
+    let left = MAX_FULL_CHARS;
+    for (const { id } of top) {
+      const note = notes.find((n) => n.id === id);
+      if (!note || note.truncated || note.content.length > left) continue;
+      left -= note.content.length;
+      full.set(id, note.content);
+    }
+    return (r) => {
+      if (!full.has(r.id)) return brief(r);
+      return { id: r.id, title: r.title, content: full.get(r.id), shared: r.shared };
+    };
+  };
+  if (noteIds.length) {
+    const { rows } = await db.query(
+      `SELECT n.id, n.title, left(n.content, 240) AS excerpt, n.owner_uid <> $1 AS shared
+         FROM notes n WHERE n.id = ANY($2::uuid[]) AND ${READABLE}`,
+      [uid, noteIds],
+    );
+    learnIds(ctx, rows);
+    return { selected: rows.map(await withContent(rows)) };
+  }
+  const usable = (r) => !/^@(memory|skill)/i.test(r.title.trim());
+  const matches = (await findNotes(db, uid, request, { minHits: 1 })).filter(usable);
+  const { rows } = await db.query(
+    `SELECT n.id, n.title, left(n.content, 240) AS excerpt, n.owner_uid <> $1 AS shared
+       FROM notes n WHERE ${READABLE} AND n.id <> ALL($2::uuid[]) AND n.title !~* '^\\s*@(memory|skill)'
+      ORDER BY n.updated_at DESC LIMIT 8`,
+    [uid, matches.map((r) => r.id)],
+  );
+  // Các ghi chú còn lại chỉ đưa tiêu đề: đủ để liệt kê không sót và biết cần đọc thêm ghi chú nào.
+  const rest = await db.query(
+    `SELECT n.id, left(COALESCE(NULLIF(btrim(n.title), ''), n.content), 80) AS title, f.name AS folder,
+            COUNT(*) OVER ()::int AS total
+       FROM notes n LEFT JOIN folders f ON f.id = n.folder_id AND f.owner_uid = $1 AND f.is_deleted = FALSE
+      WHERE ${READABLE} AND n.id <> ALL($2::uuid[]) AND n.title !~* '^\\s*@(memory|skill)'
+      ORDER BY n.updated_at DESC LIMIT ${MAX_TITLES}`,
+    [uid, [...matches, ...rows].map((r) => r.id)],
+  );
+  learnIds(ctx, [...matches, ...rows, ...rest.rows]);
+  const show = await withContent([...matches, ...rows]);
+  // Xếp theo tên để các bài cùng môn đứng cạnh nhau: model gom nhóm ít sót hơn.
+  const others = rest.rows
+    .map(({ id, title, folder }) => ({ id, title, ...(folder && { folder }) }))
+    .sort((x, y) => x.title.localeCompare(y.title, 'vi'));
+  const hidden = (rest.rows[0]?.total ?? 0) - others.length;
+  // Phòng lỗi thì vẫn trả lời được từ ghi chú.
+  const rooms =
+    ctx.roomIds &&
+    (await roomContext(
+      ctx,
+      request,
+      [...matches, ...rows].map((r) => r.id),
+    ).catch((err) => {
+      console.error('agent rooms', err.message);
+      return null;
+    }));
+  return {
+    matches: matches.map(show),
+    recent: rows.map(show),
+    ...(others.length && { others }),
+    ...(rooms && { rooms }),
+    ...(hidden > 0 && {
+      notListed: `còn ${hidden} ghi chú cũ hơn không có ở đây; nếu đang liệt kê thì nói cho người dùng biết`,
+    }),
+  };
+}
+
+/** Nhớ id và tiêu đề các ghi chú đã đưa cho model trong run này. */
+function learnIds(ctx, rows) {
+  ctx.knownIds ??= new Map();
+  for (const { id, title } of rows) ctx.knownIds.set(id, title);
+}
+
+/**
+ * Model nhỏ đôi khi chép sai một ký tự của UUID. Nếu phần đầu (8 ký tự) khớp đúng một id đã đưa cho nó
+ * thì hiểu là id đó. Quyền vẫn được kiểm tra trong từng công cụ.
+ */
+function repairId(ctx, id) {
+  if (typeof id !== 'string' || !ctx.knownIds?.size || ctx.knownIds.has(id)) return id;
+  const near = [...ctx.knownIds.keys()].filter(
+    (known) => known.slice(0, 8) === id.trim().toLowerCase().slice(0, 8),
+  );
+  return near.length === 1 ? near[0] : id;
+}
+
+/**
+ * Người dùng không đọc được mã ghi chú: thay id lọt vào câu chữ bằng tiêu đề (id trong các trường noteId giữ nguyên).
+ * Mã trong ngoặc, ngay sau tiêu đề, thì chỉ cần bỏ.
+ */
+function hideIds(ctx, value) {
+  if (typeof value === 'string') {
+    const titleOf = (id) => {
+      const title = ctx.knownIds?.get(repairId(ctx, id.toLowerCase()));
+      return title ? `"${title}"` : null;
+    };
+    const uuidLike = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+    return value
+      .replace(new RegExp(`\\s*\\((?:id:?\\s*)?${uuidLike}\\)`, 'gi'), '')
+      .replace(new RegExp(`\\b${uuidLike}\\b`, 'gi'), (id) => titleOf(id) ?? 'ghi chú')
+      .replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{8}\b/gi, (id) => titleOf(id) ?? id);
+  }
+  if (Array.isArray(value)) return value.map((v) => hideIds(ctx, v));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, /ids?$/i.test(k) ? v : hideIds(ctx, v)]),
+    );
+  }
+  return value;
+}
 
 const searchNotes = {
   name: 'search_notes',
@@ -68,24 +250,22 @@ const searchNotes = {
     required: ['query'],
   },
   schema: z.strictObject({ query: z.string().trim().min(1).max(200), folderId: uuid.optional() }),
-  async run({ db, uid }, { query, folderId }) {
-    const args = [uid, query];
-    const folder = folderId ? `AND n.owner_uid = $1 AND n.folder_id = $${args.push(folderId)}` : '';
-    const res = await db.query(
-      `SELECT n.id, n.title, left(n.content, 240) AS excerpt, n.owner_uid <> $1 AS shared,
-              ts_rank(n.search_vector, q) AS rank
-         FROM notes n, plainto_tsquery('simple', public.immutable_unaccent($2)) q
-        WHERE ${READABLE} AND n.search_vector @@ q ${folder}
-        ORDER BY rank DESC, n.updated_at DESC LIMIT 8`,
-      args,
-    );
+  async run(ctx, { query, folderId }) {
+    const rows = await findNotes(ctx.db, ctx.uid, query, { folderId });
+    learnIds(ctx, rows);
+    const roomPosts =
+      ctx.roomIds && !folderId ? await findRoomPosts(ctx, query, { exclude: rows.map((r) => r.id) }) : null;
     return {
-      results: res.rows.map((r) => ({ id: r.id, title: r.title, excerpt: r.excerpt, shared: r.shared })),
+      results: rows.map((r) => ({ id: r.id, title: r.title, excerpt: r.excerpt, shared: r.shared })),
+      ...(roomPosts?.length && { roomPosts }),
     };
   },
 };
 
-const MAX_PROPOSALS = 5;
+// Giới hạn đếm theo từng loại: các agent con dùng chung danh sách đề xuất, nhiều việc không được chặn sửa lỗi.
+const MAX_EDITS = 5;
+const MAX_TASKS = 10; // giao việc và lời nhắc
+const countOf = (proposals, ...types) => proposals.filter((p) => types.includes(p.type)).length;
 
 /**
  * Chỉ ĐỀ XUẤT sửa, không ghi vào ghi chú. Đề xuất gom vào ctx.proposals; executor lưu kèm kết quả,
@@ -115,7 +295,8 @@ const proposeNoteEdit = {
   }),
   async run({ db, uid, proposals }, { noteId, find, replace, reason }) {
     if (!proposals) return { error: 'Agent này không được đề xuất sửa.' };
-    if (proposals.length >= MAX_PROPOSALS) return { error: `Đã đủ ${MAX_PROPOSALS} đề xuất. Hãy kết thúc.` };
+    if (countOf(proposals, 'edit') >= MAX_EDITS)
+      return { error: `Đã đủ ${MAX_EDITS} đề xuất sửa. Hãy kết thúc.` };
     if (find === replace) return { error: 'replace giống hệt find.' };
     const res = await db.query(
       `SELECT n.content FROM notes n
@@ -134,7 +315,7 @@ const proposeNoteEdit = {
     if (proposals.some((p) => p.type === 'edit' && p.noteId === noteId && start < p.end && p.start < end)) {
       return { error: 'Đoạn này chồng lên một đề xuất trước.' };
     }
-    if (proposals.length >= MAX_PROPOSALS) return { error: 'Đã đủ số đề xuất.' };
+    if (countOf(proposals, 'edit') >= MAX_EDITS) return { error: 'Đã đủ số đề xuất sửa.' };
     const id = String(proposals.length + 1);
     proposals.push({ type: 'edit', id, noteId, find, replace, reason, start, end });
     return { proposed: true, id };
@@ -176,7 +357,7 @@ const listMembers = {
 /** Chung cho công cụ cần duyệt: kiểm tra số lượng và quyền sửa ghi chú. Trả chuỗi lỗi hoặc null. */
 async function checkProposal(db, uid, proposals, noteId) {
   if (!proposals) return 'Agent này không được tạo đề xuất.';
-  if (proposals.length >= MAX_PROPOSALS * 2) return 'Đã đủ số đề xuất. Hãy kết thúc.';
+  if (countOf(proposals, 'task', 'reminder') >= MAX_TASKS) return 'Đã đủ số đề xuất. Hãy kết thúc.';
   const res = await db.query(
     `SELECT 1 FROM notes n WHERE n.id = $2 AND n.is_deleted = FALSE AND n.is_purged = FALSE AND (
        n.owner_uid = $1 OR EXISTS (SELECT 1 FROM note_shares s WHERE s.note_id = n.id
@@ -197,6 +378,15 @@ function deadline(date, before) {
   return d.toISOString().slice(0, 10);
 }
 
+/** Tìm người theo email, hoặc theo tên không phân biệt dấu. Tên trùng nhau thì không đoán. */
+function findMember(members, who) {
+  if (!who) return null;
+  const byEmail = members.find((m) => m.email.toLowerCase() === who.toLowerCase());
+  if (byEmail) return byEmail;
+  const byName = members.filter((m) => m.display_name && plain(m.display_name) === plain(who));
+  return byName.length === 1 ? byName[0] : null;
+}
+
 /** Đã có dòng checklist cùng nội dung trong ghi chú chưa (không phân biệt hoa thường, đã tích hay chưa). */
 async function taskInNote(db, noteId, task) {
   const res = await db.query('SELECT content FROM notes WHERE id = $1', [noteId]);
@@ -211,35 +401,42 @@ async function taskInNote(db, noteId, task) {
 const shareTask = {
   name: 'share_task',
   description:
-    'Đề xuất giao một việc cho người có trong ghi chú (lấy email bằng list_members). Người dùng phải duyệt; ' +
+    'Đề xuất giao một việc cho người có trong ghi chú (xem members hoặc list_members). Người dùng phải duyệt; ' +
     'khi duyệt, việc được ghi vào ghi chú dạng checklist để mọi người cùng thấy.',
   parameters: {
     type: 'object',
     properties: {
       noteId: { type: 'string', description: 'Id ghi chú (biên bản họp, kế hoạch...)' },
-      assigneeEmail: { type: 'string', description: 'Email người nhận việc, phải có trong list_members' },
+      assignee: { type: 'string', description: 'Email hoặc tên người nhận việc, đúng như trong members' },
       task: { type: 'string', description: 'Việc cần làm, ngắn, bắt đầu bằng động từ' },
       date: { type: 'string', description: 'Ngày hạn ghi chú nhắc tới, YYYY-MM-DD (không bắt buộc)' },
       before: { type: 'boolean', description: 'true nếu ghi chú nói "trước <ngày>" (hạn thật là hôm trước)' },
     },
-    required: ['noteId', 'assigneeEmail', 'task'],
+    required: ['noteId', 'assignee', 'task'],
   },
   schema: z.strictObject({
     noteId: uuid,
-    assigneeEmail: z.string().trim().min(3).max(320).includes('@'), // khớp với list_members ở dưới
+    assignee: z.string().trim().max(320).default(''), // tra trong danh sách người của ghi chú ở dưới
     task: z.string().trim().min(1).max(300),
     date: z.iso.date().optional(),
     before: z.boolean().optional(),
   }),
-  async run({ db, uid, proposals }, { noteId, assigneeEmail, task, date, before = false }) {
+  async run({ db, uid, proposals }, { noteId, assignee, task, date, before = false }) {
     const due = date ? deadline(date, before) : null;
     const denied = await checkProposal(db, uid, proposals, noteId);
     if (denied) return { error: denied };
-    const member = (await noteMembers(db, uid, noteId)).find(
-      (m) => m.email.toLowerCase() === assigneeEmail.toLowerCase(),
-    );
-    if (!member) return { error: 'Người này không có trong ghi chú. Dùng list_members để lấy email đúng.' };
-    if (await taskInNote(db, noteId, task)) return { error: 'Việc này đã có trong checklist của ghi chú.' };
+    const members = await noteMembers(db, uid, noteId);
+    const member = findMember(members, assignee);
+    if (!member) {
+      const known = members
+        .map((m) => (m.display_name ? `${m.display_name} (${m.email})` : m.email))
+        .join(', ');
+      return {
+        error: `${assignee ? `"${assignee}" không khớp đúng một người` : 'Thiếu assignee'}. assignee phải là một trong: ${known}.`,
+      };
+    }
+    if (await taskInNote(db, noteId, task))
+      return { error: 'Việc này đã có trong checklist của ghi chú.', due };
     if (
       proposals.some(
         (p) => p.type === 'task' && p.noteId === noteId && p.task === task && p.email === member.email,
@@ -247,7 +444,7 @@ const shareTask = {
     ) {
       return { error: 'Đã đề xuất việc này rồi.' };
     }
-    if (proposals.length >= MAX_PROPOSALS * 2) return { error: 'Đã đủ số đề xuất.' };
+    if (countOf(proposals, 'task', 'reminder') >= MAX_TASKS) return { error: 'Đã đủ số đề xuất.' };
     const id = String(proposals.length + 1);
     proposals.push({
       type: 'task',
@@ -298,7 +495,10 @@ const createReminder = {
     const time = Date.parse(`${deadline(date, before)}T${hm}:00+07:00`);
     if (!(time > now)) return { error: 'Thời điểm nhắc phải ở tương lai.' };
     if (time > now + 366 * 24 * 3600 * 1000) return { error: 'Chỉ nhắc trong vòng một năm.' };
-    if (proposals.length >= MAX_PROPOSALS * 2) return { error: 'Đã đủ số đề xuất.' };
+    const { rows } = await db.query('SELECT owner_uid, reminder_at FROM notes WHERE id = $1', [noteId]);
+    if (rows[0]?.owner_uid === uid && rows[0].reminder_at?.getTime() === time)
+      return { error: 'Ghi chú đã có sẵn lời nhắc đúng giờ này, không cần đặt lại.' };
+    if (countOf(proposals, 'task', 'reminder') >= MAX_TASKS) return { error: 'Đã đủ số đề xuất.' };
     const id = String(proposals.length + 1);
     proposals.push({ type: 'reminder', id, noteId, at: new Date(time).toISOString(), text });
     return { proposed: true, id, needsApproval: true };
@@ -306,7 +506,16 @@ const createReminder = {
 };
 
 const MAX_DELEGATIONS = 3;
-const SUBAGENTS = ['hoc-tap', 'kiem-tra', 'thu-ky'];
+const SUBAGENT_PARTS = {
+  'hoc-tap': require('./definitions/hoc-tap').wants,
+  'kiem-tra': require('./definitions/kiem-tra').wants,
+  'thu-ky': require('./definitions/thu-ky').wants,
+};
+const SUBAGENT_WANTS = Object.fromEntries(
+  Object.entries(SUBAGENT_PARTS).map(([agent, parts]) => [agent, Object.keys(parts)]),
+);
+const SUBAGENTS = Object.keys(SUBAGENT_WANTS);
+const WANTS = Object.values(SUBAGENT_WANTS).flat();
 
 /**
  * Điều phối viên giao việc cho một agent con (chỉ một cấp: agent con không có công cụ này).
@@ -317,39 +526,86 @@ const delegate = {
   name: 'delegate',
   description:
     'Giao một phần việc cho agent con và nhận kết quả cô đọng. Agent: hoc-tap (chỗ chưa hiểu, câu hỏi ôn), ' +
-    'kiem-tra (sai, mâu thuẫn, lỗi thời, trùng lặp; đề xuất sửa), thu-ky (tóm tắt biên bản, việc cần làm, ' +
-    'giao việc, lời nhắc). Mỗi lần chạy tối đa 3 lần giao. Các lần giao độc lập nên gọi cùng một lượt.',
+    'kiem-tra (sai, mâu thuẫn, lỗi thời, trùng lặp; đề xuất sửa), thu-ky (biên bản, ' +
+    'giao việc, lời nhắc). Không dùng cho câu hỏi thông tin, giải thích, tóm tắt. Mỗi lần chạy tối đa 3 lần giao. Các lần giao độc lập nên gọi cùng một lượt.',
   parameters: {
     type: 'object',
     properties: {
       agent: { type: 'string', enum: SUBAGENTS },
+      wants: {
+        type: 'array',
+        items: { type: 'string', enum: WANTS },
+        description:
+          'Đúng những thứ người dùng đã yêu cầu, không thêm. ' +
+          Object.entries(SUBAGENT_WANTS)
+            .map(([agent, keys]) => `${agent}: ${keys.join(' | ')}`)
+            .join('; '),
+      },
       objective: { type: 'string', description: 'Mục tiêu cụ thể của phần việc này' },
       outputFormat: { type: 'string', description: 'Cần agent con chú trọng trả về gì' },
       noteIds: {
         type: 'array',
         items: { type: 'string' },
-        description: 'Id ghi chú nguồn (từ search_notes)',
+        description: 'Id ghi chú nguồn, hoặc id thẻ trong phòng (rooms.posts)',
       },
       boundaries: {
         type: 'string',
         description: 'Không được làm gì, để agent con không làm trùng việc nhau',
       },
     },
-    required: ['agent', 'objective', 'outputFormat', 'noteIds', 'boundaries'],
+    required: ['agent', 'wants', 'objective', 'outputFormat', 'noteIds', 'boundaries'],
   },
   schema: z.strictObject({
     agent: z.enum(SUBAGENTS),
-    objective: z.string().trim().min(5).max(500),
-    outputFormat: z.string().trim().min(3).max(300),
-    noteIds: z.array(uuid).max(10),
-    boundaries: z.string().trim().min(3).max(300),
+    wants: z.array(z.string()).default([]),
+    // Viết dài quá thì cắt, không từ chối: từ chối là mất cả một lượt gọi.
+    objective: z.string().trim().min(1).pipe(text(500)),
+    outputFormat: text(300),
+    noteIds: list(uuid, 10),
+    boundaries: text(300),
   }),
   async run(ctx, args) {
     if (!ctx.delegate) return { error: 'Agent này không được giao việc.' };
+    const allowed = SUBAGENT_WANTS[args.agent];
+    // Chỉ có một lựa chọn thì khỏi hỏi lại; nhiều lựa chọn mà không nói thì không đoán thay người dùng.
+    const wants = allowed.length === 1 ? allowed : allowed.filter((key) => args.wants.includes(key));
+    if (!wants.length)
+      return { error: `wants của ${args.agent} phải gồm ít nhất một trong: ${allowed.join(', ')}.` };
+    // Yêu cầu không có chữ nào xin thứ này: hỏi lại model một lần. Vẫn cho qua nếu nó gọi lại, vì người dùng
+    // có thể diễn đạt khác những từ đã liệt kê.
+    const asked = plain(ctx.request);
+    ctx.doubted ??= new Set();
+    const unasked = ctx.request
+      ? wants.filter((key) => !SUBAGENT_PARTS[args.agent][key].asks.test(asked) && !ctx.doubted.has(key))
+      : [];
+    if (unasked.length) {
+      unasked.forEach((key) => ctx.doubted.add(key));
+      const what = unasked.map((key) => `${key} (${SUBAGENT_PARTS[args.agent][key].label})`).join(', ');
+      return {
+        status: 'refused',
+        error:
+          `Yêu cầu của người dùng không nhắc tới ${what}. Họ chỉ hỏi thông tin hoặc nhờ liệt kê, tóm tắt thì TỰ TRẢ LỜI từ ghi chú đã có, ` +
+          'không giao việc. Chỉ gọi lại delegate nếu chắc chắn họ xin đúng thứ này.',
+      };
+    }
+    // Thẻ của người khác trong phòng chỉ để đọc: lời nhắc và việc giao phải gắn với ghi chú trong sổ.
+    const postIds = args.noteIds.filter((id) => ctx.roomIds?.has(id));
+    const noteIds = args.noteIds.filter((id) => !postIds.includes(id));
+    if (postIds.length && !noteIds.length && wants.every((key) => ['giao_viec', 'loi_nhac'].includes(key))) {
+      return {
+        status: 'refused',
+        error:
+          'Nội dung này chỉ có trong phòng, chưa gắn với ghi chú nào của người dùng nên chưa đặt nhắc hay giao việc được. ' +
+          'Trả lời thông tin họ cần, rồi nói họ mở buổi đó, bấm "Lưu về sổ" ở thẻ này rồi nhờ lại.',
+      };
+    }
     ctx.delegations = (ctx.delegations ?? 0) + 1;
     if (ctx.delegations > MAX_DELEGATIONS)
       return { error: `Đã giao đủ ${MAX_DELEGATIONS} lần. Hãy tổng hợp và trả lời.` };
-    return ctx.delegate(args);
+    const result = await ctx.delegate({ ...args, wants, noteIds, postIds });
+    // Có gì để app hiện bên dưới câu trả lời không (xem review() của điều phối viên).
+    if (result.proposals?.length || result.result?.shownBelow?.length) ctx.delivered = true;
+    return result;
   },
 };
 
@@ -553,7 +809,10 @@ async function execute(call, allowed, ctx) {
     return { ok: false, response: { error: `Công cụ "${call.name}" không được phép dùng.` } };
   }
   const tool = TOOLS[call.name];
-  const parsed = tool.schema.safeParse(call.args);
+  const args = { ...call.args };
+  if (args.noteId) args.noteId = repairId(ctx, args.noteId);
+  if (Array.isArray(args.noteIds)) args.noteIds = args.noteIds.map((id) => repairId(ctx, id));
+  const parsed = tool.schema.safeParse(args);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join('.') || '(gốc)'}: ${i.message}`);
     return { ok: false, response: { error: `Tham số không hợp lệ: ${issues.join('; ')}` } };
@@ -571,4 +830,4 @@ async function execute(call, allowed, ctx) {
   }
 }
 
-module.exports = { TOOLS, declarations, execute };
+module.exports = { TOOLS, declarations, execute, relatedNotes, candidateNotes, readRoomPosts, hideIds };

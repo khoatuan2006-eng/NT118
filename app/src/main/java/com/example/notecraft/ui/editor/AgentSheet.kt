@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -29,10 +27,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.notecraft.data.AgentEvent
 import com.example.notecraft.data.remote.AgentOutput
 import com.example.notecraft.data.remote.AgentStep
 import com.example.notecraft.data.remote.NoteEdit
@@ -43,15 +41,32 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.mutableStateListOf
 import com.example.notecraft.data.remote.StudyQuestion
 import com.example.notecraft.data.remote.StudyResult
+import com.example.notecraft.ui.agent.AgentProgress
+import com.example.notecraft.ui.agent.ProgressRow
+import com.example.notecraft.ui.agent.RowState
+import com.example.notecraft.ui.agent.stepRows
+import com.example.notecraft.ui.agent.toMarkdown
+import com.example.notecraft.ui.agent.withoutEdits
+import com.example.notecraft.ui.agent.withoutTasks
 import com.example.notecraft.ui.components.MarkdownText
 
 /** Trạng thái agent học tập của ghi chú đang mở. */
 sealed interface AgentUi {
     data object Idle : AgentUi
-    /** Đang chạy trên máy chủ; [steps] là các bước đã xong (nhận qua SSE). */
-    data class Running(val steps: List<AgentStep>) : AgentUi
+    /** Đang chạy trên máy chủ; [steps] là các bước đã xong (nhận qua SSE), [waitUntil] là lúc AI hết bận nếu đang phải chờ. */
+    data class Running(val steps: List<AgentStep>, val waitUntil: Long? = null) : AgentUi
     data class Result(val output: AgentOutput) : AgentUi
     data class Failed(val message: String) : AgentUi
+}
+
+/** Trạng thái đang chạy sau khi nhận thêm một sự kiện. */
+internal fun AgentUi.running(event: AgentEvent, now: Long = System.currentTimeMillis()): AgentUi.Running {
+    val current = this as? AgentUi.Running ?: AgentUi.Running(emptyList())
+    return when (event) {
+        is AgentEvent.Step -> current.copy(steps = current.steps + event.step)
+        is AgentEvent.Waiting -> current.copy(waitUntil = maxOf(current.waitUntil ?: 0, now + event.wait.seconds * 1000L))
+        else -> current
+    }
 }
 
 /** Nhãn dễ hiểu cho một bước của agent. */
@@ -59,7 +74,6 @@ internal fun AgentStep.label(): String = when (kind) {
     "tool" -> when (tool) {
         "search_notes" -> if (ok == true) "Đã tìm các ghi chú liên quan" else "Tìm ghi chú chưa được"
         "read_notes" -> if (ok == true) "Đã đọc ghi chú" else "Đọc ghi chú chưa được"
-        "delegate" -> if (ok == true) "Agent con đã xong phần việc" else "Một phần việc không giao được"
         "list_members" -> if (ok == true) "Đã xem ai có trong ghi chú" else "Chưa xem được thành viên"
         "share_task" -> if (ok == true) "Đã soạn một đề xuất giao việc" else "Bỏ một đề xuất giao việc không hợp lệ"
         "create_reminder" -> if (ok == true) "Đã soạn một đề xuất nhắc việc" else "Bỏ một đề xuất nhắc không hợp lệ"
@@ -149,7 +163,7 @@ internal fun applyEdits(text: String, edits: List<NoteEdit>): Pair<String, Int> 
     return out to skipped
 }
 
-private val LEVELS = listOf("de" to "Dễ", "vua" to "Vừa", "kho" to "Khó")
+internal val LEVELS = listOf("de" to "Dễ", "vua" to "Vừa", "kho" to "Khó")
 
 /** Ghi phần câu hỏi ôn dạng Markdown để thêm vào cuối ghi chú khi người dùng chấp nhận. */
 internal fun StudyResult.toMarkdown(): String = buildString {
@@ -194,11 +208,7 @@ fun AgentSheet(
                     Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("Bắt đầu") }
                 }
                 is AgentUi.Running -> {
-                    state.steps.forEach { step -> Text("✓ ${step.label()}", style = MaterialTheme.typography.bodyMedium) }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text("Agent đang làm việc trên máy chủ…", style = MaterialTheme.typography.bodyMedium)
-                    }
+                    AgentProgress(stepRows(state.steps) + ProgressRow("Agent đang làm việc…", null, RowState.ACTIVE), state.waitUntil)
                     Text(
                         "Bạn có thể đóng bảng này: kết quả vẫn được lưu và hiện lại khi mở ghi chú.",
                         style = MaterialTheme.typography.bodySmall,
@@ -273,15 +283,16 @@ private fun CheckResultView(
     // Chỉ áp dụng được đề xuất cho ghi chú đang mở; mặc định chọn hết.
     val chosen = remember(output.id) { mutableStateListOf(*edits.filter { it.noteId == noteId }.map { it.id }.toTypedArray()) }
     result.summary?.takeIf { it.isNotBlank() }?.let { MarkdownText(it) }
-    if (!result.issues.isNullOrEmpty()) {
+    val issues = result.issues.orEmpty().withoutEdits(edits)
+    if (issues.isNotEmpty()) {
         Text("Vấn đề tìm thấy", style = MaterialTheme.typography.titleMedium)
-        MarkdownText(result.issues.joinToString("\n") { "- **${ISSUE_KINDS[it.kind] ?: it.kind}**: ${it.detail}" })
+        MarkdownText(issues.joinToString("\n") { "- **${ISSUE_KINDS[it.kind] ?: it.kind}**: ${it.detail}" })
     }
     if (edits.isNotEmpty()) {
         Text("Đề xuất sửa", style = MaterialTheme.typography.titleMedium)
         edits.forEach { e ->
             val here = e.noteId == noteId
-            EditCard(e, here, checked = e.id in chosen) { on -> if (on) chosen.add(e.id) else chosen.remove(e.id) }
+            EditCard(e, if (here) null else "Thuộc một ghi chú khác: mở ghi chú đó để sửa.", checked = e.id in chosen) { on -> if (on) chosen.add(e.id) else chosen.remove(e.id) }
         }
     }
     Spacer(Modifier.height(4.dp))
@@ -297,22 +308,26 @@ private fun CheckResultView(
     }
 }
 
+/** [blocked]: vì sao không áp dụng được đề xuất này (null nếu áp dụng được). */
 @Composable
-internal fun EditCard(edit: NoteEdit, here: Boolean, checked: Boolean, onChecked: (Boolean) -> Unit) {
+internal fun EditCard(edit: NoteEdit, blocked: String?, checked: Boolean, onChecked: (Boolean) -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = here) { onChecked(!checked) },
+            .clickable(enabled = blocked == null) { onChecked(!checked) },
     ) {
         Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)) {
-            Checkbox(checked = checked, onCheckedChange = onChecked, enabled = here)
+            Checkbox(checked = checked, onCheckedChange = onChecked, enabled = blocked == null)
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(edit.reason, style = MaterialTheme.typography.bodyMedium)
-                Text("− ${edit.find}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                Text("+ ${edit.replace}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                if (!here) Text(
-                    "Thuộc một ghi chú khác: mở ghi chú đó để sửa.",
+                // Đoạn là một gạch đầu dòng thì bỏ dấu của nó, khỏi lẫn với dấu trừ/cộng.
+                val bullet = edit.find.startsWith("- ") && edit.replace.startsWith("- ")
+                val shown = { text: String -> if (bullet) text.drop(2) else text }
+                Text("− ${shown(edit.find)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text("+ ${shown(edit.replace)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                if (blocked != null) Text(
+                    blocked,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -340,12 +355,10 @@ private fun SecretaryResultView(
         MarkdownText(result.decisions.joinToString("\n") { "- $it" })
     }
     // Việc chưa rõ người làm thì không có đề xuất giao: vẫn liệt kê để người dùng tự xử lý.
-    val unassigned = result.actions.orEmpty().filter { a -> tasks.none { it.task.equals(a.task, ignoreCase = true) } }
+    val unassigned = result.actions.orEmpty().withoutTasks(tasks)
     if (unassigned.isNotEmpty()) {
         Text("Việc khác trong ghi chú", style = MaterialTheme.typography.titleMedium)
-        MarkdownText(unassigned.joinToString("\n") { a ->
-            "- ${a.task}" + (a.owner?.let { " ($it)" } ?: " (chưa rõ ai làm)") + (dueLabel(a.due)?.let { ", hạn $it" } ?: "")
-        })
+        MarkdownText(unassigned.toMarkdown())
     }
     if (tasks.isNotEmpty()) {
         Text("Đề xuất giao việc", style = MaterialTheme.typography.titleMedium)
@@ -383,16 +396,17 @@ private fun SecretaryResultView(
 }
 
 @Composable
-internal fun ApprovalCard(title: String, detail: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+internal fun ApprovalCard(title: String, detail: String, checked: Boolean, blocked: String? = null, onChecked: (Boolean) -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth().clickable { onChecked(!checked) },
+        modifier = Modifier.fillMaxWidth().clickable(enabled = blocked == null) { onChecked(!checked) },
     ) {
         Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)) {
-            Checkbox(checked = checked, onCheckedChange = onChecked)
+            Checkbox(checked = checked, onCheckedChange = onChecked, enabled = blocked == null)
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyMedium)
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                blocked?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
     }

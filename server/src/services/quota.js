@@ -39,12 +39,12 @@ function createQuota(models, limits, now = Date.now) {
   return { reserve, pause, snapshot };
 }
 
-function retrySeconds(response, data) {
+function retrySeconds(response, data, fallback = 60) {
   const header = response.headers.get('retry-after');
   const http = Number(header) || (Date.parse(header) - Date.now()) / 1000;
   const delay = data?.error?.details?.find((detail) => detail.retryDelay)?.retryDelay;
   const seconds = Math.max(http || 0, parseFloat(delay) || 0);
-  return seconds > 0 ? Math.ceil(seconds) : 60;
+  return seconds > 0 ? Math.ceil(seconds) : fallback;
 }
 
 module.exports = { createQuota, retrySeconds };

@@ -35,7 +35,8 @@ const HEARTBEAT_MS = 15_000;
  * - POST  /api/v1/agent/runs               { agent, request, noteIds? } → 202 run (status running)
  * - GET   /api/v1/agent/runs?limit=        các run gần đây
  * - GET   /api/v1/agent/runs/:id           run kèm các bước và kết quả
- * - GET   /api/v1/agent/runs/:id/events    SSE: event "step" từng bước (phát lại cả bước cũ), "end" khi xong
+ * - GET   /api/v1/agent/runs/:id/events    SSE: event "step" từng bước (phát lại cả bước cũ), "end" khi xong,
+ *                                          "wait" { agent, seconds, reason: quota | busy } khi đang chờ Gemini
  * - GET   /api/v1/agent/outputs?noteId=    kết quả gợi ý (mặc định status=suggested)
  * - PATCH /api/v1/agent/outputs/:id        { status: accepted | dismissed, approvedIds? }
  * - GET   /api/v1/agent/assigned?noteId=    việc người khác giao cho mình trong ghi chú (đã duyệt)
@@ -121,6 +122,8 @@ function agentRoutes(gemini, { db, tokens, executor } = {}) {
         if (event.step.seq <= lastSeq) return;
         lastSeq = event.step.seq;
         send('step', event.step);
+      } else if (event.type === 'wait') {
+        send('wait', event.wait);
       } else {
         send('end', { status: event.status, reason: event.reason });
         close();
@@ -134,6 +137,8 @@ function agentRoutes(gemini, { db, tokens, executor } = {}) {
       for (const step of await store.listSteps(db, id)) deliver({ type: 'step', step });
       const status = await store.getRunStatus(db, req.uid, id);
       replaying = false;
+      const wait = runs.waiting(id);
+      if (wait) deliver({ type: 'wait', wait });
       for (const event of queued.splice(0)) deliver(event);
       if (!closed && status.status !== 'running') {
         // Run đã xong trước khi kết nối (hoặc xong trong lúc phát lại): gửi nốt bước còn thiếu rồi kết thúc.
