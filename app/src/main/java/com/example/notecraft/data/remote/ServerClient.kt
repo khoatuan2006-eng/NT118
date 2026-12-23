@@ -82,6 +82,37 @@ class ServerClient(private val config: ServerConfig, private val auth: AuthRepos
         return call { api(url).loginGoogle(GoogleLogin(idToken, deviceName)) }
     }
 
+    /** Gửi mã đăng nhập tới email. Lỗi trả về dạng [EmailReply], không ném ra. */
+    suspend fun emailStart(email: String): EmailReply<EmailStarted> = emailCall { it.emailStart(EmailStart(email)) }
+
+    /** Đổi mã 6 số lấy phiên đăng nhập NoteCraft. */
+    suspend fun emailVerify(email: String, code: String, deviceName: String?): EmailReply<LoginResponse> =
+        emailCall { it.emailVerify(EmailVerify(email, code, deviceName)) }
+
+    private suspend fun <T> emailCall(request: suspend (BackendApi) -> T): EmailReply<T> {
+        val url = try {
+            discover()
+        } catch (e: AiException) {
+            return EmailReply.Problem(0, null, e.message)
+        } ?: return EmailReply.Problem(0, null, NO_SERVER)
+        return try {
+            EmailReply.Ok(request(api(url)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HttpException) {
+            val problem = runCatching {
+                Gson().fromJson(e.response()?.errorBody()?.string(), EmailProblem::class.java)
+            }.getOrNull()
+            EmailReply.Problem(e.code(), problem?.code, problem?.error, problem?.attemptsLeft, problem?.retryAfterSec)
+        } catch (e: javax.net.ssl.SSLException) {
+            EmailReply.Problem(0, null, "Không xác minh được máy chủ HTTPS. Kiểm tra chứng chỉ và phiên bản ứng dụng.")
+        } catch (_: IOException) {
+            EmailReply.Offline
+        } catch (e: AiException) {
+            EmailReply.Problem(0, null, e.message)
+        }
+    }
+
     /** Chỉ một lần làm mới token tại một thời điểm: refresh token xoay vòng nên dùng 2 lần sẽ bị thu hồi. */
     private val refreshLock = Mutex()
 
@@ -143,6 +174,10 @@ class ServerClient(private val config: ServerConfig, private val auth: AuthRepos
         return url
     }
 
+    private companion object {
+        const val NO_SERVER = "Chưa kết nối được máy chủ NoteCraft. Kiểm tra máy chủ và kết nối mạng."
+    }
+
     private suspend fun <T> call(block: suspend () -> T): T = try {
         block()
     } catch (e: AiException) {
@@ -166,3 +201,20 @@ class ServerClient(private val config: ServerConfig, private val auth: AuthRepos
         )
     }
 }
+
+/** Kết quả gọi API đăng nhập bằng email: thành công, lỗi có mã từ máy chủ, hoặc không có mạng. */
+sealed interface EmailReply<out T> {
+    data class Ok<T>(val value: T) : EmailReply<T>
+    /** [status] = 0 khi chưa tới được máy chủ. */
+    data class Problem(
+        val status: Int,
+        val code: String?,
+        val message: String?,
+        val attemptsLeft: Int? = null,
+        val retryAfterSec: Int? = null,
+    ) : EmailReply<Nothing>
+    data object Offline : EmailReply<Nothing>
+}
+
+/** Thân lỗi RFC 9457 của máy chủ, kèm các trường riêng của đăng nhập email. */
+private data class EmailProblem(val code: String?, val error: String?, val attemptsLeft: Int?, val retryAfterSec: Int?)
