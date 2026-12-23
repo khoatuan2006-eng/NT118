@@ -42,6 +42,8 @@ Mẫu đầy đủ kèm giải thích: [`.env.example`](.env.example). Bản cho
 | `GEMINI_API_KEY`, `GEMINI_BACKUP_KEY`                            | Khóa Gemini. Để trống thì AI trả lời mẫu (chế độ thử)                                                   |
 | `NOTECRAFT_PRIMARY_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_RPM` | Model chính, model dự phòng, số lượt/phút của từng model (JSON)                                         |
 | `TLS_MODE`, `HOST`, `PORT`, `TRUST_PROXY`                        | Chế độ mạng, địa chỉ lắng nghe, cổng, số bước proxy phía trước                                          |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`  | Gửi mã đăng nhập qua email. Trống `SMTP_HOST` thì máy dev in mã ra console, production tắt tính năng    |
+| `EMAIL_CODE_SECRET`                                              | Khóa HMAC cho mã đăng nhập, **bí mật**. Trống thì suy ra từ `JWT_SECRET`                                |
 | `ADMIN_EMAILS`                                                   | Email Google được tự cấp quyền Admin khi đăng nhập app                                                  |
 | `ADMIN_WEB_DIR`, `CORS_ORIGINS`                                  | Thư mục bản build Web Admin (`off` để tắt); origin được gọi API từ trình duyệt khi chạy Web Admin riêng |
 | `STATS_TIMEZONE`                                                 | Múi giờ chia ngày cho thống kê (mặc định `Asia/Ho_Chi_Minh`)                                            |
@@ -67,9 +69,23 @@ Mẫu đầy đủ kèm giải thích: [`.env.example`](.env.example). Bản cho
 1. App lấy Google ID token bằng Credential Manager và gửi tới `POST /api/v1/auth/google`.
 2. Server kiểm tra chữ ký và `audience` (phải nằm trong `GOOGLE_CLIENT_IDS`), lưu người dùng với uid `google:<sub>`,
    rồi cấp **access token** (JWT, 15 phút) và **refresh token** (xoay vòng sau mỗi lần làm mới).
-3. Mọi API dữ liệu nhận `Authorization: Bearer <access token>`. Tài khoản bị khóa nhận `403 ACCOUNT_LOCKED`.
-4. Web Admin đăng nhập bằng email + mật khẩu qua `POST /api/v1/auth/admin-login`, chỉ dành cho `role = admin` đã đặt
+3. Hoặc đăng nhập bằng email: `POST /api/v1/auth/email/start` gửi mã 6 số, `POST /api/v1/auth/email/verify` đổi mã
+   lấy phiên. Tài khoản mới có uid `email:<uuid>`. Cùng một email (không phân biệt hoa thường) thì Google và mã email
+   vào chung một tài khoản, theo cả hai thứ tự (bảng `user_identities`).
+4. Mọi API dữ liệu nhận `Authorization: Bearer <access token>`. Tài khoản bị khóa nhận `403 ACCOUNT_LOCKED`.
+5. Web Admin đăng nhập bằng email + mật khẩu qua `POST /api/v1/auth/admin-login`, chỉ dành cho `role = admin` đã đặt
    mật khẩu. Sai 5 lần/email hoặc 20 lần/IP trong 15 phút thì bị chặn tạm.
+
+## Gửi mã đăng nhập bằng Gmail
+
+1. Dùng một tài khoản Gmail riêng của nhóm, bật **Xác minh 2 bước**.
+2. Tạo **App Password** tại <https://myaccount.google.com/apppasswords> (16 ký tự).
+3. Điền vào `.env` (máy dev) hoặc `infra/env/api.env` (EC2):
+   `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER=<gmail>`, `SMTP_PASS=<App Password>`,
+   `MAIL_FROM="NoteCraft <gmail>"`.
+4. Khởi động lại server. Log có dòng `[OK] Gửi email qua smtp.gmail.com:587` là đã kết nối được.
+
+Gmail cho gửi khoảng 500 thư/ngày. Thư có thể vào mục Spam ở vài lần đầu.
 
 ## API
 
@@ -78,7 +94,7 @@ Mọi API nằm dưới `/api/v1`, trừ các đường dẫn kiểm tra sống.
 | Nhóm              | Endpoint                                                                                                                                                                           | Tài liệu                                                            |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Kiểm tra sống     | `GET /health` (DB), `GET /api/health` (Gemini), `GET /api/ping`                                                                                                                    | [thiet-ke-api.md §8](../docs/thiet-ke-api.md)                       |
-| Đăng nhập & hồ sơ | `POST /auth/google`, `/auth/refresh`, `/auth/logout`, `/auth/admin-login`; `GET, PATCH /users/me`                                                                                  | [§1](../docs/thiet-ke-api.md)                                       |
+| Đăng nhập & hồ sơ | `POST /auth/google`, `/auth/email/start`, `/auth/email/verify`, `/auth/refresh`, `/auth/logout`, `/auth/admin-login`; `GET, PATCH /users/me`                                       | [§1](../docs/thiet-ke-api.md)                                       |
 | Đồng bộ           | `POST /sync`: gửi thay đổi `dirty`, nhận thay đổi sau `cursor`                                                                                                                     | [§2](../docs/thiet-ke-api.md)                                       |
 | Thư mục           | `GET, POST /folders`; `PATCH, DELETE /folders/:folderId`                                                                                                                           | [§3](../docs/thiet-ke-api.md)                                       |
 | Ghi chú           | `GET, POST /notes`; `GET, PATCH, DELETE /notes/:noteId`                                                                                                                            | [§4](../docs/thiet-ke-api.md)                                       |

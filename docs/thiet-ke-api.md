@@ -28,17 +28,31 @@ Phòng nhóm, Agent và Web Admin (`/api/v1/spaces`, `/api/v1/ai/agent/run`, `/a
 
 ## 1. Đăng nhập và hồ sơ
 
-Đăng nhập không dùng Firebase. App lấy **Google ID token** bằng Credential Manager rồi gửi cho server. Server xác minh token với khóa công khai của Google, sau đó cấp phiên **của riêng NoteCraft**.
+Đăng nhập không dùng Firebase. Có hai cách, cả hai đều cấp phiên **của riêng NoteCraft**:
+
+- **Google:** app lấy **Google ID token** bằng Credential Manager rồi gửi cho server. Server xác minh token với khóa công khai của Google.
+- **Mã email:** app gửi email, server gửi mã 6 số tới hộp thư, app gửi lại mã để đổi lấy phiên. Không có mật khẩu.
+
+**Một email là một tài khoản.** Email được so khớp không phân biệt hoa thường (`users.email_key = lower(trim(email))`), còn `users.email` giữ đúng cách người dùng gõ. Không chuẩn hóa dấu chấm hay phần `+...` của Gmail. Đăng nhập Google và đăng nhập bằng mã với cùng email vào chung một tài khoản, theo cả hai thứ tự:
+
+- Google trước, mã sau: mã đúng thì vào tài khoản `google:<sub>` có cùng email.
+- Mã trước, Google sau: Google tìm identity theo mã `sub`; chưa có thì tìm tài khoản có cùng email (chỉ khi Google báo `email_verified`) và gắn thêm Google vào đó. `uid` của tài khoản không đổi, tên người dùng đã tự đặt được giữ.
+
+Các cách đăng nhập của một tài khoản nằm ở bảng `user_identities (provider, subject, uid)`: Google ghi theo mã `sub` (không đổi khi đổi email Google), email ghi theo `email_key`.
 
 | Method + đường dẫn | Dùng để làm gì |
 |---|---|
 | `POST /api/v1/auth/google` | Body `{ idToken, deviceName? }`. Server kiểm tra token (`verifyIdToken`, đúng client ID, email đã xác minh), tạo hoặc cập nhật dòng `users`, rồi trả `{ accessToken, accessExpiresAt, refreshToken, refreshExpiresAt, user, latestSyncSeq }`. `latestSyncSeq` cho app biết trên server đã có dữ liệu hay chưa |
+| `POST /api/v1/auth/email/start` | Body `{ email }`. Gửi mã 6 số tới email (dùng chung cho đăng ký và đăng nhập), trả `{ resendAfterSec: 60, expiresInSec: 600 }`. Kết quả như nhau dù email đã có tài khoản hay chưa. Mã cũ chưa dùng bị vô hiệu. Xin mã trong vòng 60 giây, quá 5 mã/giờ cho một email hoặc 30 mã/giờ cho một IP → `429 EMAIL_CODE_THROTTLED` kèm `retryAfterSec` và header `Retry-After`. Gửi email lỗi → `503 EMAIL_SEND_FAILED` (xin lại được ngay) |
+| `POST /api/v1/auth/email/verify` | Body `{ email, code, deviceName? }`. Mã đúng thì trả giống `/auth/google`, thêm `isNewUser` (tài khoản vừa tạo, app mở phần làm quen). Mã chỉ dùng được một lần, sống 10 phút. Lỗi: `400 CODE_INVALID` kèm `attemptsLeft`, `400 CODE_LOCKED` (sai 5 lần, phải xin mã mới), `400 CODE_EXPIRED` (hết hạn, đã dùng hoặc đã có mã mới hơn), `403 ACCOUNT_LOCKED`, `403 ADMIN_EMAIL_LOGIN` (tài khoản quản trị phải dùng Google hoặc mật khẩu Web Admin) |
 | `POST /api/v1/auth/refresh` | Body `{ refreshToken }`. Cấp access token mới và **xoay vòng** refresh token: token cũ bị vô hiệu ngay. Token sai hoặc hết hạn → `401 INVALID_REFRESH`. Một token **đã dùng rồi** bị gửi lại (dấu hiệu bị đánh cắp) → `401 REFRESH_REUSED` và server thu hồi **mọi phiên** của tài khoản. Cả hai trường hợp app đều quay về màn hình đăng nhập |
 | `POST /api/v1/auth/logout` | Body `{ "allDevices": false }`. Thu hồi phiên hiện tại; `true` thì thu hồi mọi thiết bị. Trả `204 No Content` |
-| `GET /api/v1/users/me` | Hồ sơ kèm thống kê `stats: { activeNotes, trashedNotes, folders }` cho màn hình Cá nhân |
+| `GET /api/v1/users/me` | Hồ sơ kèm thống kê `stats: { activeNotes, trashedNotes, folders }` và các cách đăng nhập `providers` (vd. `["email", "google"]`) cho màn hình Cá nhân. `user` trong phản hồi đăng nhập cũng có `providers` |
 | `PATCH /api/v1/users/me` | Body `{ displayName }`. Đổi tên hiển thị. Lần đăng nhập sau **không** bị Google ghi đè tên đã tự đặt |
 
-Lỗi riêng: `401 INVALID_GOOGLE_TOKEN`, `403 EMAIL_UNVERIFIED`, `503 AUTH_UNAVAILABLE` (server không liên lạc được Google để lấy khóa).
+Lỗi riêng: `401 INVALID_GOOGLE_TOKEN`, `403 EMAIL_UNVERIFIED`, `503 AUTH_UNAVAILABLE` (server không liên lạc được Google để lấy khóa), `503 EMAIL_UNAVAILABLE` (production chưa cấu hình `SMTP_HOST`).
+
+**Mã đăng nhập được bảo vệ thế nào?** Server chỉ lưu HMAC-SHA256 của mã (khóa `EMAIL_CODE_SECRET`), so sánh bằng `timingSafeEqual`. Kiểm tra và đánh dấu "đã dùng" chạy trong một transaction có khóa theo email, nên hai request gửi cùng lúc một mã đúng chỉ một bên đăng nhập được. Mỗi mã cho sai tối đa 5 lần, mỗi email tối đa 5 mã/giờ, nên mỗi giờ kẻ dò đoán được tối đa 25 trong 1.000.000 tổ hợp.
 
 **Vì sao không dùng thẳng Google ID token cho mọi request?** ID token chỉ sống khoảng 1 giờ và server không thu hồi được. Phiên riêng cho phép đăng xuất từng máy, thu hồi mọi máy, và access token ngắn hạn (15 phút) giới hạn thiệt hại nếu bị lộ.
 
@@ -246,7 +260,7 @@ App dựa vào `code` để xử lý (ví dụ `INVALID_TOKEN` thì gọi `/auth
 
 | Nhóm | Đường dẫn |
 |---|---|
-| Đăng nhập | `POST /api/v1/auth/google`, `POST /api/v1/auth/admin-login` (Web Admin), `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout` |
+| Đăng nhập | `POST /api/v1/auth/google`, `POST /api/v1/auth/email/start`, `POST /api/v1/auth/email/verify`, `POST /api/v1/auth/admin-login` (Web Admin), `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout` |
 | Hồ sơ | `GET /api/v1/users/me`, `PATCH /api/v1/users/me` |
 | Đồng bộ | `POST /api/v1/sync` |
 | Thư mục | `GET`, `POST /api/v1/folders`; `PATCH`, `DELETE /api/v1/folders/{folderId}` |
