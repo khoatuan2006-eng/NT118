@@ -9,6 +9,15 @@ const emptyPromise = (output, ctx) => !ctx.delivered && new RegExp(PROMISE, 'i')
 const PARTS = [require('./hoc-tap'), require('./kiem-tra'), require('./thu-ky')].flatMap((def) =>
   Object.values(def.wants),
 );
+// "Không có chỗ nào sai" chỉ được nói sau khi agent kiểm tra đã xem.
+const ALL_CLEAR = /(?:không|chưa) (?:có|thấy|phát hiện|tìm thấy)[^.!?\n]*(?:sai|lỗi|mâu thuẫn|lệch|nhầm)/i;
+const CHECKER = require('./kiem-tra').wants.tim_loi;
+const uncheckedClaim = (output, ctx) =>
+  Boolean(ctx.request) &&
+  !ctx.delegations &&
+  CHECKER.asks.test(plain(ctx.request)) &&
+  ALL_CLEAR.test(output?.answer ?? '');
+
 const asksForWork = (ctx) => Boolean(ctx.request) && PARTS.some((part) => part.asks.test(plain(ctx.request)));
 
 /**
@@ -41,6 +50,7 @@ Chọn MỘT trong hai cách:
    - thu-ky, wants loi_nhac: nhờ nhắc, đặt lời nhắc. "Nhắc tôi…" luôn là nhờ đặt lời nhắc, không phải câu hỏi; hai ghi chú ghi hai ngày khác nhau thì vẫn giao, kèm id của cả hai.
    - thu-ky, wants bien_ban: nhờ lập hoặc chốt biên bản.
    Người dùng dùng kèm quy trình @Skill thì những thứ quy trình đó yêu cầu cũng tính là được yêu cầu.
+   Quy trình cần một văn bản (biên bản, đề cương, bảng đối chiếu) thì chính bạn viết TRỌN văn bản đó trong answer, đủ các mục quy trình nêu, kể cả khi có giao thêm việc khác. Tên công cụ trong quy trình mà bạn không có thì bỏ qua: dữ liệu đã nằm sẵn trong tin nhắn.
    Giao NGAY lượt đầu, mọi delegate trong CÙNG một lượt (tối đa 3). objective giữ nguyên số lượng, mức độ, thời hạn người dùng nói; noteIds chép đúng id của MỌI ghi chú hợp; boundaries nói rõ phần việc của agent khác. Khi có kết quả thì trả lời luôn, KHÔNG gọi thêm công cụ.
 
 Ví dụ chọn cách:
@@ -71,7 +81,22 @@ Quy tắc:
 {"answer": "câu trả lời cho người dùng, markdown được", "unfinished": ["phần chưa làm được"]}`,
   /** Hứa có phần "bên dưới" mà bên dưới không có gì (quên giao việc, agent con hỏng): phải làm thật hoặc viết lại. */
   review(output, ctx) {
+    if (uncheckedClaim(output, ctx)) {
+      return {
+        redo:
+          'Bạn nói không có chỗ sai hay mâu thuẫn nhưng chưa ai kiểm tra. Gọi delegate cho kiem-tra ngay bây giờ, ' +
+          'noteIds là các ghi chú dễ sai hoặc cùng nói về một việc, kèm thẻ trong phòng nếu cùng chủ đề; rồi viết lại khối JSON theo kết quả.',
+        force: 'delegate',
+      };
+    }
     if (!emptyPromise(output, ctx)) return null;
+    if (ctx.skill) {
+      return {
+        redo:
+          'Bên dưới câu trả lời KHÔNG có gì. Viết lại khối JSON với TRỌN văn bản mà quy trình @Skill yêu cầu nằm ngay trong answer, ' +
+          'đủ các mục, không nói về phần bên dưới. Quy trình cần đề xuất sửa, giao việc hay lời nhắc thì gọi delegate.',
+      };
+    }
     return {
       redo:
         'Bên dưới câu trả lời KHÔNG có gì: bạn chưa gọi delegate, hoặc agent con không trả về gì. Nếu người dùng nhờ kiểm tra, sửa, tạo câu hỏi, ' +
@@ -84,7 +109,7 @@ Quy tắc:
   settle(output, ctx) {
     if (!emptyPromise(output, ctx)) return output;
     const answer = output.answer.replace(PROMISE_SENTENCE, '').trim();
-    if (!asksForWork(ctx)) return answer ? { ...output, answer } : output;
+    if (!asksForWork(ctx) && !ctx.skill) return answer ? { ...output, answer } : output;
     const failed = 'Mình chưa soạn được phần bạn nhờ. Bạn thử gửi lại yêu cầu nhé.';
     return { ...output, answer: answer ? `${answer}\n\n${failed}` : failed };
   },

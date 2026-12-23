@@ -165,6 +165,7 @@ function createExecutor({ db, gemini, maxRunningPerUser = 2, patienceOptions = {
     } catch (err) {
       console.error('agent context load', run.id, err.message);
     }
+    resolvedSkillPrompt = resolvedSkillPrompt?.replaceAll('{{input}}', () => run.request) ?? null;
 
     const proposals = [];
     const parts = [];
@@ -231,6 +232,10 @@ function createExecutor({ db, gemini, maxRunningPerUser = 2, patienceOptions = {
             !made.length && {
               note: 'KHÔNG soạn được đề xuất nào: nói thẳng là chưa giao/chưa đặt được và vì sao.',
             }),
+          ...(agent === 'kiem-tra' &&
+            !made.length && {
+              note: 'Không có bản sửa nào, app chỉ hiện các vấn đề tìm thấy (nếu có): KHÔNG nói đã soạn bản sửa.',
+            }),
         };
       } catch (err) {
         parts.push({ agent, objective, status: 'failed', reason: err.code || 'error', output: null });
@@ -243,6 +248,7 @@ function createExecutor({ db, gemini, maxRunningPerUser = 2, patienceOptions = {
       sessionId,
       // Có @Skill thì chính quy trình đó cũng là yêu cầu, không đối chiếu theo câu chữ người dùng gõ.
       request: resolvedSkillPrompt ? null : run.request,
+      skill: Boolean(resolvedSkillPrompt),
       knownIds,
       // Có mặt thì các công cụ đọc của điều phối viên kèm nội dung phòng: id thẻ → tên buổi.
       roomIds: def.tools.includes('delegate') ? new Map() : undefined,
