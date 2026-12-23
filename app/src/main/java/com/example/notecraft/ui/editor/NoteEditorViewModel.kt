@@ -143,8 +143,19 @@ class NoteEditorViewModel(
                 if (it.sharedBy != null) launch {
                     runCatching { assignedTasks = container.agents.assigned(it.id) }
                 }
-                // Kết quả agent còn chờ xử lý (của điều phối viên thì xem ở "Hỏi agent") (agent chạy xong lúc đã đóng ghi chú): hiện lại thẻ gợi ý.
+                // Agent vẫn đang chạy cho ghi chú này thì theo dõi tiếp; đã xong mà chưa xử lý thì hiện lại thẻ gợi ý
+                // (của điều phối viên thì xem ở "Hỏi agent").
                 if (canUseAgent && it.version > 0) launch {
+                    val running = runCatching {
+                        container.agents.running { run -> AgentKind.entries.any { k -> k.id == run.agent } && run.noteIds.orEmpty().contains(it.id) }
+                    }.getOrNull()
+                    if (running != null) {
+                        if (agent == AgentUi.Idle && agentJob?.isActive != true) {
+                            agentKind = AgentKind.of(running.agent)
+                            agentJob = viewModelScope.launch { followAgent(agentKind, container.agents.resume(running.id)) }
+                        }
+                        return@launch
+                    }
                     runCatching { container.agents.suggestions(it.id).firstOrNull { o -> o.agent != "dieu-phoi" } }
                         .getOrNull()?.let { output ->
                             if (agent == AgentUi.Idle) { agentKind = AgentKind.of(output.agent); agent = AgentUi.Result(output) }
@@ -495,30 +506,26 @@ class NoteEditorViewModel(
                 agent = AgentUi.Failed("Hãy viết nội dung ghi chú trước khi nhờ agent.")
                 return@launch
             }
-            agent = AgentUi.Running(emptyList())
             val topic = note.title.ifBlank { "ghi chú này" }
-            try {
-                val kind = agentKind
-                container.agents.run(kind.id, note.id, "${kind.request} \"$topic\"").collect { event ->
-                    when (event) {
-                        is com.example.notecraft.data.AgentEvent.Started -> Unit
-                        is com.example.notecraft.data.AgentEvent.Step -> {
-                            val steps = (agent as? AgentUi.Running)?.steps.orEmpty()
-                            agent = AgentUi.Running(steps + event.step)
-                        }
-                        is com.example.notecraft.data.AgentEvent.Finished -> {
-                            val run = event.run
-                            agent = run.output?.let { AgentUi.Result(it) }
-                                ?: AgentUi.Failed(agentFailure(run.status, run.reason))
-                            if (!agentOpen && run.output != null) _messages.tryEmit("${kind.title} đã có gợi ý cho ghi chú này")
-                        }
-                    }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                agent = AgentUi.Failed(e.message ?: "Không chạy được agent.")
+            val kind = agentKind
+            followAgent(kind, container.agents.run(kind.id, note.id, "${kind.request} \"$topic\""))
+        }
+    }
+
+    private suspend fun followAgent(kind: AgentKind, events: kotlinx.coroutines.flow.Flow<com.example.notecraft.data.AgentEvent>) {
+        agent = AgentUi.Running(emptyList())
+        try {
+            events.collect { event ->
+                if (event is com.example.notecraft.data.AgentEvent.Finished) {
+                    val run = event.run
+                    agent = run.output?.let { AgentUi.Result(it) } ?: AgentUi.Failed(agentFailure(run.status, run.reason))
+                    if (!agentOpen && run.output != null) _messages.tryEmit("${kind.title} đã có gợi ý cho ghi chú này")
+                } else agent = agent.running(event)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            agent = AgentUi.Failed(e.message ?: "Không chạy được agent.")
         }
     }
 

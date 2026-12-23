@@ -12,6 +12,8 @@ import com.example.notecraft.data.local.SessionComparisonEntity
 import com.example.notecraft.data.local.SpaceFolderLinkEntity
 import com.example.notecraft.data.remote.AiException
 import com.example.notecraft.data.remote.CreateCommentRequest
+import com.example.notecraft.data.remote.NoteRoom
+import com.example.notecraft.data.remote.NoteRooms
 import com.example.notecraft.data.remote.NotebookRequest
 import com.example.notecraft.data.remote.CreateReportRequest
 import com.example.notecraft.data.remote.CreateSessionRequest
@@ -42,6 +44,10 @@ import com.example.notecraft.data.sync.savePhoto
 import com.example.notecraft.data.sync.validateJpeg
 import com.example.notecraft.data.sync.validateM4a
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.File
@@ -377,6 +383,37 @@ class SpaceRepository(
         if (isClosed) sync.sync()
         return client.connect().data { api, token ->
             api.updateSession(token, sessionId, UpdateSessionRequest(isClosed))
+        }
+    }
+
+    /** Tài khoản và các phòng đang có ghi chú của tài khoản đó; null = chưa đọc từ máy. */
+    private val noteRooms = MutableStateFlow<Pair<String, List<NoteRoom>>?>(null)
+
+    private fun noteRoomsFile(uid: String) =
+        File(sessionCacheDir, "note-rooms-" + uid.filter { it.isLetterOrDigit() || it == '-' || it == '_' } + ".json")
+
+    /** Ghi chú → các phòng đang có ghi chú đó. Hiện ngay bản đã lưu trên máy, kể cả khi mất mạng. */
+    fun observeNoteRooms(uid: String): Flow<Map<String, List<NoteRoom>>> = noteRooms
+        .onStart {
+            if (noteRooms.value?.first != uid) {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching { gson.fromJson(noteRoomsFile(uid).readText(), NoteRooms::class.java).links }.getOrNull()
+                }
+                if (noteRooms.value?.first != uid) noteRooms.value = uid to saved.orEmpty()
+            }
+        }
+        .map { current -> current?.takeIf { it.first == uid }?.second.orEmpty().groupBy { it.noteId } }
+
+    suspend fun refreshNoteRooms() {
+        val uid = auth.uid
+        if (uid.isEmpty()) return
+        val remote = client.connect(uid).data { api, token -> api.noteRooms(token) }
+        if (uid != auth.uid) return
+        noteRooms.value = uid to remote.links
+        withContext(Dispatchers.IO) {
+            runCatching {
+                noteRoomsFile(uid).apply { parentFile?.mkdirs() }.writeText(gson.toJson(remote))
+            }
         }
     }
 

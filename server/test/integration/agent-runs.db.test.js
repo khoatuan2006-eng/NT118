@@ -50,7 +50,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function setup(t, gate) {
+async function setup(t, gate, wrap = (gemini) => gemini) {
   await runMigrations(DB_URL);
   const pool = createPool(DB_URL);
   const run = randomUUID();
@@ -66,7 +66,11 @@ async function setup(t, gate) {
     'INSERT INTO notes (id, owner_uid, title, content, content_hash) VALUES ($1,$2,$3,$4,$5)',
     [noteId, a, title, content, contentHash(title, content)],
   );
-  const executor = createExecutor({ db: pool, gemini: fakeGemini(noteId, { gate }), maxRunningPerUser: 2 });
+  const executor = createExecutor({
+    db: pool,
+    gemini: wrap(fakeGemini(noteId, { gate })),
+    maxRunningPerUser: 2,
+  });
   // Luôn thả Gemini giả trước khi chờ, để test thất bại giữa chừng không làm treo bước dọn dẹp.
   t.after(() => {
     gate?.resolve();
@@ -122,24 +126,25 @@ test('run chạy nền: SSE phát từng bước, lưu kết quả gợi ý, duy
   assert.match(sse.type, /text\/event-stream/);
   assert.deepEqual(
     sse.list.map((e) => e.event + ':' + (e.data.kind || e.data.status)),
-    ['step:model', 'step:tool', 'step:model', 'end:done'],
+    // Bước đầu là máy chủ đọc sẵn ghi chú nguồn.
+    ['step:tool', 'step:model', 'step:tool', 'step:model', 'end:done'],
   );
   assert.deepEqual(
-    sse.list.slice(0, 3).map((e) => e.data.seq),
-    [1, 2, 3],
+    sse.list.slice(0, 4).map((e) => e.data.seq),
+    [1, 2, 3, 4],
   );
   await executor.idle();
 
   const run = await call(`/runs/${id}`);
   assert.equal(run.data.status, 'done');
   assert.deepEqual(run.data.budget, { used: 2, limit: 4 });
-  assert.equal(run.data.steps.length, 3);
+  assert.equal(run.data.steps.length, 4);
   assert.equal(run.data.output.noteId, noteId);
   assert.equal(run.data.output.content.questions.length, 3);
 
   // Kết nối SSE sau khi run đã xong: phát lại đủ bước rồi kết thúc.
   const replay = await events(id);
-  assert.equal(replay.list.length, 4);
+  assert.equal(replay.list.length, 5);
   assert.equal(replay.list.at(-1).event, 'end');
 
   // Thẻ gợi ý theo ghi chú, rồi chấp nhận (gửi lại cùng quyết định vẫn được, quyết định khác thì 409).
@@ -223,8 +228,8 @@ test('điều phối viên: giao cho agent con, ngân sách chung, gộp đề x
   });
   const seen = [];
   const gemini = {
-    async generateWithTools({ system, contents }) {
-      const who = /điều phối viên/.test(system) ? 'orch' : 'kiem-tra';
+    async generateWithTools({ tools, contents }) {
+      const who = tools.some((x) => x.name === 'delegate') ? 'orch' : 'kiem-tra';
       seen.push(who);
       const turn = contents.filter((c) => c.role === 'model').length;
       if (who === 'orch' && turn === 0) {
@@ -305,4 +310,30 @@ test('điều phối viên: giao cho agent con, ngân sách chung, gộp đề x
     [['kiem-tra', 'done']],
   );
   assert.equal(r.output.noteId, noteId);
+});
+
+test('đang chờ hạn mức: người mở lại app giữa chừng vẫn được báo, chờ xong thì làm tiếp', async (t) => {
+  let first = true;
+  const { noteId, call, events, executor } = await setup(t, null, (gemini) => ({
+    ...gemini,
+    async generateWithTools(input) {
+      if (first) {
+        first = false;
+        throw Object.assign(Error('hết hạn mức'), { status: 429, retryAfter: 2, code: 'GEMINI_QUOTA' });
+      }
+      return gemini.generateWithTools(input);
+    },
+  }));
+  const body = { agent: 'hoc-tap', request: 'ôn', noteIds: [noteId] };
+  const { id } = (await call('/runs', { body })).data;
+  await new Promise((r) => setTimeout(r, 300)); // nối vào khi máy chủ đã bắt đầu chờ
+  const { list } = await events(id);
+  const wait = list.find((e) => e.event === 'wait').data;
+  assert.equal(wait.agent, 'hoc-tap');
+  assert.equal(wait.reason, 'quota');
+  assert.ok(wait.seconds >= 1 && wait.seconds <= 2);
+  assert.equal(list.at(-1).event, 'end');
+  assert.equal(list.at(-1).data.status, 'done');
+  await executor.idle();
+  assert.equal(executor.waiting(id), null);
 });

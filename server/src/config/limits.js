@@ -1,7 +1,7 @@
 module.exports = Object.freeze({
   ai: { perIp: 60, perUidPerMinute: 12, bodyLimit: '256kb' },
-  // Mỗi run agent tốn tới vài lượt gọi Gemini, nên giới hạn chặt hơn chat.
-  agent: { perIp: 30, perUidPerMinute: 3 },
+  // Chặt hơn chat vì một run có thể gọi Gemini nhiều lượt; câu hỏi thường chỉ 1 lượt nên vẫn cho hỏi liên tiếp.
+  agent: { perIp: 30, perUidPerMinute: 6 },
   auth: { perIp: 60, perUidPerMinute: 60, bodyLimit: '16kb' },
   // Đăng nhập Web Admin bằng mật khẩu: sai 5 lần/email hoặc 20 lần/IP trong 15 phút thì chặn tạm.
   adminLogin: { perIp: 10, maxFailuresPerEmail: 5, maxFailuresPerIp: 20, windowMs: 15 * 60_000 },

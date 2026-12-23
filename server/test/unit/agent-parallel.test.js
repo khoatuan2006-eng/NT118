@@ -28,7 +28,7 @@ for (const failSecond of [false, true]) {
       mock: true,
       async generateWithTools({ contents }) {
         const prompt = contents[0].parts[0].text;
-        const main = prompt.includes('MAIN');
+        const main = prompt.startsWith('Mục tiêu: MAIN'); // brief của agent con cũng mang yêu cầu gốc
         const a = prompt.includes('AAA') ? 'AAA' : 'BBB';
         if (contents.length === 1) {
           if (main)
@@ -55,7 +55,11 @@ for (const failSecond of [false, true]) {
       },
     };
     const e = createExecutor({ db, gemini });
-    await e.start('test', { agent: 'dieu-phoi', request: 'MAIN', noteIds: [noteId] });
+    await e.start('test', {
+      agent: 'dieu-phoi',
+      request: 'MAIN Kiểm tra lỗi, chỗ chưa rõ, câu hỏi ôn, biên bản, giao việc, nhắc hạn',
+      noteIds: [noteId],
+    });
     await e.idle();
     assert.equal(status, 'done');
     assert.deepEqual(responses[0].proposals, ['edit: AAA']);
@@ -98,13 +102,14 @@ test('study delegate exposes only writable, attributable questions for approval'
   const gemini = {
     mock: true,
     async generateWithTools({ contents }) {
-      if (contents[0].parts[0].text.includes('MAIN')) {
+      if (contents[0].parts[0].text.startsWith('Mục tiêu: MAIN')) {
         if (contents.length > 1) return reply([], '{"answer":"ok"}');
         return reply([
           {
             name: 'delegate',
             args: {
               agent: 'hoc-tap',
+              wants: ['cau_hoi_on'],
               objective: 'make quiz',
               outputFormat: 'JSON',
               noteIds: [id],
@@ -121,7 +126,11 @@ test('study delegate exposes only writable, attributable questions for approval'
     },
   };
   const e = createExecutor({ db, gemini });
-  await e.start('test', { agent: 'dieu-phoi', request: 'MAIN', noteIds: [id] });
+  await e.start('test', {
+    agent: 'dieu-phoi',
+    request: 'MAIN Kiểm tra lỗi, chỗ chưa rõ, câu hỏi ôn, biên bản, giao việc, nhắc hạn',
+    noteIds: [id],
+  });
   await e.idle();
   const [first, other] = saved.parts[0].output.questions;
   assert.equal(first.noteId, id);

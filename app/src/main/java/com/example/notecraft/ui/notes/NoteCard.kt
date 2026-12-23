@@ -118,6 +118,7 @@ import com.example.notecraft.R
 import com.example.notecraft.data.Folder
 import com.example.notecraft.data.FolderRepository
 import com.example.notecraft.data.local.NoteEntity
+import com.example.notecraft.data.remote.NoteRoom
 import com.example.notecraft.ui.appContainer
 import com.example.notecraft.ui.components.AssistantButton
 import com.example.notecraft.ui.theme.folderTone
@@ -131,6 +132,7 @@ internal fun NoteCardItem(
     note: NoteEntity,
     compact: Boolean,
     folderOf: Map<String, Folder>,
+    rooms: List<NoteRoom>,
     vm: NoteListViewModel,
     snackbar: SnackbarHostState,
     onOpenNote: (String) -> Unit,
@@ -141,6 +143,7 @@ internal fun NoteCardItem(
         note = note,
         compact = compact,
         folder = note.folderId?.let(folderOf::get),
+        rooms = rooms,
         onClick = { onOpenNote(note.id) },
         onTogglePin = { vm.setPinned(note, !note.pinned) },
         onMove = onMove,
@@ -167,6 +170,12 @@ internal fun NoteCardItem(
     )
 }
 
+/** "Nhóm mạng", "Nhóm mạng +1", hoặc "Nhóm mạng · riêng tư" khi đã gắn vào buổi mà cả phòng chưa xem được. */
+internal fun roomLabel(rooms: List<NoteRoom>): String {
+    val first = rooms.firstOrNull { !it.isPrivate } ?: rooms.first()
+    return first.spaceName + (if (rooms.size > 1) " +${rooms.size - 1}" else "") + if (first.isPrivate) " · riêng tư" else ""
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun NoteCard(
@@ -177,6 +186,7 @@ internal fun NoteCard(
     onTogglePin: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
+    rooms: List<NoteRoom> = emptyList(),
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -247,6 +257,19 @@ internal fun NoteCard(
                             Spacer(Modifier.width(3.dp))
                             Text(
                                 (note.sharedBy ?: "Được chia sẻ") + if (note.readOnly) " · chỉ xem" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (rooms.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(rememberVectorPainter(NcIcons.People), contentDescription = "Trong phòng",
+                                tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                roomLabel(rooms),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.secondary,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,

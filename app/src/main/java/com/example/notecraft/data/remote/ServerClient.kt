@@ -162,7 +162,8 @@ class ServerClient(private val config: ServerConfig, private val auth: AuthRepos
                     "điện thoại và laptop chung hotspot, và đã mở firewall."
             } else {
                 "Không kết nối được máy chủ $url. Kiểm tra kết nối Internet rồi thử lại."
-            }
+            },
+            e,
         )
     }
 }

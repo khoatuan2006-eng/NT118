@@ -135,7 +135,8 @@ internal fun NoteCardGridPreview() = PreviewSurface {
         PreviewData.notes.take(2).forEach { note ->
             Box(Modifier.weight(1f)) {
                 NoteCard(note, compact = true, folder = note.folderId?.let(folders::get),
-                    onClick = {}, onTogglePin = {}, onMove = {}, onDelete = {})
+                    onClick = {}, onTogglePin = {}, onMove = {}, onDelete = {},
+                    rooms = listOf(com.example.notecraft.data.remote.NoteRoom(note.id, "s", "Nhóm triển khai", isPrivate = false)))
             }
         }
     }

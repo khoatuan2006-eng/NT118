@@ -8,6 +8,7 @@ import com.example.notecraft.AppContainer
 import com.example.notecraft.data.local.NoteEntity
 import com.example.notecraft.data.local.SHARED_FILTER
 import com.example.notecraft.data.local.SpaceFolderLinkEntity
+import com.example.notecraft.data.remote.NoteRoom
 import com.example.notecraft.util.Files
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -49,6 +50,21 @@ class NoteListViewModel(private val container: AppContainer) : ViewModel() {
             val validIds = activeFolders.map { it.id }.toSet()
             links.filter { it.folderId in validIds }.groupBy { it.folderId }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** Ghi chú → các phòng đang có ghi chú đó, để thẻ hiện dấu nhóm. */
+    val noteRooms: StateFlow<Map<String, List<NoteRoom>>> = container.notes.userId
+        .flatMapLatest { uid -> if (uid.isEmpty()) flowOf(emptyMap()) else container.spaces.observeNoteRooms(uid) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** Gọi mỗi lần quay lại danh sách: người dùng có thể vừa gắn, gỡ ghi chú hoặc rời phòng. Mất mạng thì giữ bản cũ. */
+    fun refreshNoteRooms() = viewModelScope.launch {
+        try {
+            container.spaces.refreshNoteRooms()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
 
     val total: StateFlow<Int> = container.notes.userId.flatMapLatest { container.db.noteDao().countNotes(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)

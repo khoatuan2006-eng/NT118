@@ -58,6 +58,23 @@ async function noteSessions(db, uid, noteId) {
   };
 }
 
+/** Mọi ghi chú của người dùng đang gắn với một phòng họ còn tham gia, để danh sách ghi chú hiện dấu nhóm. */
+async function noteRooms(db, uid) {
+  const { rows } = await db.query(
+    `SELECT p.source_note_id AS "noteId", s.id AS "spaceId", s.name AS "spaceName",
+            bool_and(p.visibility = 'private') AS "isPrivate"
+       FROM space_posts p
+       JOIN space_sessions ss ON ss.id = p.session_id
+       JOIN spaces s ON s.id = ss.space_id
+       JOIN space_members m ON m.space_id = s.id AND m.user_uid = p.author_uid
+      WHERE p.author_uid = $1 AND p.source_note_id IS NOT NULL AND NOT p.is_deleted AND p.visibility IS NOT NULL
+      GROUP BY p.source_note_id, s.id, s.name
+      ORDER BY MAX(p.created_at) DESC, s.id`,
+    [uid],
+  );
+  return { links: rows };
+}
+
 async function ownNotebook(db, uid, sessionId) {
   const result = await db.query(
     `SELECT p.id,p.source_note_id AS "noteId",p.visibility,n.title,n.version::text AS revision
@@ -291,6 +308,7 @@ module.exports = {
   createSession,
   requireSessionMember,
   noteSessions,
+  noteRooms,
   setNotebook,
   memberNames,
   getSession,

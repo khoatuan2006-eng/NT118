@@ -6,6 +6,7 @@ import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Code
@@ -80,6 +81,7 @@ object NcIcons {
 
     // Trợ lý: hỏi đáp về ghi chú, và thư ký tổng hợp buổi
     val Assistant: ImageVector get() = Icons.Rounded.QuestionAnswer
+    val Agent: ImageVector get() = Icons.Rounded.AutoAwesome
     val Summary: ImageVector get() = Icons.Rounded.Summarize
     val Compare: ImageVector get() = Icons.Rounded.CompareArrows
 

@@ -157,6 +157,9 @@ interface BackendApi : AiApi {
     @POST("api/v1/sessions/{id}/fork-master")
     suspend fun forkSessionMaster(@Header("Authorization") token: String, @Path("id") sessionId: String): ForkResponse
 
+    @GET("api/v1/notebook-links")
+    suspend fun noteRooms(@Header("Authorization") token: String): NoteRooms
+
     @GET("api/v1/notebook-links/{noteId}")
     suspend fun notebookLinks(@Header("Authorization") token: String, @Path("noteId") noteId: String): NotebookLinks
 
@@ -193,10 +196,14 @@ interface BackendApi : AiApi {
     @POST("api/v1/agent/runs")
     suspend fun startAgent(@Header("Authorization") token: String, @Body body: AgentRunRequest): AgentRun
 
+    /** Các lần chạy gần nhất (không kèm steps, output): để theo dõi tiếp lần đang chạy khi mở lại app. */
+    @GET("api/v1/agent/runs")
+    suspend fun agentRuns(@Header("Authorization") token: String, @Query("limit") limit: Int): AgentRunList
+
     @GET("api/v1/agent/runs/{id}")
     suspend fun agentRun(@Header("Authorization") token: String, @Path("id") runId: String): AgentRun
 
-    /** Luồng SSE: "step" từng bước, "end" khi xong. Đọc dần, không nạp cả body vào bộ nhớ. */
+    /** Luồng SSE: "step" từng bước, "wait" khi máy chủ đang chờ AI, "end" khi xong. Đọc dần, không nạp cả body vào bộ nhớ. */
     @Streaming
     @GET("api/v1/agent/runs/{id}/events")
     suspend fun agentEvents(@Header("Authorization") token: String, @Path("id") runId: String): ResponseBody
@@ -239,10 +246,24 @@ data class SystemSkillList(val skills: List<SystemSkillDto>)
 data class AgentRun(
     val id: String, val agent: String, val status: String, val reason: String?,
     val steps: List<AgentStep>?, val output: AgentOutput?,
+    val request: String? = null, val noteIds: List<String>? = null,
 )
-/** kind: model (lượt AI quyết định, [calls] = công cụ nó chọn) | tool (kết quả công cụ [tool]). */
-data class AgentStep(val seq: Int, val kind: String, val calls: List<String>?, val tool: String?, val ok: Boolean?, val agent: String? = null)
-data class AgentOutput(val id: String, val runId: String, val agent: String, val noteId: String?, val content: StudyResult, val status: String)
+data class AgentRunList(val runs: List<AgentRun>)
+/**
+ * kind: model (lượt AI quyết định, [calls] = công cụ nó chọn) | tool (kết quả công cụ [tool]).
+ * Khi giao việc: [targets] = các agent được giao (bước model); [target], [status] = agent nào xong và xong thế nào (bước tool).
+ */
+data class AgentStep(
+    val seq: Int, val kind: String, val calls: List<String>?, val tool: String?, val ok: Boolean?, val agent: String? = null,
+    val targets: List<String>? = null, val target: String? = null, val status: String? = null,
+)
+/** Máy chủ đang chờ AI: reason = quota (hết hạn mức theo phút) | busy (AI quá tải). */
+data class AgentWait(val agent: String?, val seconds: Int, val reason: String?)
+data class AgentOutput(
+    val id: String, val runId: String, val agent: String, val noteId: String?, val content: StudyResult, val status: String,
+    /** Câu người dùng đã hỏi, để hiện lại phía trên câu trả lời. */
+    val request: String? = null,
+)
 data class AgentOutputList(val outputs: List<AgentOutput>)
 data class AgentDecision(val status: String, val approvedIds: List<String>? = null)
 /** Việc người khác giao cho mình trong ghi chú được chia sẻ (qua agent thư ký, đã được duyệt). */
@@ -286,7 +307,8 @@ data class AgentPart(val agent: String, val objective: String, val status: Strin
 data class SecretaryAction(val task: String, val owner: String?, val due: String?)
 data class TaskProposal(val id: String, val noteId: String, val email: String, val name: String?, val task: String, val due: String?)
 data class ReminderProposal(val id: String, val noteId: String, val at: String, val text: String)
-data class CheckIssue(val kind: String, val detail: String, val noteIds: List<String>?)
+/** [known]: kiến thức chung biết chắc bên nào đúng (khi đó phải có đề xuất sửa đi kèm). */
+data class CheckIssue(val kind: String, val detail: String, val noteIds: List<String>?, val known: Boolean? = null)
 data class NoteEdit(val id: String, val noteId: String, val find: String, val replace: String, val reason: String)
 data class StudyGap(val topic: String, val reason: String)
 data class StudyQuestion(val question: String, val answer: String, val level: String, val noteId: String? = null, val approvalId: String? = null)
@@ -480,6 +502,9 @@ data class NotebookLink(
     val masterUpdatedAt: Long? = null,
 )
 data class NotebookLinks(val links: List<NotebookLink>)
+/** Một phòng đang có ghi chú [noteId]; [isPrivate] = gắn vào buổi nhưng cả phòng chưa xem được. */
+data class NoteRoom(val noteId: String, val spaceId: String, val spaceName: String, val isPrivate: Boolean)
+data class NoteRooms(val links: List<NoteRoom>)
 data class SessionNotebook(val id: String, val noteId: String, val title: String, val visibility: String, val revision: String)
 data class NotebookRequest(val noteId: String?, val visibility: String, val previousId: String?)
 data class NotebookResponse(val notebook: SessionNotebook?)
