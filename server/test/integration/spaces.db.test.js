@@ -86,6 +86,11 @@ test('Mỗi người một ghi chú riêng, thu hồi, tổng hợp và đóng b
   assert.equal((await read(b)).notebook.visibility, 'private');
   assert.equal((await call('/api/v1/notebook-links/' + n, { token: b })).data.links[0].sessionId, sessionId);
   assert.equal((await call('/api/v1/notebook-links/' + n, { token: a })).data.links.length, 0);
+  // Dấu nhóm ở danh sách ghi chú: chỉ ghi chú của mình, đúng phòng, biết đã cho cả phòng xem chưa.
+  const rooms = async (token) => (await call('/api/v1/notebook-links', { token })).data.links;
+  const badge = { noteId: n, spaceId: room.id, spaceName: 'Sổ nhóm' };
+  assert.deepEqual(await rooms(b), [{ ...badge, isPrivate: true }]);
+  assert.deepEqual([await rooms(a), await rooms(c)], [[], []]);
   const tools = require('../../src/agents/tools');
   const readAI = async () =>
     (
@@ -109,6 +114,7 @@ test('Mỗi người một ghi chú riêng, thu hồi, tổng hợp và đóng b
   assert.equal((await call(post + '/comments', { token: a })).status, 404);
   assert.equal((await call(post + '/fork', { token: a, method: 'POST' })).status, 404);
   await link(b, n, 'room', id);
+  assert.deepEqual(await rooms(b), [{ ...badge, isPrivate: false }]);
   assert.equal((await call(post + '/comments', { token: a, body: { content: 'Cảm ơn' } })).status, 201);
   assert.equal((await call(post + '/vote', { token: a, method: 'POST' })).status, 404);
   assert.equal((await read(a)).posts[0].title, 'PRIVATE-TITLE');
@@ -147,7 +153,12 @@ test('Mỗi người một ghi chú riêng, thu hồi, tổng hợp và đóng b
   await pool.query('UPDATE notes SET is_deleted=FALSE WHERE id=$1', [other]);
   assert.equal((await read(a)).posts.length, 0);
   assert.equal((await link(b, other, 'room')).status, 200);
+  assert.deepEqual(
+    (await rooms(b)).map((r) => r.noteId),
+    [other],
+  );
   await call('/api/v1/spaces/' + room.id + '/members/me', { token: b, method: 'DELETE' });
+  assert.deepEqual(await rooms(b), []);
   assert.equal((await read(a)).posts.length, 0);
   assert.equal((await call('/api/v1/notes/' + other, { token: b })).status, 200);
 });

@@ -144,6 +144,7 @@ fun NoteListScreen(
     val notes = loadedNotes.orEmpty()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val spaceLinksByFolder by vm.spaceLinksByFolder.collectAsStateWithLifecycle()
+    val noteRooms by vm.noteRooms.collectAsStateWithLifecycle()
     val total by vm.total.collectAsStateWithLifecycle()
     val sharedCount by vm.sharedCount.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
@@ -200,6 +201,10 @@ fun NoteListScreen(
         if (uris.isNotEmpty()) vm.import(context.contentResolver, uris)
     }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        vm.refreshNoteRooms()
+        onPauseOrDispose {}
+    }
 
     // Thư mục đang xem bị xóa/đổi tên ở máy khác thì quay về "Tất cả ghi chú".
     LaunchedEffect(folders) {
@@ -448,7 +453,7 @@ fun NoteListScreen(
                         verticalItemSpacing = Spacing.md,
                     ) {
                         items(notes, key = { it.id }) { note ->
-                            NoteCardItem(note, compact = true, folderOf, vm, snackbar, onOpenNote, scope) { moving = note }
+                            NoteCardItem(note, compact = true, folderOf, noteRooms[note.id].orEmpty(), vm, snackbar, onOpenNote, scope) { moving = note }
                         }
                     }
                     else -> LazyColumn(
@@ -456,7 +461,7 @@ fun NoteListScreen(
                         verticalArrangement = Arrangement.spacedBy(Spacing.md),
                     ) {
                         items(notes, key = { it.id }) { note ->
-                            NoteCardItem(note, compact = false, folderOf, vm, snackbar, onOpenNote, scope) { moving = note }
+                            NoteCardItem(note, compact = false, folderOf, noteRooms[note.id].orEmpty(), vm, snackbar, onOpenNote, scope) { moving = note }
                         }
                     }
                 }

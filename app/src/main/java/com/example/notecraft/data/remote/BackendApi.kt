@@ -157,6 +157,9 @@ interface BackendApi : AiApi {
     @POST("api/v1/sessions/{id}/fork-master")
     suspend fun forkSessionMaster(@Header("Authorization") token: String, @Path("id") sessionId: String): ForkResponse
 
+    @GET("api/v1/notebook-links")
+    suspend fun noteRooms(@Header("Authorization") token: String): NoteRooms
+
     @GET("api/v1/notebook-links/{noteId}")
     suspend fun notebookLinks(@Header("Authorization") token: String, @Path("noteId") noteId: String): NotebookLinks
 
@@ -499,6 +502,9 @@ data class NotebookLink(
     val masterUpdatedAt: Long? = null,
 )
 data class NotebookLinks(val links: List<NotebookLink>)
+/** Một phòng đang có ghi chú [noteId]; [isPrivate] = gắn vào buổi nhưng cả phòng chưa xem được. */
+data class NoteRoom(val noteId: String, val spaceId: String, val spaceName: String, val isPrivate: Boolean)
+data class NoteRooms(val links: List<NoteRoom>)
 data class SessionNotebook(val id: String, val noteId: String, val title: String, val visibility: String, val revision: String)
 data class NotebookRequest(val noteId: String?, val visibility: String, val previousId: String?)
 data class NotebookResponse(val notebook: SessionNotebook?)

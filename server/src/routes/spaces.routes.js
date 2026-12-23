@@ -151,6 +151,10 @@ function spacesRoutes({ db, tokens } = {}) {
     res.status(201).json(await tx((c) => spaces.forkSessionMaster(c, req.uid, req.valid.params.sessionId)));
   });
 
+  router.get('/notebook-links', guard, async (req, res) => {
+    res.json(await spaces.noteRooms(db, req.uid));
+  });
+
   router.get('/notebook-links/:noteId', guard, validate(schemas.noteParams, 'params'), async (req, res) => {
     res.json(await spaces.noteSessions(db, req.uid, req.valid.params.noteId));
   });
