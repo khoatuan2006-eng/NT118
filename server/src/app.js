@@ -97,6 +97,9 @@ function createApp(gemini, options = {}) {
       perMinute: options.authPerMinute,
       adminEmails: options.adminEmails,
       loginThrottles: options.loginThrottles,
+      mailer: options.mailer,
+      emailCodeSecret: options.emailCodeSecret,
+      emailLimits: options.emailLimits,
     }),
   );
   app.use(

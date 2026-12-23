@@ -5,6 +5,16 @@ module.exports = Object.freeze({
   auth: { perIp: 60, perUidPerMinute: 60, bodyLimit: '16kb' },
   // Đăng nhập Web Admin bằng mật khẩu: sai 5 lần/email hoặc 20 lần/IP trong 15 phút thì chặn tạm.
   adminLogin: { perIp: 10, maxFailuresPerEmail: 5, maxFailuresPerIp: 20, windowMs: 15 * 60_000 },
+  // Đăng nhập bằng mã email: mã sống 10 phút, sai 5 lần thì khóa mã, 60 giây mới xin mã tiếp,
+  // mỗi email tối đa 5 mã/giờ, mỗi IP tối đa 30 mã/giờ. perIp là số request/phút cho mỗi route.
+  emailLogin: {
+    perIp: 20,
+    codeTtlSec: 600,
+    resendSec: 60,
+    maxPerHour: 5,
+    maxPerIpPerHour: 30,
+    maxAttempts: 5,
+  },
   sync: { perIp: 480, perUidPerMinute: 120, bodyLimit: '8mb' },
   photos: { perIp: 480, perUidPerMinute: 240, maxBytes: 800 * 1024 },
   audio: { perIp: 240, perUidPerMinute: 120, maxBytes: 5 * 1024 * 1024 },
