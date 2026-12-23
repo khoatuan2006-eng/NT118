@@ -53,11 +53,14 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.notecraft.AppContainer
 import com.example.notecraft.data.local.NoteEntity
+import com.example.notecraft.data.remote.ProfileName
+import com.example.notecraft.data.remote.toAppUser
 import com.example.notecraft.ui.appContainer
 import com.example.notecraft.ui.preview.PreviewSurface
 import com.example.notecraft.ui.theme.Spacing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Làm quen cho tài khoản mới; tên gợi ý lấy từ tham số "email" của route. */
 class OnboardingViewModel(private val container: AppContainer, private val handle: SavedStateHandle) : ViewModel() {
@@ -78,6 +81,24 @@ class OnboardingViewModel(private val container: AppContainer, private val handl
     fun skipName() { changeName(""); goTo(2) }
 
     /** Tạo ghi chú mẫu trên máy rồi vào app. Lỗi tạo mẫu không được chặn người dùng ở đây. */
+    /**
+     * Lưu tên lên máy chủ (PATCH /users/me) để hiện khi chia sẻ ghi chú và vào phòng.
+     * Mất mạng hoặc máy chủ chậm thì bỏ qua: người dùng đổi tên sau ở màn Tài khoản.
+     */
+    private suspend fun saveName() {
+        val value = name.trim().takeIf { it.isNotEmpty() } ?: return
+        val uid = container.auth.uid.takeIf { it.isNotEmpty() } ?: return
+        try {
+            val saved = withTimeoutOrNull(SAVE_NAME_TIMEOUT_MS) {
+                container.client.connect(uid).data { api, token -> api.rename(token, ProfileName(value)) }
+            } ?: return
+            if (saved.uid == uid) container.auth.updateUser(saved.toAppUser())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
     fun finish() {
         if (saving) return
         saving = true
@@ -94,11 +115,15 @@ class OnboardingViewModel(private val container: AppContainer, private val handl
                 throw e
             } catch (_: Exception) {
             }
+            saveName()
             done = true
         }
     }
 
-    private companion object { const val MAX_NAME = 60 }
+    private companion object {
+        const val MAX_NAME = 60
+        const val SAVE_NAME_TIMEOUT_MS = 5_000L
+    }
 }
 
 @Composable

@@ -193,7 +193,8 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit, onSignedOut: () -> Un
                         },
                     )
                 }
-                SignedInContent(current.copy(name = name), pending, sync, vm::syncNow, { editing = true }) {
+                val providers = vm.profile?.takeIf { it.uid == current.uid }?.providers
+                SignedInContent(current.copy(name = name), providers, pending, sync, vm::syncNow, { editing = true }) {
                     vm.signOut(onSignedOut)
                 }
             }
@@ -204,6 +205,7 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit, onSignedOut: () -> Un
 @Composable
 private fun SignedInContent(
     profile: AppUser,
+    providers: List<String>?,
     pending: Int,
     sync: SyncState,
     onSync: () -> Unit,
@@ -245,6 +247,9 @@ private fun SignedInContent(
                     }
                     profile.lastLogin?.let {
                         Text("Đăng nhập gần nhất ${NoteText.formatTime(it)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    signInMethods(providers)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     TextButton(onClick = onEditName) { Text("Đổi tên hiển thị") }
                 }
@@ -370,14 +375,14 @@ private fun InfoCard(title: String, body: String) {
 @ThemePreviews
 @Composable
 private fun SignedInPreview() = PreviewSurface {
-    SignedInContent(PreviewData.user, pending = 2, sync = PreviewData.syncOk,
+    SignedInContent(PreviewData.user, providers = listOf("email", "google"), pending = 2, sync = PreviewData.syncOk,
         onSync = {}, onEditName = {}, onSignOut = {})
 }
 
 @Preview(name = "Đồng bộ lỗi", showBackground = true, backgroundColor = 0xFFFFFFFF, widthDp = 360)
 @Composable
 private fun SignedInErrorPreview() = PreviewSurface {
-    SignedInContent(PreviewData.user, pending = 5, sync = PreviewData.syncError,
+    SignedInContent(PreviewData.user, providers = null, pending = 5, sync = PreviewData.syncError,
         onSync = {}, onEditName = {}, onSignOut = {})
 }
 
@@ -388,4 +393,12 @@ private fun GuestInfoPreview() = PreviewSurface {
         title = "Chế độ không tài khoản",
         body = "Ghi chú chỉ lưu trên máy này. Đăng nhập để sao lưu và dùng trên nhiều máy.",
     )
+}
+
+/** ["email", "google"] → "Đăng nhập bằng: Google · Email". null khi máy chủ không gửi. */
+internal fun signInMethods(providers: List<String>?): String? {
+    val labels = listOf("google" to "Google", "email" to "Email")
+        .filter { (key, _) -> providers.orEmpty().contains(key) }
+        .map { it.second }
+    return labels.takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = "Đăng nhập bằng: ")
 }
