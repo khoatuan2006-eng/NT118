@@ -68,6 +68,23 @@ class AgentAskTest {
         assertEquals(listOf("Đã soạn một đề xuất giao việc ×2" to RowState.DONE, "Bỏ một đề xuất giao việc không hợp lệ" to RowState.PARTIAL), rows.map { it.title to it.state })
     }
 
+    /** Gõ @ là lọc mẫu ngay, không cần gõ dấu; chọn xong chỉ bỏ phần đang gõ để tìm mẫu. */
+    @Test fun typingAtFiltersSkills() {
+        val minutes = SkillOption("1", "Chốt biên bản họp")
+        val outline = SkillOption("2", "Soạn đề cương ôn thi")
+        val skills = listOf(minutes, outline)
+        assertEquals(skills, skills.matching("Tuần này làm gì?"))
+        assertEquals(skills, skills.matching("@"))
+        assertEquals(listOf(minutes), skills.matching("@bien ban"))
+        assertEquals(listOf(outline), skills.matching("Giải tích @ĐỀ CƯƠNG"))
+        assertEquals(skills, skills.matching("giao cho @Lan"))
+        assertNull(skillTyped("gửi tới an@example.com"))
+        assertEquals("Giải tích", outline.strippedFrom("Giải tích @đề"))
+        assertEquals("", minutes.strippedFrom("@"))
+        assertEquals("giao cho @Lan", minutes.strippedFrom("giao cho @Lan"))
+        assertEquals("chương 3", outline.strippedFrom("chương 3"))
+    }
+
     @Test fun waitingKeepsStepsAndTheLatestDeadline() {
         val step = tool("dieu-phoi", "search_notes")
         val first = AgentUi.Idle.running(AgentEvent.Step(step)).running(AgentEvent.Waiting(AgentWait("thu-ky", 30, "quota")), now = 1_000)

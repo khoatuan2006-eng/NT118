@@ -34,7 +34,11 @@ const DONE = {
 };
 
 /** Chạy một run của điều phối viên với kho lưu trong bộ nhớ. script(agent, input, lượt của agent đó). */
-async function runOpen(t, script, { patienceOptions, agent = 'dieu-phoi', request = EVERYTHING } = {}) {
+async function runOpen(
+  t,
+  script,
+  { patienceOptions, agent = 'dieu-phoi', request = EVERYTHING, skillPrompt } = {},
+) {
   const seen = { steps: [], events: [], calls: [], sleeps: [] };
   const methods = {
     createRun: async (_, o) => ({ ...o, budget: { limit: o.budgetLimit } }),
@@ -72,7 +76,7 @@ async function runOpen(t, script, { patienceOptions, agent = 'dieu-phoi', reques
     gemini,
     patienceOptions: { sleep: async (ms) => void seen.sleeps.push(ms), ...patienceOptions },
   });
-  const run = await executor.start('u', { agent, request, noteIds: [NOTE] });
+  const run = await executor.start('u', { agent, request, noteIds: [NOTE], skillPrompt });
   executor.subscribe(run.id, (e) => seen.events.push(e));
   await executor.idle();
   return seen;
@@ -487,6 +491,61 @@ test('hứa có phần bên dưới mà chưa giao việc: phải giao thật r�
     return turn === 1 ? reply([delegate('kiem-tra', 'tìm lỗi')]) : promise;
   });
   assert.equal(honest.calls.filter((c) => c === 'dieu-phoi').length, 2);
+});
+
+test('dùng @Skill: phải viết trọn văn bản trong câu trả lời, không hứa suông', async (t) => {
+  const promise = json({ answer: 'Đã soạn sẵn biên bản cuộc họp bên dưới.', unfinished: [] });
+  const options = { request: 'Họp tuần 5', skillPrompt: 'Chốt biên bản. Yêu cầu thêm: {{input}}' };
+  const seen = await runOpen(
+    t,
+    (who, input, turn) => {
+      if (turn === 1) {
+        const brief = JSON.stringify(input.contents);
+        assert.match(brief, /Yêu cầu thêm: Họp tuần 5/);
+        assert.doesNotMatch(brief, /{{input}}/);
+        return promise;
+      }
+      assert.match(input.contents.at(-1).parts[0].text, /TRỌN văn bản/);
+      assert.equal(input.force, undefined);
+      return json({ answer: '## Quyết định đã chốt\n- Nộp ngày 30/12', unfinished: [] });
+    },
+    options,
+  );
+  assert.match(seen.output.answer, /Nộp ngày 30\/12/);
+  // Model vẫn hứa suông thì nói thật là chưa soạn được.
+  const stubborn = await runOpen(t, () => promise, options);
+  assert.match(stubborn.output.answer, /^Mình chưa soạn được/);
+});
+
+test('nói không có chỗ sai mà chưa kiểm tra: buộc giao cho agent kiểm tra', async (t) => {
+  const clear = json({ answer: 'Các ghi chú của bạn không có chỗ nào sai hoặc mâu thuẫn.', unfinished: [] });
+  const request = 'Ghi chú của tôi có chỗ nào sai hoặc mâu thuẫn không?';
+  const seen = await runOpen(
+    t,
+    (who, input, turn) => {
+      if (who === 'kiem-tra') return json(DONE['kiem-tra']);
+      if (turn === 1) return clear;
+      if (turn === 2) {
+        assert.equal(input.force, 'delegate');
+        return reply([delegate('kiem-tra', 'tìm lỗi')]);
+      }
+      // Agent kiểm tra không soạn bản sửa thì điều phối viên phải biết để không nói là có.
+      assert.match(JSON.stringify(input.contents.at(-1)), /KHÔNG nói đã soạn bản sửa/);
+      return clear; // đã kiểm tra thật thì được nói là không có
+    },
+    { request },
+  );
+  assert.equal(seen.output.parts.length, 1);
+  assert.match(seen.output.answer, /không có chỗ nào sai/);
+  // Không hỏi về lỗi thì câu "không có" chỉ là câu trả lời thông tin, không giao thêm việc.
+  const info = await runOpen(
+    t,
+    () => json({ answer: 'Không có ghi chú nào nói về lỗi mạng.', unfinished: [] }),
+    {
+      request: 'Tôi có ghi gì về mạng?',
+    },
+  );
+  assert.equal(info.calls.length, 1);
 });
 
 test('Gemini trả lời rỗng thì gọi lại, bị chặn nội dung thì không', async () => {

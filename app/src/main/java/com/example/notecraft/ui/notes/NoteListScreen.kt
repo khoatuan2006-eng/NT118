@@ -325,11 +325,6 @@ fun NoteListScreen(
                                     Icon(Icons.Filled.MoreVert, contentDescription = "Thêm")
                                 }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                                    if (!user?.uid.isNullOrEmpty()) DropdownMenuItem(
-                                        text = { Text("Hỏi agent") },
-                                        leadingIcon = { Icon(rememberVectorPainter(NcIcons.Agent), null) },
-                                        onClick = { menuOpen = false; showAsk = true },
-                                    )
                                     DropdownMenuItem(
                                         text = { Text("Nhập file .md") },
                                         leadingIcon = { Icon(rememberVectorPainter(NcIcons.UploadFile), null) },
