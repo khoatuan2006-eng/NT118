@@ -59,11 +59,13 @@ function QuotaCard() {
           <div className="tags spaced">
             {g.mock ? (
               <StatusTag tone="warning">Chế độ thử: chưa có GEMINI_API_KEY</StatusTag>
-            ) : g.activeKey === 'backup' ? (
-              <StatusTag tone="warning">Đang dùng khóa dự phòng</StatusTag>
             ) : (
-              <StatusTag tone="good">Đang dùng khóa chính</StatusTag>
+              <StatusTag tone="good">{g.keys > 1 ? `Xoay vòng ${fmtInt(g.keys)} khóa` : 'Đang dùng một khóa'}</StatusTag>
             )}
+            {g.keysRejected > 0 && (
+              <StatusTag tone="critical">{fmtInt(g.keysRejected)} khóa bị Google từ chối</StatusTag>
+            )}
+            {g.usingBackup && <StatusTag tone="warning">Đang dùng khóa dự phòng</StatusTag>}
             <Badge kind="outline">{g.hasBackupKey ? 'Có khóa dự phòng' : 'Không có khóa dự phòng'}</Badge>
             {data.reachable !== null &&
               (data.reachable ? (
@@ -91,6 +93,11 @@ function QuotaCard() {
                   <span className="meter-name">
                     <code>{b.model}</code>
                     {paused && <StatusTag tone="critical">Tạm dừng tới {fmtDateTime(b.pausedUntil)}</StatusTag>}
+                    {!paused && b.keysPaused > 0 && (
+                      <StatusTag tone="warning">
+                        {fmtInt(b.keysPaused)}/{fmtInt(g.keys)} khóa đang nghỉ
+                      </StatusTag>
+                    )}
                     {!paused && ratio >= 0.8 && <StatusTag tone="warning">Gần chạm hạn mức</StatusTag>}
                   </span>
                   <Meter value={b.usedLastMinute} max={b.rpm} tone={tone} label={`${b.model}: lượt gọi trong phút qua`} />

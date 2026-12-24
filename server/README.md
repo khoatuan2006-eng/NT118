@@ -39,8 +39,10 @@ Mẫu đầy đủ kèm giải thích: [`.env.example`](.env.example). Bản cho
 | `JWT_SECRET`                                                     | Khóa ký phiên đăng nhập, **bí mật**, ít nhất 32 ký tự, mỗi môi trường một khóa                          |
 | `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS`             | Thời hạn access token (mặc định 15 phút) và refresh token (30 ngày)                                     |
 | `GOOGLE_CLIENT_IDS`                                              | **Web client ID** của Google (giống `google_web_client_id` trong app), không phải Android client ID     |
-| `GEMINI_API_KEY`, `GEMINI_BACKUP_KEY`                            | Khóa Gemini. Để trống thì AI trả lời mẫu (chế độ thử)                                                   |
-| `NOTECRAFT_PRIMARY_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_RPM` | Model chính, model dự phòng, số lượt/phút của từng model (JSON)                                         |
+| `GEMINI_API_KEY`                                                 | Khóa Gemini. Để trống (và không có `GEMINI_API_KEYS`) thì AI trả lời mẫu (chế độ thử)                   |
+| `GEMINI_API_KEYS`                                                | Các khóa xoay vòng, cách nhau bởi dấu phẩy, mỗi khóa một project Google                                 |
+| `GEMINI_BACKUP_KEY`                                              | Khóa thay thế khi một khóa bị sai hoặc hết hạn                                                          |
+| `NOTECRAFT_PRIMARY_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_RPM` | Model chính, model dự phòng, số lượt/phút của từng model trên một khóa (JSON)                           |
 | `TLS_MODE`, `HOST`, `PORT`, `TRUST_PROXY`                        | Chế độ mạng, địa chỉ lắng nghe, cổng, số bước proxy phía trước                                          |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`  | Gửi mã đăng nhập qua email. Trống `SMTP_HOST` thì máy dev in mã ra console, production tắt tính năng    |
 | `EMAIL_CODE_SECRET`                                              | Khóa HMAC cho mã đăng nhập, **bí mật**. Trống thì suy ra từ `JWT_SECRET`                                |

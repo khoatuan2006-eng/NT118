@@ -6,6 +6,8 @@
 const { createQuota, retrySeconds } = require('./services/quota');
 const { ApiError } = require('./errors');
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
+/** Khóa bị Google từ chối thì nghỉ chừng này rồi mới thử lại. */
+const BAD_KEY_SECONDS = 600;
 
 const SYSTEM_PROMPT = `Bạn là trợ lý học tập trong ứng dụng ghi chú NoteCraft, dành cho học sinh, sinh viên.
 - Luôn trả lời bằng tiếng Việt, ngắn gọn, rõ ràng, dễ hiểu.
@@ -38,45 +40,56 @@ class GeminiError extends ApiError {
   }
 }
 
+/**
+ * @param {string} apiKey khóa chính
+ * @param {string[]} apiKeys các khóa xoay vòng cùng khóa chính, mỗi khóa một project (hạn mức tính riêng)
+ * @param {string} backupKey khóa thay thế khi một khóa bị sai hoặc hết hạn, dùng chung hạn mức với khóa đó
+ */
 function createGemini({
   apiKey = '',
+  apiKeys = [],
   backupKey = '',
   model = 'gemini-3.5-flash-lite',
   fallback,
   limits = {},
   now = Date.now,
 } = {}) {
-  const mock = !apiKey;
+  const slots = [...new Set([apiKey, ...apiKeys].filter(Boolean))].map((key) => ({ key, badUntil: 0 }));
+  const mock = !slots.length;
   const models = [...new Set([model, fallback].filter(Boolean))];
   if (models.some((name) => !/^[a-z0-9.-]+$/.test(name))) throw Error('Tên model không hợp lệ');
-  const quota = createQuota(models, limits, now);
-  let activeKey = apiKey;
+  const quota = createQuota(models, limits, now, Math.max(1, slots.length));
+  const hadSpare = Boolean(backupKey) && !slots.some((slot) => slot.key === backupKey);
+  let spare = hadSpare ? backupKey : '';
 
-  async function request(url, options, signal) {
-    const send = (key) =>
-      fetch(url, {
+  /** Gọi Google bằng khóa của slot. Trả { res, badKey }: badKey khi Google từ chối chính khóa đó. */
+  async function request(slot, url, options, signal) {
+    for (;;) {
+      const key = slot.key;
+      const res = await fetch(url, {
         ...options,
         signal,
         redirect: 'error',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       });
-    const key = activeKey;
-    let res = await send(key);
-    if (backupKey && key !== backupKey && [400, 401, 403].includes(res.status)) {
+      if (![400, 401, 403].includes(res.status)) return { res, badKey: false };
       const failure = await res
         .clone()
         .json()
         .catch(() => null);
-      const invalid = failure?.error?.details?.some((d) =>
-        ['API_KEY_INVALID', 'API_KEY_EXPIRED'].includes(d.reason),
-      );
-      if (invalid || res.status === 401) {
-        await res.body?.cancel();
-        activeKey = backupKey;
-        res = await send(backupKey);
+      const invalid =
+        res.status === 401 ||
+        Boolean(
+          failure?.error?.details?.some((d) => ['API_KEY_INVALID', 'API_KEY_EXPIRED'].includes(d.reason)),
+        );
+      if (invalid && spare && slot.key === key) {
+        slot.key = spare;
+        spare = '';
       }
+      // Khóa của slot vừa được thay (ở đây hoặc bởi yêu cầu chạy song song): gọi lại bằng khóa mới.
+      if (!invalid || slot.key === key) return { res, badKey: invalid || res.status === 403 };
+      await res.body?.cancel();
     }
-    return res;
   }
 
   /**
@@ -110,7 +123,7 @@ function createGemini({
   /**
    * Gọi generateContent mức thấp (có tools/function calling) cho vòng lặp Agent.
    * Trả { parts, finishReason, model }: parts gồm { text } và/hoặc { functionCall: { name, args } }.
-   * Dùng chung hạn mức RPM, model dự phòng và khóa dự phòng với generate().
+   * Dùng chung hạn mức RPM, model dự phòng và vòng xoay khóa với generate().
    */
   async function generateContent(
     { systemInstruction, contents, tools, toolConfig, generationConfig },
@@ -136,30 +149,36 @@ function createGemini({
     return { parts, finishReason: candidate.finishReason ?? null, model: used };
   }
 
-  /** Gửi một body generateContent, thử model dự phòng khi cần. Trả { data, model }. */
+  /**
+   * Gửi một body generateContent. Hết hạn mức hoặc khóa hỏng thì sang khóa khác, model quá tải thì sang
+   * model dự phòng. Trả { data, model }.
+   */
   async function send(payload, timeoutMs = 90000, firstAttemptMs = 35000) {
     const body = JSON.stringify(payload);
     const total = AbortSignal.timeout(timeoutMs);
-    let previous;
+    const tried = new Set();
     let failed;
-    for (let attempt = 0; attempt < models.length; attempt++) {
-      const { bucket, wait } = quota.reserve(previous);
+    for (;;) {
+      const { bucket, wait } = quota.reserve(tried);
       if (!bucket) {
         if (failed && failed.status !== 429) throw failed;
+        if (slots.every((slot) => slot.badUntil > now()))
+          throw new GeminiError('Mọi khóa Gemini đều bị từ chối');
         throw new GeminiError('Hết hạn mức tạm thời', 429, { retryAfter: wait });
       }
-      previous = bucket.model;
-      let res, data;
+      const first = !tried.size;
+      tried.add(bucket);
+      const slot = slots[bucket.key];
+      let res, badKey, data;
       try {
         const signal =
-          attempt === 0 && models.length > 1
-            ? AbortSignal.any([total, AbortSignal.timeout(firstAttemptMs)])
-            : total;
-        res = await request(
+          first && models.length > 1 ? AbortSignal.any([total, AbortSignal.timeout(firstAttemptMs)]) : total;
+        ({ res, badKey } = await request(
+          slot,
           BASE + '/models/' + bucket.model + ':generateContent',
           { method: 'POST', body },
           signal,
-        );
+        ));
         data = await res.json().catch((error) => {
           if (signal.aborted) throw error;
           return {};
@@ -171,7 +190,7 @@ function createGemini({
             transient: true,
           });
         failed = new GeminiError('Gemini phản hồi chậm', 504, { transient: true });
-        quota.pause(bucket, 10);
+        quota.pause(bucket, 10, 'model');
         if (total.aborted) throw failed;
         continue;
       }
@@ -182,20 +201,22 @@ function createGemini({
           violations.length > 0 &&
           violations.every((v) => v.quotaDimensions?.model && /perminute/i.test(v.quotaId || ''));
         const seconds = retrySeconds(res, data);
-        quota.pause(bucket, seconds, !scoped);
+        quota.pause(bucket, seconds, scoped ? 'bucket' : 'key');
         failed = new GeminiError('Hết hạn mức Gemini', 429, { retryAfter: seconds });
-        if (!scoped) throw failed;
       } else if ([502, 503, 504].includes(res.status)) {
         // Quá tải thường hết sau vài giây, nên chỉ nghỉ ngắn nếu Gemini không nói rõ phải chờ bao lâu.
-        quota.pause(bucket, retrySeconds(res, data, 10));
+        quota.pause(bucket, retrySeconds(res, data, 10), 'model');
         failed = new GeminiError('Model tạm thời không khả dụng', res.status === 504 ? 504 : 502, {
           transient: true,
         });
+      } else if (badKey && slots.length > 1) {
+        slot.badUntil = now() + BAD_KEY_SECONDS * 1000;
+        quota.pause(bucket, BAD_KEY_SECONDS, 'key');
+        failed ??= new GeminiError('Khóa Gemini bị từ chối');
       } else {
         throw new GeminiError('Gemini từ chối yêu cầu');
       }
     }
-    throw failed;
   }
 
   /**
@@ -256,27 +277,37 @@ function createGemini({
     return text;
   }
 
-  /** Kiểm tra API key và tên model khi khởi động, để báo lỗi cấu hình sớm. */
+  /** Kiểm tra mọi khóa và tên model khi khởi động, để báo lỗi cấu hình sớm. Chỉ cần một khóa dùng được. */
   async function check() {
     if (mock) return { ok: false, message: 'Chưa có GEMINI_API_KEY: chạy chế độ thử (trả lời mẫu)' };
-    try {
-      const res = await request(BASE + '/models/' + model, {}, AbortSignal.timeout(10000));
-      if (res.ok) return { ok: true, message: `Gemini sẵn sàng, model ${model}` };
-      const data = await res.json().catch(() => ({}));
-      return { ok: false, message: `Gemini lỗi (${res.status}): ${data?.error?.message || 'không rõ'}` };
-    } catch (e) {
-      return { ok: false, message: `Không kết nối được Gemini: ${e.message}` };
-    }
+    const results = await Promise.all(
+      slots.map(async (slot) => {
+        try {
+          const { res } = await request(slot, BASE + '/models/' + model, {}, AbortSignal.timeout(10000));
+          if (res.ok) return null;
+          const data = await res.json().catch(() => ({}));
+          return `Gemini lỗi (${res.status}): ${data?.error?.message || 'không rõ'}`;
+        } catch (e) {
+          return `Không kết nối được Gemini: ${e.message}`;
+        }
+      }),
+    );
+    const errors = results.filter(Boolean);
+    if (errors.length === slots.length) return { ok: false, message: errors[0] };
+    const count = slots.length > 1 ? `, ${slots.length - errors.length}/${slots.length} khóa dùng được` : '';
+    return { ok: true, message: `Gemini sẵn sàng, model ${model}${count}` };
   }
 
-  /** Trạng thái cho Web Admin: khóa đang dùng (không lộ giá trị khóa) và hạn mức RPM của từng model. */
+  /** Trạng thái cho Web Admin: số khóa (không lộ giá trị khóa) và hạn mức RPM của từng model. */
   function status() {
     return {
       mock,
       model,
       fallback: fallback || null,
-      activeKey: mock ? null : activeKey === apiKey ? 'primary' : 'backup',
-      hasBackupKey: Boolean(backupKey),
+      keys: slots.length,
+      keysRejected: slots.filter((slot) => slot.badUntil > now()).length,
+      usingBackup: hadSpare && !spare,
+      hasBackupKey: Boolean(spare),
       buckets: quota.snapshot(),
     };
   }
