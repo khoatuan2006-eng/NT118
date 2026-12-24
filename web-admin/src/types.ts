@@ -192,9 +192,17 @@ export type QuotaStatus = {
     mock: boolean;
     model: string;
     fallback: string | null;
-    activeKey: 'primary' | 'backup' | null;
+    keys: number;
+    keysRejected: number;
+    usingBackup: boolean;
     hasBackupKey: boolean;
-    buckets: { model: string; rpm: number; usedLastMinute: number; pausedUntil: number | null }[];
+    buckets: {
+      model: string;
+      rpm: number;
+      usedLastMinute: number;
+      keysPaused: number;
+      pausedUntil: number | null;
+    }[];
   };
   reachable: boolean | null;
   lastHour: { calls: number; quota_429: number; timeout_504: number; errors: number; avg_latency: number };

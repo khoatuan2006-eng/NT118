@@ -26,6 +26,8 @@ const envSchema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
   GEMINI_API_KEY: z.string().trim().default(''),
+  // Các khóa xoay vòng, cách nhau bởi dấu phẩy, mỗi khóa một project Google (hạn mức tính theo project).
+  GEMINI_API_KEYS: z.string().trim().default(''),
   GEMINI_BACKUP_KEY: z.string().trim().default(''),
   NOTECRAFT_PRIMARY_MODEL: z.string().trim().optional(),
   GEMINI_MODEL: z.string().trim().optional(),
@@ -124,6 +126,7 @@ function loadEnv(source = process.env) {
     dbPoolMax: data.DB_POOL_MAX,
     gemini: {
       apiKey: data.GEMINI_API_KEY,
+      apiKeys: csv(data.GEMINI_API_KEYS),
       backupKey: data.GEMINI_BACKUP_KEY,
       model: data.NOTECRAFT_PRIMARY_MODEL || data.GEMINI_MODEL || 'gemini-3.5-flash-lite',
       fallback: data.GEMINI_FALLBACK_MODEL,
